@@ -1,5 +1,11 @@
+import {initQuests,questStep} from './quests.js'
+import {Archives} from './archive-ui.js'
+import {shipSpec,coupler} from './fleet.js'
+import {patrolSummary} from './patrol.js'
+import {returnToFlight} from './flight-camera.js'
 import './ui.css'
 import './hud.css'
+import {fleetHUD} from './fleet-hud.js'
 import {Dial} from './dial.js'
 import {Scanner} from './scanner.js'
 import {Photo} from './photo.js'
@@ -12,7 +18,7 @@ import {createCampaign,getLoadout} from './inventory.js'
 import {demoLoadout} from './equipment.js'
 import {Mining} from './mining.js'
 import {MiningView} from './mining-view.js'
-import {cargoUsed,CARGO_CAPACITY} from './cargo.js'
+import {cargoUsed} from './cargo.js'
 import {beginRecovery,completeRecovery,deathPenalty} from './economy.js'
 import {Manoeuvre,approach} from './docking.js'
 import {boundary,waypoint,title,lengthText,eta,mark} from './course.js'
@@ -42,14 +48,18 @@ const chart=new Chart(target=>{
   game.target=target
   prediction=null
   save()
-},()=>{chart.close();resetInput()})
+},()=>{chart.close();resetInput();if(hangar.open)hangar.render()},save)
+const puzzles=new Archives(save,resetInput,(name,n)=>audio.play(name,0,0,n))
 const dialog=$('#panel')
 const cursor={x:innerWidth*.5,y:innerHeight*.5}
 const keys=new Set(),held=new Set(),taps=new Set()
 let view,fx,game,departure,phase,screen='home',panel='',noticeUntil=0
 let photo,miningView,move,prediction,saveAt=0,dirty=false
-let rewards=[]
-const active=()=>screen==='flight'&&!dialog.open&&!photo&&!chart.open&&!hangar.open&&!miningView?.open
+let rewards=[],cameraSave=Infinity,pendingArchive=null
+const active=()=>screen==='flight'&&!dialog.open&&!photo&&!chart.open&&!hangar.open&&!miningView?.open&&!puzzles.open
+new ResizeObserver(([entry])=>{
+  document.body.style.setProperty('--disk-height',entry.borderBoxSize[0].blockSize+'px')
+}).observe($('#disk'))
 function storageStatus(){
   $('#disk').hidden=!profiles.message
   $('#disk span').textContent=profiles.message
@@ -70,6 +80,7 @@ function menuStatus(){
   b.dataset.hint=b.title=b.disabled?'Нет сохранённой кампании.':
     (profiles.data.docked?'Причал «Атлас»':'Сектор «Атлас»')+' · '+profiles.data.credits+' CR'
   button('new').disabled=!!profiles.readOnly
+  b.querySelector('span').dataset.reason=profiles.readOnly?'Другая версия':'Нет записи'
   selectChoice($('.menu nav button:enabled'))
   storageStatus()
 }
@@ -115,18 +126,18 @@ function arrive(){
     if(mode==='rescue'){completeRecovery(c);view.optics.reset();view.fire.clear();fx.clear()}
     game.refit(getLoadout(c))
     c.docked=true
+    initQuests(game)
     hangar.show(true,c)
+    if(!c.quests.cases.Q001)hangar.message('Мира на связи · M — журнал заданий')
     audio.play('docked')
   }
   save()
 }
 function dockCommand(){
   if(move?.mode==='in'){
-    const cam=move.camera
+    returnToFlight(view,move.velocity)
     move=null
     game.gates=0
-    view.bearing=cam.bearing;view.inclination=cam.inclination
-    view.targetRange=cam.range
     resetInput()
     audio.play('cancelDock')
     notice('Стыковка отменена')
@@ -141,16 +152,14 @@ function navigation(p,layout){
   const o=game.target,berth=approach(game)
   let line=''
   if(o){
-    const q=waypoint(o),d=distance(q,p),raw=eta(p,q)
+    const q=waypoint(o),d=distance(q,o.id==='B2'?coupler(p):p),raw=eta(p,q)
     prediction=raw==null?null:prediction==null?raw:prediction+(raw-prediction)*.14
-    const time=prediction==null?'Развернитесь':'≈ '+Math.round(prediction)+' с'
+    const time=prediction==null?'Развернитесь':'≈ '+Math.round(prediction)+' с'
     const here=d<3||o.id==='B2'&&berth||o.type==='ruin'&&game.prompt
     line=o.id+' · '+title(o)+' · '+lengthText(d)+(here?'':' · '+time)
   }
   if(game.departing&&Math.hypot(p.vx,p.vz)>2)game.departing=false
-  const site=game.archive
-  const interaction=site?'Архив '+site.id+' · '+lengthText(distance(p,site.cache))+' · '+
-    (site.opened?'Прочитан':site.cache.seconds?'Удерживайте G':'Читать · G'):game.prompt
+  const interaction=game.prompt
   const hint=move?{in:'Стыковка · G отменить',out:'Выход из дока',rescue:'Эвакуация · Атлас'}[move.mode]:
     boundary(p)||berth?.text||interaction||(game.departing?'W · Тяга   /   A D · Поворот   /   X · Тормоз':game.safe?'Зона станции · Огонь запрещён':'')
   const prompt=$('#prompt')
@@ -160,12 +169,13 @@ function navigation(p,layout){
   if($('#leg').textContent!==line)$('#leg').textContent=line
   if(!fx.hideUI&&!move){
     mark(view,game,fx.ctx,layout)
-    miningView.hud(game,cursor,fx.ctx)
+    miningView.hud(game,cursor,fx.ctx,layout)
+    chart.hud(game,view,fx.ctx,layout)
   }
 }
 function settle(){
   if(!game.sector)return
-  if(dirty||game.time>=saveAt)save()
+  if(dirty||game.time>=saveAt||game.time>=cameraSave){save();cameraSave=Infinity}
   if(!rewards.length)return
   const amount=rewards.reduce((sum,o)=>sum+o.amount+o.bonus,0)
   notice('+'+amount+' CR',rewards.map(o=>o.id+' +'+o.amount+(o.bonus?' · Группа +'+o.bonus:'')).join('   /   '))
@@ -173,7 +183,7 @@ function settle(){
   audio.play('reward')
 }
 function togglePhoto(){
-  if(!game||game.end||dialog.open||move||hangar.open||chart.open||miningView.open)return
+  if(!game||phase<1||game.end||dialog.open||hangar.open||chart.open||miningView.open)return
   resetInput()
   if(photo){
     photo.close()
@@ -189,7 +199,7 @@ function togglePhoto(){
 }
 function resetInput(){
   game?.mining?.cancel()
-  if(game?.sector){game.progress=0;game.held=false}
+  if(game?.sector){game.progress=0;game.held=false;game.questHold=null}
   keys.clear()
   held.clear()
   taps.clear()
@@ -258,7 +268,7 @@ function controlsTab(index){
 }
 tabs.forEach((b,i)=>b.onclick=()=>{controlsTab(i);audio.play('click')})
 const panels={
-  replace:['Замена сохранения','Новая игра'],recovery:['Фрегат потерян','Эвакуация'],
+  replace:['Замена сохранения','Новая игра'],recovery:['Корабль потерян','Эвакуация'],
   settings:['Система','Настройки'],controls:['Инструктаж','Управление'],
   pause:['Полёт приостановлен','Пауза'],won:['Сектор зачищен','Победа'],lost:['Фрегат уничтожен','Поражение']
 }
@@ -312,6 +322,7 @@ function changeScreen(next,mode){
   $('#home').hidden=!home
   $('#instruments').hidden=true
   $('#route').hidden=!['new','continue'].includes(mode)
+  $('#objective-card').hidden=true
   $('#prompt').hidden=true
   button('photo').hidden=button('pause').hidden=home
   fx.clear()
@@ -326,6 +337,11 @@ function changeScreen(next,mode){
       game=new SectorBattle(event,getLoadout(c),c)
       game.target=game.points.find(o=>o.id===c.target)||null
       game.mining=new Mining(game)
+      game.questChanged=(title,detail)=>{
+        dirty=true
+        if(title){notice(title,detail);audio.play('quest')}
+      }
+      initQuests(game)
       game.departing=mode==='new'
       game.inView=o=>{
         const a=view.project(o.x,o.z)
@@ -336,6 +352,11 @@ function changeScreen(next,mode){
       if(mode==='new')save()
     }else game=new Battle(event,mode==='free',demo)
     departure=view.depart(game)
+    if(game.sector){
+      const remember=view.onViewChange
+      view.onViewChange=()=>{remember();cameraSave=game.time+.4}
+    }
+    cameraSave=Infinity
     if(game.campaign?.docked){hangar.show(true,game.campaign);return}
     phase=fromMenu&&!game.end&&!matchMedia('(prefers-reduced-motion: reduce)').matches?0:1
     if(!phase) audio.play('launch')
@@ -359,6 +380,14 @@ function action(name){
     case 'subject':photo.next();break
     case 'light':switchOrbit();break
     case 'mute':opts.enabled=!opts.enabled;options();break
+    case 'journal':
+      if(hangar.open&&!hangar.unloading&&!hangar.confirm&&!hangar.fleet){
+        resetInput()
+        chart.show(game)
+        chart.journal.show(game.campaign.quests.tracked)
+      }
+      break
+    case 'hold':if(hangar.open&&!hangar.unloading&&!hangar.confirm&&!hangar.fleet){resetInput();miningView.toggle(game)}break
     case 'undock':if(hangar.open)manoeuvre('out');break
     case 'new':if(profiles.data)showPanel('replace');else changeScreen('flight','new');break
     case 'replace':changeScreen('flight','new');break
@@ -378,6 +407,7 @@ function action(name){
 }
 function event(name,object,value){
   if(game?.sector){
+    if(name==='puzzle'){pendingArchive=object;return}
     if(['defeat','archive'].includes(name)){
       const reward=game.mining.reward(name,object)
       if(reward){dirty=true;rewards.push(reward)}
@@ -389,12 +419,12 @@ function event(name,object,value){
       noticeUntil=0
       rewards.length=0
     }
-    if(['lost','patrol','inspect','signal','extract','scan','pickup','jettison','expired'].includes(name)){
+    if(['lost','patrol','inspect','signal','extract','scan','pickup','jettison','expired','salvage'].includes(name)){
       dirty=true
       if(miningView?.open)save()
     }
     if(name==='inspect')notice(object.name,object.hint,6)
-    if(name==='contact')notice('Обнаружен патруль',object.id+' · '+object.members.length+(object.members.length===1?' корабль':object.members.length<5?' корабля':' кораблей'),2)
+    if(name==='contact')notice('Обнаружена угроза',patrolSummary(object),2)
     if(name==='signal'){
       notice(object.id+' · Неизвестный сигнал','До 180 м · G для осмотра')
       $('#notice').dataset.kind='signal'
@@ -430,27 +460,6 @@ function event(name,object,value){
     noticeUntil=start?2.45:game.time+2.4
   }
 }
-const turretIndicators=[...document.querySelectorAll('#turret-bars output')]
-const turretStatus={
-  empty:'не установлена',overheat:'перегрев',ready:'готова',tracking:'наводится',cooldown:'перезарядка',broken:'разрушена',
-  arc:'цель вне сектора',hull:'мешает корпус',turret:'мешает соседняя башня',blocked:'огонь закрыт'
-}
-function updateTurret(t,i){
-  const indicator=turretIndicators[i]
-  let state=t.blockReason||'ready'
-  if(t.empty)state='empty'
-  else if(!t.hp)state='broken'
-  else if(t.overheated)state='overheat'
-  else if(t.blocked)state=t.blockReason||'blocked'
-  else if(t.cooldown)state='cooldown'
-  if(indicator.dataset.state!==state){
-    indicator.dataset.state=state
-    indicator.classList.toggle('blocked',!!(t.hp&&t.blocked))
-    indicator.setAttribute('aria-label',indicator.textContent+' — '+turretStatus[state])
-  }
-  const ready=t.overheated?t.heat:t.hp?Math.max(0,1-t.cooldown/t.cycle):0
-  indicator.firstElementChild.style.transform='scaleX('+ready+')'
-}
 function drawHud(){
   const p=game.player
   const towing=move?.mode==='rescue'
@@ -466,7 +475,7 @@ function drawHud(){
   set('wave',game.sector?game.campaign.credits+' CR':game.free?'Свободный полёт':'Волна '+game.wave+' из '+WAVES.length)
   $('#counter').hidden=game.free
   const count=WAVES[game.wave-1]?.length||0
-  set('counter',game.sector?'I · Трюм '+cargoUsed(game.campaign)+'/'+CARGO_CAPACITY:'Сбито '+(count-game.enemies.length)+'/'+count)
+  set('counter',game.sector?'Tab / I · Трюм '+cargoUsed(game.campaign)+'/'+shipSpec(game.campaign).capacity:'Сбито '+(count-game.enemies.length)+'/'+count)
   if(game.time>noticeUntil || (game.prompt&&$('#notice').dataset.kind==='signal') || (game.wave===1 && !game.between &&
     game.enemies.some(e=>Math.abs(e.x-p.x)<9 && e.z-p.z< -9))) {
     $('#notice').style.opacity=0
@@ -476,9 +485,8 @@ function drawHud(){
   const failures=[]
   const drill=p.loadout.drill
   $('#drilling').hidden=!drill
-  $('#turrets').hidden=!!drill
   if(drill)set('drilling','ЛКМ · Бур Mk '+['','I','II','III'][drill.mk]+' · '+Math.round(drill.range*20)+' м\nПКМ · Осмотр  /  Нагрев '+Math.round(game.mining.heat*100)+'%')
-  p.turrets.forEach(updateTurret)
+  fleetHUD(p,set,bar)
   for(const [system,parts] of [['Тяга',p.engines],['Манёвр',p.rcs]]){
     const working=parts.filter(part=>part.hp>0).length
     if(working<parts.length)failures.push(system+' '+working+'/'+parts.length)
@@ -489,25 +497,6 @@ function drawHud(){
   fx.draw(game,cursor,layout,!!move)
   if(game.sector)navigation(p,layout)
   bar('drive',p.boost/p.boostMax)
-  const gun=p.primary
-  let state='',ready=1-gun.cooldown/gun.cycle
-  if(gun.kind==='gatling'){
-    ready=1-gun.heat
-    state=gun.overheated?'Перегрев':gun.heat>.005?'Нагрев '+Math.round(100*gun.heat)+'%':''
-  }else if(gun.kind==='beam'||gun.kind==='cutter'){
-    ready=gun.energy
-    state='Заряд '+Math.round(100*ready)+'%'
-  }else if(gun.charge||gun.lock){
-    ready=gun.charge||gun.lock
-    state=(gun.lock?'Захват ':'Заряд ')+Math.round(100*ready)+'%'
-  }else if(gun.heavy){
-    state=gun.cooldown>0?(Math.ceil(gun.cooldown*10)/10).toFixed(1).replace('.',',')+' с':gun.kind==='swarm'?'Захват · 2 с':'Готово'
-  }
-  bar('primary',ready)
-  set('bind',gun.empty?'—':'Пробел')
-  set('gun-name',gun.name)
-  set('gun-state',state)
-  $('#gun-state').classList.toggle('warning',!!gun.overheated)
   set('velocity',String(Math.round(Math.hypot(p.vx,p.vz)*20)).padStart(3,'0'))
   set('azimuth',String((Math.round(180-p.angle*180/Math.PI)%360+360)%360).padStart(3,'0')+'°')
   set('shield-value',String(Math.ceil(p.shield)))
@@ -526,12 +515,17 @@ for(const b of document.querySelectorAll('button[data-action]')){
   b.addEventListener('pointerenter',()=>audio.play('hover'))
 }
 addEventListener('pointermove',e=>{
-  if(photo&&held.has(1))photo.turn(e.clientX-cursor.x,e.clientY-cursor.y)
-  if(active()&&!move&&held.has(1))view.rotate(e.clientX-cursor.x,e.clientY-cursor.y)
+  if(photo){
+    if(held.has(1))photo.turn(e.clientX-photo.dragX,e.clientY-photo.dragY)
+    photo.dragX=e.clientX;photo.dragY=e.clientY
+    return
+  }
+  if(screen!=='home'&&!active())return
+  if(active()&&phase===1&&!move&&held.has(1))view.rotate(e.clientX-cursor.x,e.clientY-cursor.y)
   cursor.x=e.clientX;cursor.y=e.clientY
 })
 addEventListener('wheel',e=>{
-  if((active()&&!move)||photo){
+  if((active()&&phase===1&&!move)||photo){
     e.preventDefault()
     const dy=e.deltaY*(e.deltaMode===1?15:1)
     if(photo)photo.zoom(dy)
@@ -542,13 +536,13 @@ addEventListener('mousedown',e=>{
   audio.start()
   if(photo){
     if(!e.target.closest('button,label,input')){
-      cursor.x=e.clientX;cursor.y=e.clientY
+      photo.dragX=e.clientX;photo.dragY=e.clientY
       held.add(1)
       e.preventDefault()
     }
     return
   }
-  if(move||!active()||e.target.closest?.('button'))return
+  if(phase<1||move||!active()||e.target.closest?.('button'))return
   cursor.x=e.clientX;cursor.y=e.clientY
   e.preventDefault()
   const key=(e.button===0&&e.altKey)?1:e.button
@@ -564,7 +558,7 @@ addEventListener('keydown',e=>{
     if(e.code==='KeyM'){e.preventDefault();chart.close();resetInput()}
     return
   }
-  if(miningView.open)return
+  if(miningView.open||puzzles.open)return
   const choices=dialog.open?dialog.querySelector('section:not([hidden]).choices,section:not([hidden]) .choices'):
     screen==='home'&&!hangar.open?$('.menu nav'):null
   if(choices){
@@ -587,7 +581,13 @@ addEventListener('keydown',e=>{
     e.preventDefault()
     return
   }
+  const hold=(e.code==='KeyI'||e.code==='Tab'&&!e.shiftKey&&!e.target.closest?.('button'))&&
+    !e.target.closest?.('input,select,textarea,[contenteditable=true]')
   if(hangar.open){
+    if(!hangar.unloading&&!hangar.confirm&&!hangar.fleet){
+      if(hold){e.preventDefault();action('hold');return}
+      if(e.code==='KeyM'){e.preventDefault();resetInput();chart.show(game);return}
+    }
     if(e.code==='Escape'&&!hangar.cancel())action('undock')
     if(e.code==='KeyR')action('resetView')
     return
@@ -601,10 +601,11 @@ addEventListener('keydown',e=>{
     e.preventDefault()
     return
   }
-  if(active() && (!game.end||move)){
+  if(active() && phase===1 && (!game.end||move)){
     if(e.target.closest?.('button')&&e.code==='Space')return
     if(game.sector&&e.code==='KeyM')action('chart')
-    else if(game.sector&&!move&&e.code==='KeyI'){resetInput();miningView.toggle(game)}
+    else if(game.sector&&!move&&hold){e.preventDefault();resetInput();miningView.toggle(game)}
+    else if(game.sector&&!move&&e.code==='KeyG'&&chart.interact(game,resetInput,dockCommand,()=>puzzles.show(game,game.archive)))e.preventDefault()
     else if(game.sector&&e.code==='KeyG'&&dockCommand())e.preventDefault()
     else if(e.code==='KeyF')togglePhoto()
     else if(e.code==='Escape'||e.code==='KeyP'){
@@ -628,17 +629,18 @@ addEventListener('blur',()=>{
 })
 addEventListener('pagehide',save)
 document.addEventListener('visibilitychange',()=>{
-  if(document.hidden){save();audio.ctx?.suspend()}
+  last=performance.now()
+  if(document.hidden){resetInput();save();audio.ctx?.suspend()}
   else if(audio.ctx) audio.start()
 })
 addEventListener('resize',()=>{
   if(!view) return
-  cursor.x=Math.min(innerWidth,cursor.x)
-  cursor.y=Math.min(innerHeight,cursor.y)
+  cursor.x*=innerWidth/view.w
+  cursor.y*=innerHeight/view.h
   view.resize();fx.resize()
   if(photo){photo.dirty=true;photo.render();return}
   if(game&&!hangar.open) {
-    phase=1
+    if(phase<1)return
     view.fight(game,{x:0,z:0})
     drawHud()
   }
@@ -650,7 +652,7 @@ function fly(dt) {
   light.value+=Math.sign(delta)*Math.min(Math.abs(delta),1.31*dt)
   if(phase<1) {
     phase=Math.min(1,phase+dt/1.06)
-    if(!keys.size&&!taps.size&&phase<1) {
+    if(phase<1) {
       departure(phase)
       return
     }
@@ -692,6 +694,7 @@ function fly(dt) {
   while(dt>0){
     const step=Math.min(dt,1/120)
     game.step(step,input)
+    if(game.sector)questStep(game,step,input)
     game.mining?.step(step,input)
     input.primary=keys.has('Space')
     input.interact=keys.has('KeyG')
@@ -701,10 +704,15 @@ function fly(dt) {
     input.alt=held.has(2)
     fx.update(step)
     dt-=step
+    if(pendingArchive)break
   }
   settle()
-  view.fight(game,fx.shake(opts.shake),frameTime)
+  view.fight(game,fx.shake(opts.shake&&!view.reducedMotion),frameTime)
   drawHud()
+  if(pendingArchive){
+    puzzles.show(game,pendingArchive)
+    pendingArchive=null
+  }
   if(game.end&&game.resultTime>1.14){
     screen='result'
     showPanel(game.sector?'recovery':game.end)
@@ -712,11 +720,12 @@ function fly(dt) {
 }
 let last=performance.now()
 function run(t){
+  if(document.hidden){last=t;requestAnimationFrame(run);return}
   const dt=Math.max(0,Math.min((t-last)/1000,.085))
   if(!dialog.open&&(screen==='home'||(active()&&phase===1)))view.adapt((t-last)/1000)
   last=t
   if(screen==='home') view.menu(t/1000,cursor,demo)
-  else if(hangar.open)view.fight(game,{x:0,z:0},dt,hangar.viewport())
+  else if(hangar.open&&!chart.open&&!miningView.open)view.fight(game,{x:0,z:0},dt,hangar.viewport())
   else if(photo)photo.render()
   else if(active()) fly(dt)
   audio.tick(active(),game?.player,game,view.bearing,hangar.open)
@@ -726,6 +735,11 @@ try{
   view=new View()
   fx=new Effects(view)
   miningView=new MiningView(view)
+  miningView.sheet.changed=operation=>{
+    if(operation)audio.play(operation==='jettison'?'release':'trade',0,0,operation)
+    if(hangar.open)hangar.render()
+    save()
+  }
   view.prepareWorld()
   menuStatus()
   requestAnimationFrame(run)

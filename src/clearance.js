@@ -1,4 +1,4 @@
-import {hullGeometry,fittingsPositions} from './hulls.js'
+import {hullGeometry,fittingsPositions,planPositions} from './hulls.js'
 import {defaultLoadout} from './equipment.js'
 export {turretProfile} from './hardware.js'
 
@@ -51,16 +51,24 @@ function surface(field,kind){
   }
   return {height,bridge}
 }
+export function planDeck(fit){
+  const field=new Float32Array(cols*rows)
+  draw(field,planPositions(fit))
+  draw(field,fittingsPositions(fit))
+  return surface(field,'player')
+}
+
 const hulls=new Map(),fitted=new WeakMap(),standard=defaultLoadout()
 export function deckProfile(kind,fit=standard){
   const pilot=kind==='player'
-  const signature=pilot?[fit.engine,fit.shield,fit.repair,fit.gun].map(item=>item.kind+item.level).join('/'):null
+  const key=pilot?(fit.ship??'frigate')+'/'+fit.engine.kind:kind
+  const signature=pilot?key+'/'+[fit.shield,fit.repair,fit.gun,fit.gun2,fit.drill,fit.engine].filter(Boolean).map(item=>item.kind+item.level).join('/'):null
   const cached=pilot&&fitted.get(fit)
   if(cached&&cached.signature===signature)return cached.deck
-  const key=pilot?fit.engine.kind:kind
   if(!hulls.has(key)){
     const field=new Float32Array(cols*rows)
     draw(field,hullGeometry(kind,fit).attributes.position.array)
+    if(hulls.size>=12)hulls.delete(hulls.keys().next().value)
     hulls.set(key,pilot?field:surface(field,kind))
   }
   if(!pilot)return hulls.get(key)

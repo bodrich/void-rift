@@ -102,6 +102,7 @@ void main() {
   gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
 }`
 export const fragmentShader=`
+uniform bool pilotHull;
 varying vec4 coat,edgeDistances;
 varying vec3 N,localN,point,world;
 varying float wear;
@@ -141,7 +142,7 @@ float stencil(vec2 p,float aa) {
 vec3 driveLight(vec3 base,vec3 viewR,float pixelSize){
   float t=drive.y,force=drive.x;
   vec3 cool=exhaustTint*1.26;
-  vec3 hot=pivotCount==3?vec3(1.22,1.45,1.91):vec3(1.71,.61,.23);
+  vec3 hot=pilotHull?vec3(1.22,1.45,1.91):vec3(1.71,.61,.23);
   vec3 normal=normalize(localN);
   vec3 glossy=normalize(transpose(mat3(modelMatrix))*transpose(mat3(viewMatrix))*viewR);
   vec3 spill=vec3(0.);
@@ -235,7 +236,7 @@ void main(){
   float grime=(1.-smoothstep(.01,.098,gap))*(1.-stain)*(.12+ao*.27);
   paint*=vec3(1.)-grime*vec3(.91,.98,1.);
   float aa=max(.002,length(fwidth(point.xz))*.37);
-  if(pivotCount==3&&point.y>.8&&axis.y>.9){
+  if(pilotHull&&point.y>.8&&axis.y>.9){
     vec2 label=point.xz-vec2(sign(point.x)*2.12,3.69);
     float ink=stencil(label,aa);
     float bars=abs(abs(label.x)-.386)-.017;
@@ -264,8 +265,8 @@ void main(){
   c+=edgeLight*bevel*(.036+sky*.092+key*.372+side*.124+fresnel*.23);
   if(coat.a==2.)c=coat.rgb*(.31+.42*sky)+reflected*(.44+fresnel)+vec3(.48,.85,1.)*(shine+bevel*.25);
   if(inSector)c+=localRadiance(transpose(mat3(viewMatrix))*n,transpose(mat3(viewMatrix))*r);
-  if(inSector&&pivotCount!=3)c+=blueSpill(world,transpose(mat3(viewMatrix))*n);
-  if(pivotCount==3&&point.z>3.7){
+  if(inSector&&!pilotHull)c+=blueSpill(world,transpose(mat3(viewMatrix))*n);
+  if(pilotHull&&point.z>3.7){
     vec3 nav=vec3(abs(point.x),point.y,point.z)-vec3(2.974,1.52,4.818);
     float bounce=.066+.087*pow(.5+.5*cos(drive.y*4.),8.);
     c+=vec3(1.,.233,.039)*bounce*exp(-length(nav)*3.6);

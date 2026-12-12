@@ -46,9 +46,11 @@ function clearance(deck,t,yaw){
 function stops(deck,t,kind){
   let cache=tables.get(deck)
   if(!cache)tables.set(deck,cache=new Map())
-  const key=t.index
+  const key=[t.index,t.x,t.y,t.z].join('/')
   if(cache.get(key)?.rig===t.rig)return cache.get(key)
-  const [left,right]=arcs[kind][t.index],home=t.index===2?180:0
+  const aft=t.index>=2&&!t.x
+  const arc=t.index>=2?(t.x<0?0:1):t.index
+  const [left,right]=aft?arcs.player[2]:arcs[kind][arc],home=aft?180:0
   const lift=new Float64Array(right-left+1)
   let lo=home,hi=home
   for(const step of [-1,1]){
@@ -133,7 +135,7 @@ function inward(t,yaw){
   return reach
 }
 function clashes(body,t,yaw){
-  const other=body.turrets[1-t.index]
+  const other=body.turrets[t.index>2?t.index+(t.x<0?1:-1):1-t.index]
   if(!other?.hp||!t.x)return false
   const span=Math.abs(t.x-other.x)
   return inward(t,yaw)+inward(other,other.yaw)>span-.04

@@ -1,8 +1,9 @@
 import './hangar.css'
-import {SLOTS} from './equipment.js'
-import {warehouse,findItem,getLoadout,modelFor,transact,resale,location,validInventory} from './inventory.js'
+import {shipSpec,HULLS} from './fleet.js'
+import {FleetPanel} from './fleet-panel.js'
+import {parkedOn,warehouse,findItem,getLoadout,modelFor,transact,resale,location,validInventory} from './inventory.js'
 import {compatible} from './modifications.js'
-import {CARGO_CAPACITY,cargoUsed} from './cargo.js'
+import {cargoUsed} from './cargo.js'
 import {offers,shopFilters,optionList,categories,category,comparison,place,matches,moduleDetails,buyCard,money,roman,escapeText} from './shop.js'
 import {Unloading} from './unloading.js'
 
@@ -35,11 +36,12 @@ const grade=item=>(item.type==='module'?'Класс ':'Mk ')+roman[item.mk]
 const sockets=item=>item.sockets.filter(Boolean).length+'/'+item.sockets.length
 const description=item=>grade(item)+(item.sockets.length?' · '+sockets(item)+' гн.':'')
 const button=(attr,label,style='',disabled=false)=>'<button '+attr+' class="'+style+'" '+(disabled?'disabled':'')+'>'+label+'</button>'
-const status={buy:'Покупка на складе',sell:'Продано',remove:'Снято на склад',equip:'Установлено',
+const status={sellCargo:'Груз продан',borrow:'Перенесено',buyHull:'Корпус в ангаре',board:'Корабль выбран',buy:'Покупка на складе',sell:'Продано',remove:'Снято на склад',equip:'Установлено',
   restore:'Комплект восстановлен',insert:'Модуль установлен',extract:'Модуль извлечён',transfer:'Груз принят',sellOre:'Минералы проданы'}
 const narrow=()=>matchMedia('(max-width:780px), (max-height:460px)').matches
 const viewAngles={port:0,starboard:2.08,aft:.55,engine:.99,shield:.2,repair:.32,gun:-.17}
 const defaultShop=()=>({type:'drill',mk:1,sockets:1,affordable:false,matching:false,descending:false})
+const shopCategory=slot=>slot.group?slot.group+'Mods':slot.type
 
 export class Hangar {
   open=false
@@ -93,12 +95,13 @@ export class Hangar {
       click()
       const keyboard=e.detail===0
       this.select(b.dataset)
-      if(keyboard&&!root.contains(b)){
+      if(keyboard&&!this.fleet&&!root.contains(b)){
         const focus=this.unloading?get('unloading'):get('detail')
         focus.querySelector('.wide:enabled, button:enabled')?.focus()
       }
     }
   }
+  get slots(){return shipSpec(this.c).slots}
   get installed(){return findItem(this.c,this.c.installed[this.slot.key])}
   get host(){
     const item=findItem(this.c,this.item)
@@ -114,11 +117,12 @@ export class Hangar {
     this.open=open
     document.body.classList.toggle('docked',open)
     get('hangar').hidden=!open
+    if(this.fleet)this.setFleet(false)
     if(!open)return
     this.c=campaign
     this.loadout=getLoadout(campaign)
     this.reset()
-    this.slot=SLOTS[0]
+    this.slot=this.slots[0]
     this.item=this.mod=this.confirm=this.offer=null
     this.filters=defaultShop()
     this.qty=1
@@ -133,7 +137,7 @@ export class Hangar {
   viewport(){
     if(!this.open)return null
     const {x,y,width,height}=get('preview').getBoundingClientRect()
-    const selected=this.slot.type==='turret'?(this.loadout.drill?'drill':'turret'+SLOTS.indexOf(this.slot)):this.slot.type
+    const selected=this.slot.type==='turret'?(this.loadout.drill?'drill':'turret'+this.slots.indexOf(this.slot)):this.slot.group??this.slot.key
     const now=performance.now()
     const delay=Math.min(.1,(now-(this.last??now))/1000)
     this.last=now
@@ -143,7 +147,11 @@ export class Hangar {
     return {x,y,width,height,zoom:this.zoom,rotation:this.rotation,selected,loadout:this.loadout}
   }
   canLaunch(){
-    if(!this.c.installed.engine)this.message('Установите двигатель')
+    if(this.fleet||this.unloading)return false
+    if(!this.c.installed.engine){
+      this.select({slot:'engine',tab:'ship'})
+      this.message('Установите двигатель')
+    }
     else if(!validInventory(this.c))this.message('Проверьте оснащение и груз')
     else return true
     return false
@@ -163,8 +171,48 @@ export class Hangar {
     if(open)box.querySelector('button').focus()
     else box.replaceChildren()
   }
+  setFleet(open,shop=false){
+    const box=get('fleet')
+    if(open)this.message('')
+    for(const child of get('hangar').children)if(child!==box&&child.id!=='stored')child.inert=open
+    box.hidden=!open
+    this.fleet=open?new FleetPanel(box,this.c,shop):null
+    if(!open){
+      box.oninput=null
+      box.onchange=null
+      box.replaceChildren()
+      get('fleet-switch').focus()
+    }
+  }
+  chooseHull(d){
+    const panel=this.fleet
+    if('back' in d){this.setFleet(false);return}
+    if('refit' in d){this.setFleet(false);this.select({tab:'ship',clear:''});return}
+    if(d.hull){panel.rarity=panel.role=panel.stock=0;panel.choose(d.hull);return}
+    if(d.design){panel.choose(d.design);return}
+    if('transfer' in d){panel.box.querySelector('.fleet-options input')?.focus();return}
+    if('lineup' in d){panel.lineup=!panel.lineup;panel.solo=false;panel.diagram();return}
+    if('whole' in d){panel.solo=panel.lineup||!panel.solo;panel.lineup=false;panel.diagram();return}
+    if(!('buyHull' in d||'board' in d))return
+    const op='buyHull' in d?{action:'buyHull',kind:panel.key}:panel.operation()
+    if(!transact(this.c,op,panel.expected)){
+      this.message('Проверьте груз, оснащение и баланс.')
+      return
+    }
+    if(op.action==='board'){
+      this.setFleet(false)
+      this.show(true,this.c)
+    }else{
+      if(panel.stock===1)panel.stock=0
+      panel.render()
+      this.render()
+    }
+    this.onChange(this.c,this.loadout,op.action)
+    this.message(op.action==='board'?status[op.action]+' · '+HULLS[op.kind].name:'')
+  }
   cancel(){
-    if(this.unloading)this.setUnloading(false)
+    if(this.fleet)this.setFleet(false)
+    else if(this.unloading)this.setUnloading(false)
     else if(this.confirm)this.confirm=null
     else if(narrow()&&this.expanded)this.expanded=false
     else if(this.tab!=='ship')this.tab='ship'
@@ -174,14 +222,19 @@ export class Hangar {
     return true
   }
   selectSlot(slot){
-    if(this.slot!==slot)this.turnTo=viewAngles[slot.key]
+    if(this.slot!==slot)this.turnTo=viewAngles[slot.key.replace(/\d+$/,'')]??0
     this.slot=slot
   }
   focusItem(item){
-    if(item.type!=='module'&&!matches(this.slot,item))this.selectSlot(SLOTS.find(s=>matches(s,item)))
+    if(!matches(this.slot,item)){
+      const next=this.slots.find(s=>!this.c.installed[s.key]&&matches(s,item))??this.slots.find(s=>matches(s,item))
+      if(next)this.selectSlot(next)
+    }
     this.item=item.id
   }
   select(d){
+    if(this.fleet){this.chooseHull(d);return}
+    if('fleet' in d||'hullShop' in d){this.confirm=null;this.setFleet(true,'hullShop' in d);return}
     if('back' in d){this.cancel();return}
     if(d.op){this.apply(d);return}
     if(d.confirm){
@@ -197,6 +250,10 @@ export class Hangar {
     }
     if(d.tab){
       if(d.tab==='mods'&&this.shown?.type==='module')this.mod=this.shown.id
+      if(d.tab==='mods'&&this.slot.group){
+        this.selectSlot(this.slots.find(s=>s.key===this.slot.group))
+        this.item=null
+      }
       if(d.tab==='shop'&&d.category){
         this.filters={...defaultShop(),type:d.category,matching:d.category.endsWith('Mods')}
         this.offer=null
@@ -205,10 +262,10 @@ export class Hangar {
       this.expanded=false
     }
     if(d.slot){
-      this.selectSlot(SLOTS.find(slot=>slot.key===d.slot))
+      this.selectSlot(this.slots.find(slot=>slot.key===d.slot))
       this.item=this.mod=null
       if(this.tab==='shop'){
-        this.filters.type=this.slot.type
+        this.filters.type=shopCategory(this.slot)
         this.offer=null
       }else if(this.tab==='stock')this.tab='ship'
       this.expanded=true
@@ -245,7 +302,7 @@ export class Hangar {
       return
     }
     this.confirm=null
-    if(['insert','extract','equip','remove','restore'].includes(op.action))this.loadout=getLoadout(this.c)
+    if(['insert','extract','equip','borrow','remove','restore'].includes(op.action))this.loadout=getLoadout(this.c)
     this.onChange(this.c,this.loadout,op.action)
     const {amount}=this.c.receipt
     const missing=op.action==='restore'&&this.loadout.turrets.some(t=>t.empty)
@@ -264,7 +321,7 @@ export class Hangar {
     }
     if(op.action==='sell')this.item=null
     if(op.action==='insert')this.mod=null
-    if(['remove','restore','equip'].includes(op.action)){
+    if(['remove','restore','equip','borrow'].includes(op.action)){
       this.item=null
       this.tab='ship'
     }
@@ -278,21 +335,24 @@ export class Hangar {
     get('hangar').dataset.tab=tab
     for(const b of get('hangar').querySelectorAll('header [data-tab]'))b.setAttribute('aria-pressed',b.dataset.tab===tab)
     get('wallet').textContent=money(c.credits)
-    get('unload').innerHTML='Разгрузка <span>Трюм '+cargoUsed(c)+' / '+CARGO_CAPACITY+'</span>'
-    get('slot-count').textContent='0'+Object.values(c.installed).filter(Boolean).length+' / 07'
-    get('slots').innerHTML=SLOTS.map(s=>{
+    get('unload').innerHTML='Разгрузка <span>Трюм '+cargoUsed(c)+' / '+shipSpec(c).capacity+'</span>'
+    get('fleet-switch').innerHTML=shipSpec(c).name+' <span>Верфь ↗</span>'
+    const pad=n=>String(n).padStart(2,'0')
+    get('slot-count').textContent=pad(Object.values(c.installed).filter(Boolean).length)+' / '+pad(this.slots.length)
+    get('slots').innerHTML=this.slots.map(s=>{
       const part=findItem(c,c.installed[s.key])
       const name=part?.type==='drill'&&s.key!=='port'?'Занято буром':part?.name??'Свободно'
       return '<button data-slot="'+s.key+'" style="'+paint(part)+'" aria-pressed="'+(s===slot)+'">'+icon(part)+
         '<span><small>'+s.name+'</small>'+name+'</span><em>'+(part?roman[part.mk]:'–')+'</em></button>'
     }).join('')
+    get('slots').querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'nearest'})
     const stock=warehouse(c)
     const {filters}=this
     let caption
     if(tab==='shop'){
       this.choices=offers(c,slot,this.host,filters)
       if(!this.choices.some(i=>i.kind===this.offer))this.offer=this.choices[0]?.kind
-      caption=shopFilters(filters)
+      caption=button('data-hull-shop','Корпуса ↗')+shopFilters(filters)
     }else if(tab==='stock'){
       this.choices=stock.filter(i=>this.stockFilter==='all'||category(i)===this.stockFilter)
       if(!this.choices.some(i=>i.id===this.item)&&this.choices.length)this.focusItem(this.choices[0])
@@ -303,8 +363,9 @@ export class Hangar {
       const group=['turret','gun','drill'].includes(this.host?.type)?'weapon':this.host?.type
       caption='<h3>Модули на складе</h3>'+button('data-tab="shop" data-category="'+(group??'weapon')+'Mods"','Магазин ↗')
     }else{
-      this.choices=c.items.filter(i=>matches(slot,i)&&i.id!==c.installed[slot.key])
-      caption='<h3>Совместимые <span>'+this.choices.length+'</span></h3>'+button('data-tab="shop" data-category="'+slot.type+'"','Магазин ↗')
+      const socketed=slot.group?new Set(c.items.flatMap(i=>i.sockets)):null
+      this.choices=c.items.filter(i=>matches(slot,i)&&i.id!==c.installed[slot.key]&&!socketed?.has(i.id))
+      caption='<h3>Совместимые <span>'+this.choices.length+'</span></h3>'+button('data-tab="shop" data-category="'+shopCategory(slot)+'"','Магазин ↗')
     }
     get('filters').innerHTML=caption+button('data-detail','Карточка','detail-link')
     const list=get('cargo')
@@ -324,7 +385,7 @@ export class Hangar {
     this.preview=preview??null
     const {tab,slot,c}=this
     const item=preview??this.shown
-    get('hangar').classList.toggle('preview-drill',item?.type==='drill'&&item!==this.installed)
+    get('hangar').classList.toggle('preview-drill',shipSpec(c).drill&&item?.type==='drill'&&item!==this.installed)
     const box=get('detail')
     const back=button('data-back','← К списку','detail-link')
     box.style.cssText=paint(item)
@@ -335,8 +396,9 @@ export class Hangar {
     if(!item){
       const empty=tab==='ship'||tab==='mods'
       box.innerHTML=back+'<h3>'+(empty?slot.name:'Нет предметов')+'</h3>'+
-        (empty?'<p>Свободное место · '+(slot.type==='gun'?'S / M / L':slot.size)+'</p>':'')+
-        (empty?button('data-tab="shop" data-category="'+slot.type+'"','В магазин','wide'):'')+this.restoreButton()
+        (empty?'<p>Свободное место · '+(slot.group?categories[shopCategory(slot)]:slot.type==='gun'?({S:'S',M:'S / M',L:'S / M / L'})[slot.size]:slot.size)+'</p>':'')+
+        (slot.group?'<p>Модуль остаётся на корпусе при замене оборудования. Бонус действует, пока установлен соответствующий узел.</p>':'')+
+        (empty?button('data-tab="shop" data-category="'+shopCategory(slot)+'"','В магазин','wide'):'')+this.restoreButton()
       return
     }
     const name=tab==='shop'?categories[category(item)]:place(c,item)+' · '+escapeText(item.id)
@@ -369,8 +431,11 @@ export class Hangar {
     if(item.origin==='starter')info+='<small>Стартовый комплект · продажа закрыта</small>'
     if(item.origin==='loot')info+='<small>Трофей · '+escapeText(item.source)+'</small>'
     if(preview)return info+'<p>Выберите экземпляр для установки.</p>'
-    if(!module){
+    if(!module||matches(slot,item)){
+      if(module)info+='<p>Гнездо корпуса · '+(c.installed[slot.group]?'усиливает установленное оборудование':'нет оборудования для активации')+'</p>'
       if(current)info+=button('data-op="remove"','Снять на склад')
+      else if(!matches(slot,item))info+='<p class="warn">Нет подходящего места на корабле.</p>'
+      else if(parkedOn(c,item.id))info+=button('data-confirm="borrow"','Перенести с корабля','wide')
       else{
         const drill=item.type==='drill'
         const confirm=drill||installed?.type==='drill'
@@ -378,7 +443,7 @@ export class Hangar {
           button(confirm?'data-confirm="equip"':'data-op="equip"',drill?'Установить бур':target?'Переставить':'Установить','wide')
       }
     }
-    info+=button('data-tab="mods"',module?'К модификациям':'Модификации · '+sockets(item))
+    if(!module||!slot.group)info+=button('data-tab="mods"',module?'К модификациям':'Модификации · '+sockets(item))
     if(!target&&item.origin!=='starter')info+=button('data-confirm="sell"','Продать · '+money(resale(item)))
     if(!current&&this.tab==='ship')info+=button('data-clear','Отмена')
     return info+this.restoreButton()
@@ -404,7 +469,11 @@ export class Hangar {
   confirmation(item){
     const {c,confirm}=this
     let info,action
-    if(confirm==='sell'){
+    if(confirm==='borrow'){
+      info='Снять «'+item.name+'» с корабля «'+HULLS[parkedOn(c,item.id)].name+'» вместе с модулями. '+
+        'Место на прежнем корабле освободится. Заменяемое оборудование перейдёт на склад.'
+      action='Перенести'
+    }else if(confirm==='sell'){
       info='Продажа за '+money(resale(item))+'. Вставленные модули вернутся на склад.'
       action='Продать'
     }else if(confirm==='restore'||item.type==='drill'){
@@ -413,7 +482,7 @@ export class Hangar {
       info=restore?'Прежние крепления':'На склад перейдут'
       for(const [i,id] of list.entries()){
         const part=findItem(c,id)
-        info+='<p>'+SLOTS[i].name+'<br>'+(part?part.name+' · '+escapeText(id)+' · '+sockets(part):'Свободно')+'</p>'
+        info+='<p>'+this.slots[i].name+'<br>'+(part?part.name+' · '+escapeText(id)+' · '+sockets(part):'Свободно')+'</p>'
         if(part)for(const m of part.sockets)if(m)info+='<small>+ '+findItem(c,m).name+'</small>'
       }
       action=restore?'Вернуть комплект':'Установить бур'

@@ -65,7 +65,7 @@ export class Wreckage extends T.Group {
   index=0
   destroy(v,origin=new T.Vector3()){
     let body=this.children[this.index]
-    const geo=hullGeometry(v.kind,v.loadout)
+    const geo=hullGeometry(v.kind,v.classId?v:v.loadout)
     if(!body){
       body=new T.Mesh(geo,new T.ShaderMaterial({
         vertexShader,fragmentShader,side:T.DoubleSide,

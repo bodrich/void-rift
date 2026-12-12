@@ -1,3 +1,7 @@
+import {QuestScene} from './quest-scene.js'
+import {fitPatrolModel,preparePatrol} from './patrol-model.js'
+import {DEFAULT_VIEW,adjustView,returnToFlight,advanceReturn,setFlightView} from './flight-camera.js'
+import {turn} from './flight.js'
 import {titleDocks} from './yard.js'
 import * as T from 'three'
 import {Resolution} from './resolution.js'
@@ -13,7 +17,8 @@ import {Orbit} from './orbit.js'
 import {Ordnance} from './ordnance.js'
 import {ripple,shield,REFRACTION_LAYER} from './shield.js'
 import {scarLocation} from './impacts.js'
-import {MOUNTS,rcsLayout} from './systems.js'
+import {shipSpec} from './fleet.js'
+import {rcsLayout} from './systems.js'
 import {pickHull} from './targeting.js'
 import skyURL from './orbit.png'
 
@@ -40,7 +45,7 @@ function lights(hull,tex) {
   const data=hull.userData
   const pilot=data.kind==='player'
   const tint=pilot?0x32caff:0xff2347
-  data.rcs=rcsLayout(data.kind).map(([x,y,z,r])=>{
+  data.rcs=rcsLayout(data.kind,data).map(([x,y,z,r])=>{
     const jet=glow(x,y,z,1.43,.9,tint,0)
     const plume=exhaust(r*.82,new T.Color(tint).convertLinearToSRGB(),.85)
     plume.rotation.y=z< -6?Math.PI:Math.sign(x)*Math.PI/2
@@ -49,7 +54,7 @@ function lights(hull,tex) {
     hull.add(plume)
     return {jet,plume,side:Math.sign(x),z}
   })
-  if(pilot)data.charge=glow(0,.41,-7.43,3.17,3.17,0x6aeaff,0)
+  if(pilot)data.charges=shipSpec(data).guns.map(x=>glow(x,.41,-7.43,3.17,3.17,0x6aeaff,0))
   data.jets=data.engines.map(({x,y,z,r,color})=>{
     const jet=exhaust(r,new T.Color(color).convertLinearToSRGB())
     jet.position.set(x,y,z+.054*r)
@@ -106,6 +111,7 @@ export class View {
   renderer=new T.WebGLRenderer({antialias:true,alpha:true,powerPreference:'high-performance'})
   optics=new Optics(this.renderer)
   scene=new T.Scene()
+  questScene=new QuestScene(this.scene)
   menuCamera=new T.OrthographicCamera(-1,1,1,-1,.1,300)
   camera=new T.PerspectiveCamera(44,1,.36,1800)
   bearing=0
@@ -136,9 +142,8 @@ export class View {
     lights(this.hero,this.glow)
     this.fire.shipFor=body=>body.kind==='player'?this.hero:this.enemies.get(body)
     this.resize()
-    this.warmCombat()
   }
-  warmCombat(){
+  warmCombat(lights){
     // Some drivers defer specialisation until the first actual draw. Run a
     // single small offscreen pass using the same HDR and MSAA attachments.
     const {renderer:r,fire,bubble,camera}=this
@@ -148,14 +153,24 @@ export class View {
     fire.blasts.ignite(sample,1,.5)
     fire.wreckage.destroy({kind:'scout',scale:.46,pitch:0,angle:0,bank:0,x:0,z:0,vx:0,vz:0})
     fire.impacts.flakes.addChip(0,new T.Vector3(),new T.Vector3(1,0,0),true,.21,.6)
-    fire.update({time:.05,resultTime:0,shots:[sample]})
-    bubble.visible=true
+    const rocket={...sample,kind:'missile',x:1}
+    const beam={...sample,kind:'beam',endX:-2,endZ:1,endHeight:.4,power:.72,color:0xff285c}
+    fire.update({time:.05,resultTime:0,shots:[sample,rocket],beams:[beam]})
+    const hit={kind:'player',scale:.36,pitch:0,angle:0,bank:0,x:0,z:0,hp:1,impact:0}
+    ripple(hit,0,true,sample)
+    bubble.userData.update(this.hero,hit,.05)
     camera.position.set(0,3,6)
     camera.lookAt(0,0,0)
     frame.viewport.set(0,0,48,48)
     r.setRenderTarget(frame)
+    // The number of scene lights forms part of the shader cache key.
+    // Use the same temporary clones as the sector upload, never the sun
+    // or station fixtures from the live scene.
+    fire.add(...lights)
     r.render(fire,camera)
+    bubble.add(...lights)
     r.render(bubble,camera)
+    bubble.remove(...lights)
     const field=this.optics.refraction,mask=camera.layers.mask
     field.viewport.set(0,0,48,48)
     r.setRenderTarget(field)
@@ -199,6 +214,7 @@ export class View {
     c.lookAt(x,0,z)
   }
   clearBattle(){
+    this.questScene.clear()
     this.pick=null
     this.miningView?.clear()
     this.orbit?.sector(false)
@@ -215,10 +231,10 @@ export class View {
     this.trails.clear()
     syncDamage(this.hero)
     this.hero.userData.rcs.forEach(q=>{q.jet.material.opacity=0;q.plume.visible=false})
-    this.hero.userData.charge.material.opacity=0
+    this.hero.userData.charges.forEach(c=>{c.material.opacity=0})
     this.hero.userData.mounts.forEach((g,i)=>{
       poseMount(g,i===2?Math.PI:0)
-      g.position.fromArray(MOUNTS.player[i])
+      g.position.fromArray(shipSpec(this.hero.userData).mounts[i])
     })
     syncMounts(this.hero)
     this.dust.visible=true
@@ -249,21 +265,25 @@ export class View {
     })
   }
   resetCamera(){
-    this.bearing=0;this.inclination=55;this.targetRange=28.8
+    this.pilotView={...DEFAULT_VIEW}
+    this.onViewChange?.()
+    returnToFlight(this)
   }
-  rotate(dx,dy){
-    this.bearing-=dx*.006
-    this.inclination=T.MathUtils.clamp(this.inclination+dy*.2,15,79)
-  }
-  scale(delta){
-    this.targetRange=T.MathUtils.clamp(this.targetRange*Math.exp(delta*.0012),10,53)
-  }
+  rotate(dx,dy){adjustView(this,dx,dy,0)}
+  scale(delta){adjustView(this,0,0,delta)}
   cameraUpdate(p,dt,shake={x:0,z:0}){
     const c=this.camera
-    this.range=T.MathUtils.damp(this.range,this.targetRange,10,dt)
-    const radius=this.range*Math.max(1,1.21/c.aspect)
+    advanceReturn(this,dt)
+    if(this.shiftX||this.shiftY)c.setViewOffset(this.w,this.h,this.shiftX*this.w,this.shiftY*this.h,this.w,this.h)
+    else if(c.view?.enabled)c.clearViewOffset()
+    const zoom=T.MathUtils.damp(this.range,this.targetRange,10,dt)
+    this.range=T.MathUtils.clamp(zoom,this.range*.955,this.range*1.045)
+    this.hullScale=p.scale/.505
+    const radius=this.range*this.hullScale*Math.max(1,1/c.aspect)
     const a=this.inclination*rad,arm=radius*Math.cos(a)
-    this.lead.lerp(this.towHeight?new T.Vector3():new T.Vector3(p.vx*.18,0,p.vz*.18),1-Math.exp(-3.7*dt))
+    const lead=this.towHeight?0:this.reducedMotion?.035:.18
+    const offset=new T.Vector3(p.vx*lead,0,p.vz*lead).clampLength(0,this.hullScale*1.95)
+    this.lead.lerp(offset,1-Math.exp(-3.7*dt))
     this.center.set(p.x+shake.x,this.towHeight||0,p.z+shake.z).add(this.lead)
     c.position.set(arm*Math.sin(this.bearing),radius*Math.sin(a),arm*Math.cos(this.bearing)).add(this.center)
     c.lookAt(this.center)
@@ -316,7 +336,10 @@ export class View {
       this.hero.userData.drill.material.uniforms.inspection.value.set(0,.23,0,selected==='drill'?2:0)
     }
     const mark=fittings.material.uniforms.inspection.value
-    if(selected==='gun')mark.set(0,.48,-6.5,1.91)
+    if(selected==='gun'||selected==='gun2'){
+      const guns=shipSpec(this.hero.userData).guns
+      mark.set(guns[selected==='gun'?0:1],.48,-6.5,guns.length===1?1.91:1.17)
+    }
     else if(selected==='shield')mark.set(0,1,-2.22,.95)
     else if(selected==='repair')mark.set(0,1,-1.09,.85)
     else mark.w=0
@@ -326,9 +349,9 @@ export class View {
   markSlot(slot,camera=this.menuCamera){
     const pin=document.getElementById('location')
     const turret=this.hero.userData.mounts.find((_,i)=>slot==='turret'+i)
-    const anchor=turret||this.hero
+    const anchor=turret||this.hero,guns=shipSpec(this.hero.userData).guns
     const v=turret?new T.Vector3(0,.35,0):new T.Vector3(...{
-      drill:[0,1.75,-2.8],gun:[0,.48,-6.5],shield:[0,1,-2.22],repair:[0,1,-1.09],engine:[0,0,5.4]
+      drill:[0,1.75,-2.8],gun:[guns[0],.48,-6.5],gun2:[guns[1],.48,-6.5],shield:[0,1,-2.22],repair:[0,1,-1.09],engine:[0,0,5.4]
     }[slot])
     v.applyMatrix4(anchor.matrixWorld).project(camera)
     pin.hidden=false
@@ -359,8 +382,11 @@ export class View {
         batch.add(m)
       })
     }
-    for(const lamp of orbit.children.filter(o=>o.isLight))batch.add(lamp.clone())
+    const lights=orbit.children.filter(o=>o.isLight).map(o=>o.clone())
+    this.warmCombat(lights)
+    batch.add(...lights)
     this.miningView.prepare(batch)
+    preparePatrol(batch)
     const {renderer:r,camera}=this,frame=this.optics.frame
     frame.viewport.set(0,0,32,32)
     r.setRenderTarget(frame)
@@ -386,30 +412,25 @@ export class View {
     this.worldGroup.visible=true
     this.backdrop.visible=false
     this.lead.set(0,0,0)
-    this.resetCamera()
+    setFlightView(this,game.campaign)
     this.towHeight=0
-    if(game.sector){
-      this.inclination=game.campaign.docked?35:24
-      this.bearing=game.campaign.docked?-.55:game.player.angle-Math.PI+.22
-      this.targetRange=game.campaign.docked?13:26.8
-    }
-    this.range=this.targetRange
     this.cameraUpdate(game.player,0)
     const c=this.camera.clone(),p=game.player
     const target=this.center.clone()
-    const finalHeight=2*this.range*Math.max(1,1.21/c.aspect)*Math.tan(22*rad)
+    const finalHeight=2*this.range*this.hullScale*Math.tan(22*rad)
     // Match the orthographic title composition with a long lens, then
     // widen to the combat focal length as the camera cranes above the deck.
     return phase=>{
       const k=phase*phase*(3-2*phase),thrust=Math.sin(phase*Math.PI)
-      const size=T.MathUtils.lerp(h*p.scale/px,finalHeight,k)
+      const size=T.MathUtils.lerp(h*p.scale/px,finalHeight*Math.max(1,this.h/this.w),k)
       c.fov=T.MathUtils.lerp(10,44,k)
       const radius=size/(2*Math.tan(c.fov*rad*.5))
       const az=T.MathUtils.lerp(elevation,this.inclination,k)*rad
       const bearing=this.bearing*k
       c.position.set(Math.sin(bearing)*Math.cos(az)*radius,Math.sin(az)*radius,Math.cos(bearing)*Math.cos(az)*radius).add(target)
       c.lookAt(target)
-      c.setViewOffset(w,h,-oldPos.x*px*(1-k),-oldPos.z*px*Math.sin(elevation*rad)*(1-k),w,h)
+      c.setViewOffset(this.w,this.h,-oldPos.x*px*(1-k)*this.w/w,
+        -oldPos.z*px*Math.sin(elevation*rad)*(1-k)*this.h/h,this.w,this.h)
       c.updateMatrixWorld()
       this.orbit.animate(phase-1,c)
       if(game.sector)this.atlas.update(game,c,game.time)
@@ -431,18 +452,24 @@ export class View {
       this.equip(berth.loadout)
       const {x,y,width:w,height:h,rotation,zoom}=berth
       const c=this.camera
-      this.bearing=-.55-rotation
-      this.inclination=35
-      this.range=this.targetRange=Math.max(8,this.h*10/Math.max(1,Math.min(w*.74,h)*zoom)/Math.max(1,1.21/c.aspect))
-      this.lead.set(0,0,0)
-      c.setViewOffset(this.w,this.h,(this.w-w)/2-x,(this.h-h)/2-y,this.w,this.h)
-    }else if(this.camera.view?.enabled)this.camera.clearViewOffset()
+      const k=1-Math.exp(-6*Math.min(dt,.034))
+      const limit=Math.min(.034,dt)*1.65
+      const base=this.reducedMotion?this.pilotView:{bearing:-.55,inclination:35}
+      this.bearing+=T.MathUtils.clamp(turn(this.bearing,base.bearing-rotation)*k,-limit,limit)
+      this.inclination=T.MathUtils.lerp(this.inclination,base.inclination,k)
+      this.targetRange=Math.max(8,this.h*10/Math.max(1,Math.min(w*.74,h)*zoom)/Math.max(1,1/c.aspect))
+      this.shiftX=T.MathUtils.lerp(this.shiftX,((this.w-w)/2-x)/this.w,k)
+      this.shiftY=T.MathUtils.lerp(this.shiftY,((this.h-h)/2-y)/this.h,k)
+    }
     this.optics.arrival.value=1
     this.dust.visible=false
     this.worldGroup.visible=true
     this.cameraUpdate(p,dt,shake)
     this.orbit.animate(t,this.camera,this.reducedMotion?null:p)
-    if(game.sector)this.atlas.update(game,this.camera,t+game.resultTime)
+    if(game.sector){
+      this.atlas.update(game,this.camera,t+game.resultTime)
+      this.questScene.update(game)
+    }
     const draw=(obj,data,bubble)=>{
       obj.position.set(data.x,0,data.z)
       obj.scale.setScalar(data.scale)
@@ -456,7 +483,7 @@ export class View {
       })
       const throttle=Math.max(0,data.thrust)
       const cruise=Math.min(1,Math.hypot(data.vx,data.vz)/7.55)
-      const {mounts,rcs,charge}=obj.userData
+      const {mounts,rcs,charges}=obj.userData
       mounts.forEach((m,i)=>{
         const mount=data.turrets[i]
         poseMount(m,mount.yaw??mount.angle-data.angle,mount.elevation,mount.kick)
@@ -471,7 +498,7 @@ export class View {
           plume.visible=level>.08
           if(plume.visible)plume.scale.setScalar(Math.min(1.08,level))
         }
-        if(charge)charge.material.opacity=(data.primary?.charge||0)*2.6
+        charges?.forEach((charge,i)=>{charge.material.opacity=(data.primaries[i].charge||0)*2.6})
       }
       bubble.userData.update(obj,data,t)
     }
@@ -481,17 +508,23 @@ export class View {
     if(game.sector&&!berth)this.miningView?.update(game)
     const axis=rayState.exhaustAxis.value.set(0,0,1).applyQuaternion(this.hero.quaternion)
     const power=this.hero.material.uniforms.drive.value.x
-    rayState.driveSource.value.set(p.x+axis.x*2.81,axis.y*2.81,p.z+axis.z*2.81,p.hp>0?power:0)
+    const tail=p.scale*5.56
+    rayState.driveSource.value.set(p.x+axis.x*tail,axis.y*tail,p.z+axis.z*tail,p.hp>0?power:0)
+    // Far-away raiders can still be returning to their route in physics.
+    // Recycle those models while their state and hull damage persist.
+    const distant=e=>game.sector&&Math.hypot(p.x-e.x,p.z-e.z)>125
     for(const [e,obj] of this.enemies){
-      if(!game.enemies.includes(e)){
+      if(!game.enemies.includes(e)||distant(e)){
         this.recycle(e,obj)
         this.enemies.delete(e)
       }
     }
     for(const e of game.enemies){
+      if(distant(e))continue
       let obj=this.enemies.get(e)
       if(!obj){
         obj=this.pool[e.kind].pop()||this.enemy(e.kind)
+        fitPatrolModel(obj,e)
         this.scene.add(obj,obj.userData.bubble)
         this.enemies.set(e,obj)
       }
@@ -536,12 +569,14 @@ export class View {
         this.bubble.userData.update(hero,sample,t)
       }
     }else{
-      const px=Math.min(w*(narrow?.071:.0408),h*.074)
+      const compact=narrow&&h<=620
+      const px=Math.min(w*(narrow?.071:.0408),h*(compact?.027:narrow?.038:.074))
       const elevation=33+Math.sin(t*.41)*1.6+p.y*7
       this.setup(px,elevation)
       this.backdrop.visible=!narrow
       this.backdrop.userData.update(t,p.x,p.y,w/px,h/px,elevation*rad)
-      hero.position.set((narrow?.013:.174)*w/px,0,((narrow?-.26:.012)*h/px+.092*Math.sin(t*.81))/this.foreshorten)
+      const y=compact?-.303:narrow?-.26:.012
+      hero.position.set((narrow?.013:.174)*w/px,0,(y*h/px+.092*Math.sin(t*.81))/this.foreshorten)
       hero.scale.setScalar(1)
       hero.rotation.set(.076+.018*Math.sin(t),-1.01+Math.sin(t*.287)*.064+p.x*.2,-.073+.035*Math.cos(t*.52),'YXZ')
       jets(hero,.72,t)

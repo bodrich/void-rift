@@ -1,3 +1,4 @@
+import {solveArchive} from '../scripts/archive-fixture.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {SectorBattle} from '../src/simulation.js'
@@ -218,7 +219,7 @@ test('Manifest merges ore for display and jettison needs a fresh confirmation re
 })
 
 test('R6 split encounter, R10, archive and drops pay once per identity even after save and restore',()=>{
-  let g=start(false,undefined,()=>0)
+  let g=start(false,{...createCampaign(),docked:false,seed:5},()=>0)
   const kill=(game,e)=>game.damage(e,{x:e.x,z:e.z,damage:1000})
   const enemy=g.groupsById.R6.members[0]
   kill(g,enemy)
@@ -235,8 +236,11 @@ test('R6 split encounter, R10, archive and drops pay once per identity even afte
   assert.equal(c.rewards.patrols.R6.paid[last.id],null)
   for(const e of [...g.groupsById.R10.members])kill(g,e)
   assert.equal(c.credits,1700)
+  g.patrolEvent('P3','truce')
   at(g,BY_ID.P3.cache)
   advance(g,.1,{interact:true})
+  assert.ok(g.events.includes('puzzle'))
+  solveArchive(g,g.archive)
   assert.equal(c.credits,1900)
   assert.equal(g.mining.reward('archive',BY_ID.P3),null)
   assert.equal(c.credits,1900)

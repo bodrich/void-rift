@@ -1,3 +1,4 @@
+import {shipSpec} from './fleet.js'
 import {Samples} from './samples.js'
 import {sounds} from './timbre.js'
 import {Reactor,Score,Surround,nearSources,musicState,tone} from './ambience.js'
@@ -101,8 +102,8 @@ export class Sound {
     this.duck(.44)
     const t=this.ctx.currentTime,g=this.transients.gain
     g.cancelScheduledValues(t)
-    g.setTargetAtTime(.29,t+.024,.016)
-    g.setTargetAtTime(1,t+.451,.097)
+    g.setTargetAtTime(.225,t+.018,.013)
+    g.setTargetAtTime(1,t+.675,.107)
   }
   // Game time advances in many substeps during a slow frame. Sounds queued
   // in one frame share the audio clock, so group overlaps on that clock.
@@ -211,12 +212,13 @@ export class Sound {
           b.play('latch',.29,1.02,.23,.087)
         }else b.play('latch',.21,1.04)
         ping(392,392,.17,.087)
-        ping(object==='sell'?659:523,object==='sell'?659:523,.26,.083,.07)
+        ping(String(object).startsWith('sell')?659:523,String(object).startsWith('sell')?659:523,.26,.083,.07)
         break
       case 'contact':
         if(!this.permit('contact',.47))return
-        ping(690,531,.23,.21)
-        ping(690,395,.34,.21,.19)
+        ping(915,590,.16,.24)
+        ping(915,480,.19,.24,.145)
+        ping(615,245,.38,.17,.297)
         this.duck(.34)
         break
       case 'signal':
@@ -226,12 +228,25 @@ export class Sound {
         ping(391,785,.23,.106)
         ping(587,784,.24,.089,.077)
         break
+      case 'sequence':{
+        const note=[293.66,440,587.33][object%3]
+        ping(note,note,.24,.095)
+        ping(note*2,note*2,.11,.029,.018)
+        break
+      }
+      case 'quest':
+        ping(293.66,293.66,.32,.087)
+        ping(440,440,.43,.074,.15)
+        break
+      case 'salvage':
+        if(this.permit('salvage',1.4))ping(587,880,.145,.052)
+        break
       case 'archive':
         for(let i=0;i<3;i++)ping(392+i*71,621,.097,.078,i*.041)
         break
       case 'reward':
-        ping(523,523,.29,.094,.134)
-        ping(784,784,.41,.095,.239)
+        ping(523,523,.29,.094,this.ctx.currentTime<this.blastUntil?.38:.134)
+        ping(784,784,.41,.095,this.ctx.currentTime<this.blastUntil?.485:.239)
         break
       case 'drill':
         ping(84,174,.32,.11)
@@ -324,8 +339,9 @@ export class Sound {
       case 'shield':
         if(object?.shield===0){
           b.play('impactGlass_medium_000',.44,.64,0,.013)
-          ping(1035,955,.53,.33,.103)
-          ping(730,334,.76,.32,.332)
+          ping(1360,1110,.35,.32,.071)
+          ping(1020,602,.61,.34,.308)
+          ping(667,254,.76,.24,.561)
           this.warning()
         }
         b.play(sounds.arc,.318,.677,vary(.22),0,.713,5710,.71)
@@ -368,18 +384,21 @@ export class Sound {
         b.play(sounds.arc,.31*level,vary(.89),x,delay+.04,.94,4080,.56)
         this.duck(.531)
         break
-      case 'explosion':
+      case 'explosion':{
+        const weight=this.ctx.currentTime<this.blastUntil?.72:1
+        this.blastUntil=this.ctx.currentTime+.32
         // An initial breach, moving secondary ruptures, then the lower,
         // broader reactor failure heard through the cockpit structure.
         b.play('impactMining_002',.48*level,vary(.64),x,delay,.64,lowpass)
         b.play(breakup,.548*level,vary(.837),x,delay+.035,1.88,lowpass,.47)
-        b.play(sounds.detonation,.813*level,vary(.86),x*.658,delay+.021,2.56,6020,.727)
+        b.play(sounds.detonation,.813*weight*level,vary(.86),x*.658,delay+.021,2.56,6020,.727)
         b.play(sounds.plate,.336*level,.638,x*.4,delay+.138,1.49,3750)
-        b.play('lowFrequency_explosion_000',.472*level,.73,x*.24,delay+.237,1.764,1280,.27)
+        b.play('lowFrequency_explosion_000',.472*weight*level,.73,x*.24,delay+.237,1.764,1280,.27)
         b.play('explosionCrunch_000',.316*level,.635,x*.71,delay+.278,1.375,3800,.52)
         b.play('impactMetal_003',.175*level,vary(.539),-.41*x,delay+.38,1.027,3340,.72)
         this.duck(.698)
         break
+      }
       case 'wave':b.play('latch',.186,.721,0,.055,.428,2850);break
       case 'clear':b.play('relay',.111,.639,.1,.047);break
       case 'won':case 'lost':
@@ -400,7 +419,7 @@ export class Sound {
     const drive=!!(flying&&p?.hp>0)
     const boost=Number(!!p?.overdrive)
     const steer=p?.torque||0
-    this.reactor.update(drive,speed,thrust,boost,steer)
+    this.reactor.update(drive,speed,thrust,boost,steer,shipSpec(p)?.classId,p?.lateral)
     this.samples.fly(drive,speed,thrust,boost,steer)
     // Opening the hangar and engaging its lock happen on the same frame.
     if(this.wasFlying&&!flying&&!docked)this.samples.release()

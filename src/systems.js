@@ -1,16 +1,22 @@
+import {shipSpec,FLEET} from './fleet.js'
 // Ship-local coordinates, shared with the geometry builders. +X is starboard,
 // -Z points to the bow. A layout entry contains [x, y, z, nozzle radius].
 export const MOUNTS={
-  player:[[-1.22,.99,-2.16],[1.22,.99,-2.16],[0,1.04,2.8]],
+  player:FLEET.frigate.mounts,
   heavy:[[-1.56,.99,-.74],[1.56,.99,-.74]],
   scout:[[0,.83,-.76]]
 }
 
-export function engineLayout(kind,nozzles=4){
+export const mountLayout=(kind,loadout)=>kind==='player'?shipSpec(loadout).mounts:MOUNTS[kind]
+export function engineLayout(kind,nozzles=4,fit){
   if(kind==='scout')return [[0,0,2.66,.765],[-1.295,0,1.841,.312],[1.295,0,1.841,.312]]
   if(kind==='heavy')return [[0,0,2.66,.765],[-1.82,0,3.062,.53],[1.82,0,3.062,.53]]
   if(nozzles===0)return []
+  const narrow=shipSpec(fit).scale>=4
   return [-1,1].flatMap(s=>{
+    if(narrow&&nozzles===2)return [[s*1.71,0,5.74,.846]]
+    if(narrow&&nozzles===8)return [[s*.37,0,5.43,.27],[s*1.07,0,5.44,.27],
+      [s*1.77,0,5.71,.288],[s*2.47,0,5.71,.288]]
     if(nozzles===2)return [[s*2.087,0,5.74,.846]]
     if(nozzles===8)return [[s*.47,0,5.43,.299],[s*1.17,0,5.44,.299],
       [s*1.914,0,5.71,.322],[s*2.68,0,5.71,.322]]
@@ -18,8 +24,12 @@ export function engineLayout(kind,nozzles=4){
   })
 }
 
-export function rcsLayout(kind){
+export function rcsLayout(kind,fit){
+  const spec=shipSpec(fit)
   return [-1,1].flatMap(s=>{
+    if(kind==='player'&&spec.ports)return [...spec.ports.map(([x,...rest])=>[s*x,...rest]),[s*.79,-.13,-6.42,.17]]
+    if(kind==='player'&&spec.scale>=4)return [[s*2.54,0,-3.49,.18],[s*2.88,0,3.26,.21],[s*.79,-.13,-6.42,.17]]
+    if(kind==='player'&&spec.classId==='scout')return [[s*1.69,0,-3.49,.18],[s*3,0,1.76,.21],[s*1.14,-.13,-6.42,.17]]
     if(kind==='player')return [[s*1.8,0,-3.49,.18],[s*3.2,0,3.26,.21],[s*.79,-.13,-6.42,.17]]
     if(kind==='heavy')return [[s*2.55,0,-2.39,.21],[s*3.06,.46,1.61,.234]]
     return [[s*2.5,0,-1.88,.2],[s*2.08,.43,1.18,.211]]
@@ -32,16 +42,16 @@ export function systems(kind,scale,angle,loadout){
     const hp=Math.round(base*armour)
     return {type,index,x,y,z,r,radius,hp,max:hp}
   }
-  const turrets=MOUNTS[kind].map((position,i)=>{
+  const turrets=mountLayout(kind,loadout).map((position,i)=>{
     const [x,y,z]=position,yaw=i===2?Math.PI:0
     const empty=!!loadout?.turrets[i].empty
     return {...part('turret',i,position,empty?0:30,.65),
       empty,yaw,elevation:0,angle:angle+yaw,kick:0,
       cooldown:0,cycle:loadout?.turrets[i].interval??0}
   })
-  const engines=engineLayout(kind,loadout?.engine.nozzles).map((pos,i)=>
+  const engines=engineLayout(kind,loadout?.engine.nozzles,loadout).map((pos,i)=>
     part('engine',i,pos,24,Math.max(.52,pos[3]*1.65)))
-  const rcs=rcsLayout(kind).map((pos,i)=>part('rcs',i,pos,14,.47))
+  const rcs=rcsLayout(kind,loadout).map((pos,i)=>part('rcs',i,pos,14,.47))
   return {turrets,engines,rcs,parts:[...turrets.filter(t=>!t.empty),...engines,...rcs],disabled:0}
 }
 

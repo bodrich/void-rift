@@ -1,50 +1,109 @@
+import {ARCHIVES} from './puzzles.js'
+import {shipSpec,berth,HULLS} from './fleet.js'
 import {Battle,hull,pilotHull} from './battle.js'
-import {distance,heading,clamp,turn,intercept,integrate} from './flight.js'
-import {POINTS,STATIONS,BOUNDS,START,DOCK,Obstacles,createRocks,encounterRandom} from './sector.js'
+import {distance,heading,clamp,turn,intercept,integrate,surface} from './flight.js'
+import {POINTS,STATIONS,BOUNDS,START,DOCK,GATE,Obstacles,createRocks,encounterRandom} from './sector.js'
 
-const homes=POINTS.filter(p=>p.type==='patrol')
+import {patrolZone,generation,patrolPose,validRoster,frames} from './patrol.js'
+import {configureRaider,raiderAttack,inspectScrap} from './patrol-combat.js'
+
+const homes=POINTS.filter(patrolZone)
 const sites=POINTS.filter(p=>p.type==='ruin')
-const safeZone=p=>STATIONS.find(s=>distance(p,s)<=s.safe)??null
+const safeZone=p=>STATIONS.find(s=>distance(p,s)<=s.safe||
+  p.kind==='player'&&distance(p,s)<=s.safe+p.extent&&surface(p,s).distance<=s.safe)??null
 const patrolSpeed=.26
 
 // The orbit is a function of the sector clock. Sampling it less often in
 // the distance never changes the phase observed on arrival.
 function orbit(g,i,time){
+  if(g.route)return patrolPose(g,i,time)
   const angle=time*patrolSpeed+i*2*Math.PI/g.total+g.axis
   const a=Math.sin(angle),b=Math.cos(angle),s=Math.sin(g.axis),c=Math.cos(g.axis)
   const vx=(-8.8*a*c-6*b*s)*patrolSpeed,vz=(-8.8*a*s+6*b*c)*patrolSpeed
   return {x:g.x+8.8*b*c-6*a*s,z:g.z+8.8*b*s+6*a*c,vx,vz,angle:Math.atan2(vx,vz)}
 }
-function recruit(g,time){
-  g.total=g.scouts+g.heavies
-  g.generation=(g.generation||0)+1
-  g.near=false
-  g.state='patrol'
-  g.respawnAt=g.reaction=g.farTime=g.next=0
-  g.members=Array.from({length:g.total},(_,index)=>{
-    const kind=index<g.scouts?'scout':'heavy',shield=kind==='heavy'?65:20
-    const pose=orbit(g,index,time)
-    return Object.assign(hull(kind,pose.x,pose.z,pose.angle),pose,{
-      id:g.id+'-'+g.generation+'-'+(index+1),index,group:g.id,generation:g.generation,
-      bounds:BOUNDS,total:g.total,spin:index%2?-1:1,phase:index*2.17,burst:0,
-      shieldMax:shield,shield,gun:.65+index*.38
-    })
+const groupFields=['id','generation','state','respawnAt','reaction','farTime','detected',
+  'pastKills','previousSize','roster','route','lastKnown','truceUntil','decoyUntil','reverse','waiting']
+function member(g,index,time){
+  const plan=g.roster?.[index]
+  const kind=plan?frames[plan.classId].kind:index<g.scouts?'scout':'heavy'
+  const shield=kind==='heavy'?65:20
+  const pose=orbit(g,index,time)
+  const ship=Object.assign(hull(kind,pose.x,pose.z,pose.angle),pose,{
+    id:g.id+'-'+g.generation+'-'+(index+1),index,group:g.id,generation:g.generation,
+    bounds:BOUNDS,total:g.total,spin:index%2?-1:1,phase:index*2.17,burst:0,
+    shieldMax:shield,shield,gun:.65+index*.38
   })
+  return plan?configureRaider(ship,plan):ship
+}
+function recruit(game,g){
+  const number=g.generation+1
+  const next=generation(g,game.campaign.seed,number,game.terrain,g.roster,g.reverse)
+  if(!next){
+    g.waiting='Нет свободного маршрута'
+    g.next=game.time+25
+    return false
+  }
+  if(game.campaign.world||g.generation){
+    // The centre can be behind the camera while a flank is still visible.
+    // Reject the whole change of watch, including any partial payment state.
+    for(const index of next.roster.keys()){
+      const q=patrolPose(g,index,game.time,next.route,next.roster.length)
+      if(distance(q,game.player)<=100+game.player.extent||game.inView?.(q)){
+        g.next=game.time+1
+        return false
+      }
+    }
+  }
+  if(g.generation){
+    g.pastKills+=g.total
+    g.previousSize=g.total
+  }
+  Object.assign(g,next,{generation:number,total:next.roster.length,near:false,state:'patrol',
+    respawnAt:0,reaction:0,farTime:0,next:0,detected:false,lastKnown:null,waiting:''})
+  g.members=g.roster.map((_,i)=>member(g,i,game.time))
+  return true
+}
+function initGroup(game,g,saved,migrate){
+  Object.assign(g,{members:[],total:0,near:false,next:0,generation:0,state:'pending',respawnAt:0,reaction:0,
+    farTime:0,pastKills:0,previousSize:0,reverse:false,detected:false,truceUntil:0,decoyUntil:0,waiting:''})
+  if(!saved){
+    if(migrate)g.waiting='Появится после ухода пилота'
+    else recruit(game,g)
+    return
+  }
+  for(const k of groupFields)if(saved[k]!==undefined)g[k]=saved[k]
+  if(saved.state==='pending')return
+  g.total=g.roster?.length??g.scouts+g.heavies
+  if(!g.roster){
+    g.pastKills=(g.generation-1)*g.total
+    g.previousSize=g.generation>1?g.total:0
+  }
+  g.members=saved.members.map(row=>{
+    const ship=member(g,row.index,game.time)
+    restore(ship,row,enemyFields)
+    row.ports?.forEach((port,i)=>Object.assign(ship.ports[i],port))
+    return ship
+  })
+}
+function groupRecord(g){
+  return {...subset(g,groupFields),members:g.members.map(e=>({
+    ...record(e,enemyFields),id:e.id,ports:e.ports?.map(o=>subset(o,['cooldown','duration']))}))}
 }
 
 function steerHome(e,goal,dt){
   // Rendezvous with the moving orbit instead of snapping to a waypoint.
   const x=goal.x-e.x,z=goal.z-e.z
-  const d=Math.hypot(x,z),rate=Math.min(1.7,5.3/Math.max(.01,d))
+  const d=Math.hypot(x,z),rate=Math.min(3,5.3/Math.max(.01,d))
   const vx=goal.vx+x*rate,vz=goal.vz+z*rate
-  const gain=1-Math.exp(-5*dt)
+  const gain=1-Math.exp(-(d<1?15:5)*dt)
   e.vx+=(vx-e.vx)*gain
   e.vz+=(vz-e.vz)*gain
   e.angle+=clamp(turn(e.angle,Math.atan2(e.vx,e.vz)),-dt*1.6,dt*1.6)
   e.x+=e.vx*dt;e.z+=e.vz*dt
   e.omega*=1-gain;e.bank*=1-gain
   e.thrust=.38
-  return d<.075
+  return d<.095
 }
 
 const motion=['x','z','vx','vz','angle','omega','bank','pitch','hp','shield','sinceHit','disabled']
@@ -83,39 +142,70 @@ function validShip(p,max,count){
   return !!p&&motion.every(k=>Number.isFinite(p[k]))&&Math.abs(p.x)<=BOUNDS.x&&Math.abs(p.z)<=BOUNDS.z&&
     Math.hypot(p.vx,p.vz)<100&&Math.abs(p.omega)<100&&p.hp>=0&&p.hp<=max&&p.shield>=0&&p.shield<=1000&&
     nonnegative(p.sinceHit)&&nonnegative(p.disabled)&&
-    Array.isArray(p.parts)&&p.parts.length<=17&&p.parts.every(part=>part&&
-      ['engine','turret','rcs'].includes(part.type)&&integer(part.index)&&part.index<8&&nonnegative(part.hp))&&
+    Array.isArray(p.parts)&&p.parts.length<=23&&p.parts.every(part=>part&&
+      ['engine','turret','rcs'].includes(part.type)&&integer(part.index)&&part.index<9&&nonnegative(part.hp))&&
     new Set(p.parts.map(part=>part.type+part.index)).size===p.parts.length&&
     Array.isArray(p.turrets)&&p.turrets.length===count&&p.turrets.every(t=>
       t&&Number.isFinite(t.yaw)&&unit(t.heat)&&flag(t.overheated)&&nonnegative(t.cooldown))
 }
 function validGroup(g,home){
-  const total=home.scouts+home.heavies
-  return g?.id===home.id&&['patrol','contact','chase','return','cleared'].includes(g.state)&&
-    integer(g.generation)&&g.generation>0&&[g.respawnAt,g.reaction,g.farTime].every(nonnegative)&&
-    Array.isArray(g.members)&&g.members.length<=total&&
-    (g.state==='cleared')===(g.members.length===0)&&(g.respawnAt>0)===(g.members.length===0)&&
-    g.members.every(m=>m&&integer(m.index)&&m.index<total&&m.hp>0&&nonnegative(m.gun)&&integer(m.burst)&&
-      validShip(m,m.index<home.scouts?148:360,m.index<home.scouts?1:2))&&
-    new Set(g.members.map(m=>m.index)).size===g.members.length
+  if(g?.id!==home.id||!integer(g.generation)||!Array.isArray(g.members)||
+    ![g.respawnAt,g.reaction,g.farTime].every(nonnegative))return false
+  if(g.state==='pending')return !g.generation&&!g.respawnAt&&!g.members.length&&!g.roster&&!g.pastKills
+  if(!g.generation||!['patrol','contact','chase','return','search','cleared'].includes(g.state)||
+    (g.state==='cleared')!==(g.members.length===0)||(g.respawnAt>0)!==(g.members.length===0)||
+    new Set(g.members.map(m=>m?.index)).size!==g.members.length)return false
+  const modern=g.roster!==undefined
+  if(modern){
+    const {route:r}=g
+    if(!validRoster(home.id,g.roster)||!r||![r.phase,r.rate,r.angle,r.a,r.b,r.offset].every(Number.isFinite)||
+      !r.rate||Math.abs(r.rate)>2||r.a<1||r.a>40||r.b<1||r.b>40||r.offset<0||r.offset>50||
+      ![g.truceUntil,g.decoyUntil].every(nonnegative)||!flag(g.detected)||!flag(g.reverse)||
+      !integer(g.pastKills)||g.pastKills<g.generation-1||g.pastKills>(g.generation-1)*5||
+      !integer(g.previousSize)||g.previousSize>5||g.previousSize>g.pastKills||(g.previousSize===0)!==(g.generation===1)||
+      (g.lastKnown!=null||g.state==='search')&&![g.lastKnown?.x,g.lastKnown?.z].every(Number.isFinite))return false
+  }else if(home.type!=='patrol'||g.route!==undefined)return false
+  const total=modern?g.roster.length:home.scouts+home.heavies
+  return g.members.every(m=>{
+    if(!m||!integer(m.index)||m.index>=total||!m.hp||!nonnegative(m.gun)||!integer(m.burst))return false
+    if(!modern)return !m.ports&&validShip(m,m.index<home.scouts?148:360,m.index<home.scouts?1:2)
+    const row=g.roster[m.index],frame=frames[row.classId]
+    const heavy=frame.kind==='heavy'
+    return validShip(m,frame.hp,frame.slots)&&m.shield<=frame.shield&&
+      m.id===g.id+'-'+g.generation+'-'+(m.index+1)&&Array.isArray(m.ports)&&m.ports.length===row.guns.length&&
+      m.ports.every(p=>nonnegative(p?.cooldown)&&unit(p.duration)&&Object.keys(p).length===2)&&
+      m.parts.length===7+row.turrets.filter(Boolean).length&&m.parts.every(part=>{
+        if(part.type==='turret')return !!row.turrets[part.index]&&part.hp<=(heavy?48:30)
+        const engine=part.type==='engine'
+        return part.index<(engine?3:4)&&part.hp<=Math.round((engine?24:14)*(heavy?1.6:1))
+      })
+  })
+}
+function validGroups(groups){
+  if(!Array.isArray(groups))return false
+  const legacy=groups.length===10&&groups.every(g=>g?.roster===undefined&&g?.state!=='pending')
+  return (legacy||groups.length===homes.length)&&groups.every((g,i)=>validGroup(g,homes[i]))
 }
 
 export function validateWorld(world){
   if(!world||!nonnegative(world.time)||!integer(world.kills)||!nonnegative(world.resultTime)||
     !['','lost'].includes(world.end))return false
   const {player:p,groups,points}=world
-  return validShip(p,180,3)&&(p.hp===0)===(world.end==='lost')&&nonnegative(p.boost)&&
-    !!p.primary&&unit(p.primary.energy)&&unit(p.primary.heat)&&nonnegative(p.primary.cooldown)&&flag(p.primary.overheated)&&
+  if(!p||p.ship!==undefined&&(typeof p.ship!=='string'||!Object.hasOwn(HULLS,p.ship)))return false
+  const spec=shipSpec(p)
+  const validGun=g=>!!g&&unit(g.energy)&&unit(g.heat)&&nonnegative(g.cooldown)&&flag(g.overheated)
+  return validShip(p,spec.hp,spec.mounts.length)&&(p.hp===0)===(world.end==='lost')&&nonnegative(p.boost)&&
+    validGun(p.primary)&&(spec.guns.length===2?validGun(p.secondary):p.secondary===undefined)&&
     Array.isArray(points)&&points.length===sites.length&&sites.every(({id},i)=>{
       const row=points[i]
       return row?.id===id&&[row.seen,row.visited,row.opened].every(flag)&&(!row.opened||row.visited)&&(!row.visited||row.seen)
-    })&&Array.isArray(groups)&&groups.length===homes.length&&homes.every((home,i)=>validGroup(groups[i],home))
+    })&&validGroups(groups)
 }
 
 export class SectorBattle extends Battle{
   sector=true
   points=POINTS.map(p=>({...p,seen:false,visited:false,opened:false}))
-  groups=this.points.filter(p=>p.type==='patrol')
+  groups=this.points.filter(patrolZone)
   ruins=this.points.filter(p=>p.type==='ruin')
   rocks=createRocks()
   terrain=new Obstacles(this.rocks)
@@ -130,37 +220,27 @@ export class SectorBattle extends Battle{
     Object.assign(p,{bounds:BOUNDS,x:START.x,z:START.z,angle:heading(START,DOCK)})
     for(const t of p.turrets)t.angle=p.angle+t.yaw
     if(w){
-      if(!validateWorld(w))throw new Error('Некорректное состояние сектора')
+      if(!validateWorld(w)||shipSpec(w.player).key!==p.ship)throw new Error('Некорректное состояние сектора')
       this.time=w.time;this.end=w.end;this.resultTime=w.resultTime;this.kills=w.kills
       restore(p,w.player,motion)
       p.boost=Math.min(p.boostMax,w.player.boost)
       Object.assign(p.primary,subset(w.player.primary,[...gunFields,'overheated']))
+      if(p.primaries[1])Object.assign(p.primaries[1],subset(w.player.secondary,[...gunFields,'overheated']))
       this.ruins.forEach((point,i)=>Object.assign(point,subset(w.points[i],['seen','visited','opened'])))
     }
-    this.groups.forEach((g,i)=>{
-      const saved=w?.groups[i]
-      if(saved)g.generation=saved.generation-1
-      recruit(g,this.time)
-      if(!saved)return
-      Object.assign(g,subset(saved,['state','respawnAt','reaction','farTime']))
-      g.members=saved.members.map(row=>{
-        const member=g.members[row.index]
-        restore(member,row,enemyFields)
-        return member
-      })
-    })
+    this.groups.forEach((g,i)=>initGroup(this,g,w?.groups[i],!!w))
     this.targets=this.groups.flatMap(g=>g.members)
     this.safe=safeZone(p)
-    this.populate()
+    this.populate(true)
   }
 
   snapshot(){
     const p=this.player
     return this.campaign.world={
       time:this.time,kills:this.kills,end:this.end,resultTime:this.resultTime,
-      player:{...record(p,motion),boost:p.boost,primary:subset(p.primary,[...gunFields,'overheated'])},
-      groups:this.groups.map(g=>({...subset(g,['id','generation','state','respawnAt','reaction','farTime']),
-        members:g.members.map(e=>record(e,enemyFields))})),
+      player:{...record(p,motion),ship:p.ship,boost:p.boost,primary:subset(p.primary,[...gunFields,'overheated']),
+        ...(p.primaries[1]?{secondary:subset(p.primaries[1],[...gunFields,'overheated'])}:{})},
+      groups:this.groups.map(groupRecord),
       points:this.ruins.map(o=>subset(o,['id','seen','visited','opened']))
     }
   }
@@ -168,6 +248,7 @@ export class SectorBattle extends Battle{
   refit(loadout){
     const {x,z,angle}=this.player
     this.player=pilotHull(loadout,x,z,angle)
+    if(this.campaign.docked)Object.assign(this.player,berth(loadout),{angle:Math.PI/2})
     this.player.bounds=BOUNDS
     this.end=''
     this.resultTime=0
@@ -192,8 +273,7 @@ export class SectorBattle extends Battle{
     this.safe=safeZone(this.player)
     if(!this.safe&&!this.inhibited.size)return input
     const next={...input}
-    if(this.safe){
-      const gun=this.player.primary
+    if(this.safe)for(const gun of this.player.primaries){
       gun.charge=gun.burst=gun.lock=0
       gun.lockTarget=null
     }
@@ -205,49 +285,109 @@ export class SectorBattle extends Battle{
     return next
   }
 
-  populate(){
+  populate(loading=false){
     this.enemies=[]
+    const p=this.player
     for(const g of this.groups){
-      const d=distance(this.player,g)
-      if(g.state==='cleared'){
-        if(this.time<g.respawnAt||d<=100||this.inView?.(g))continue
-        recruit(g,this.time)
+      const d=distance(p,g)
+      if(g.truceUntil<=this.time)g.truceUntil=0
+      if(g.decoyUntil<=this.time)g.decoyUntil=0
+      if(g.state==='cleared'||g.state==='pending'){
+        if(loading||this.time<g.respawnAt||this.time<g.next||d<=100+p.extent||this.inView?.(g)||
+          g.truceUntil||g.decoyUntil||this.questActive?.(g.id)||!recruit(this,g))continue
         this.targets.push(...g.members)
         this.emit('patrol',g)
       }
-      g.near=d<(g.near?66:60)||g.state!=='patrol'
-      if(g.state==='patrol'&&(g.near||this.time>=g.next||this.shots.length&&d<300)){
+      const reach=g.type==='field'?g.r+29:34
+      g.near=d<reach+(g.near?50:43)+p.extent||g.state!=='patrol'
+      if(g.state==='patrol'&&!loading&&(g.near||this.time>=g.next||this.shots.length&&d<125)){
         for(const e of g.members){
           Object.assign(e,orbit(g,e.index,this.time))
+          if(e.role==='collector')inspectScrap(this,e)
           for(const t of e.turrets)t.angle=e.angle+t.yaw
         }
         g.next=this.time+(d>200?3:d>100?.5:.1)
       }
-      if(g.near)this.enemies.push(...g.members)
+      if(g.near){
+        for(const e of g.members){
+          const gap=distance(p,e)-p.extent-(e.extent??3)
+          if(gap<=32)g.detected=true
+          if(gap<44||g.state!=='patrol')this.enemies.push(e)
+        }
+      }
     }
   }
 
+  patrolEvent(id,type){
+    const g=this.groupsById[id]
+    if(!g)return
+    if(type==='reroute'&&!g.reverse){
+      g.reverse=true
+      if(g.route){
+        const {phase,rate}=g.route
+        g.route={...g.route,phase:phase+2*this.time*rate,rate:-rate}
+      }
+    }
+    if(type==='truce')g.truceUntil=this.time+45
+    if(type==='decoy')g.decoyUntil=this.time+18
+    if(g.members.length&&g.state!=='patrol')g.state='return'
+  }
+
   engage(g){
-    if(this.safe||g.state==='chase'||g.state==='contact'||g.state==='cleared')return
+    if(this.safe||g.truceUntil||g.decoyUntil||g.state==='chase'||g.state==='contact'||!g.members.length)return
+    g.detected=true
     g.state='contact'
     g.reaction=.95
     g.farTime=0
+    g.lastKnown={x:this.player.x,z:this.player.z}
     for(const e of g.members)e.gun=.65+e.index*.38
     this.emit('contact',g)
   }
 
   patrol(dt){
+    const p=this.player
     for(const g of this.groups){
       if(!g.near||!g.members.length)continue
-      const p=this.player
-      if(g.state==='patrol'&&g.members.some(e=>distance(p,e)<=26))this.engage(g)
+      const field=g.type==='field',ruin=g.type==='ruin'
+      const radius=field?g.r+38:45
+      const leaving=this.safe||g.truceUntil||g.decoyUntil||distance(p,g)>radius+p.extent||
+        g.id==='R8'&&distance(p,GATE)<=GATE.r||
+        g.members.some(e=>distance(e,g)>radius+(e.extent??0))
+      const visible=range=>g.members.some(e=>{
+        if(distance(e,p)>range+p.extent)return false
+        const edge=surface(p,e)
+        return edge.distance<=range&&!this.blocked(e,edge)
+      })
+      if(g.state==='patrol'&&!leaving){
+        // Y5's northern training vein remains quiet even with a running drill.
+        if(g.id==='Y5'&&p.z<=g.z+2)continue
+        if(visible(field?15:ruin?10:26))this.engage(g)
+        else if(field&&this.mining?.contact?.rock.field===g.id&&
+          g.members.some(e=>distance(e,this.mining.contact.rock)<24)){
+          const {x,z}=this.mining.contact.rock
+          g.state='search';g.reaction=5;g.lastKnown={x,z};g.detected=true
+          this.emit('search',g)
+        }
+      }
       if(g.state==='chase'||g.state==='contact'){
-        g.farTime=g.members.every(e=>distance(p,e)>37.5)?g.farTime+dt:0
-        if(this.safe||distance(p,g)>45||g.members.some(e=>distance(e,g)>45)||g.farTime>=3){
-          g.state='return'
+        const sight=visible(37.5)
+        if(sight)g.lastKnown={x:p.x,z:p.z}
+        g.farTime=sight?0:g.farTime+dt
+        if(leaving)g.state='return'
+        else if(g.farTime>=3){
+          g.state=field?'search':'return'
+          g.reaction=4
+          if(field)this.emit('search',g)
         }else if(g.state==='contact'){
           g.reaction=Math.max(0,g.reaction-dt)
           if(!g.reaction)g.state='chase'
+        }
+      }
+      if(g.state==='search'){
+        if(leaving||(g.reaction=Math.max(0,g.reaction-dt))===0)g.state='return'
+        else if(visible(17))this.engage(g)
+        else for(const e of g.members){
+          if(!e.disabled)steerHome(e,{...g.lastKnown,vx:0,vz:0},dt)
         }
       }
       if(g.state==='return'){
@@ -262,18 +402,34 @@ export class SectorBattle extends Battle{
 
   attack(e,dt){
     const g=this.groupsById[e.group]
-    if(g.state==='chase'||e.disabled)return super.attack(e,dt)
+    if(e.disabled||g.state==='chase'&&!e.classId)return super.attack(e,dt)
     e.flash=Math.max(0,e.flash-dt)
-    if(g.state==='contact'){
+    if(g.state==='chase')raiderAttack(this,g,e,dt)
+    else if(g.state==='contact'){
       const delta=turn(e.angle,heading(e,this.player))
       integrate(e,dt,0,clamp(delta*1.3-e.omega*.24,-1,1),0,false,false)
     }
     for(const t of e.turrets)t.angle=e.angle+t.yaw
   }
+
+  separate(){
+    super.separate()
+    // The station field repels raiders after all collision impulses. The
+    // pilot and containers remain free to cross it in either direction.
+    for(const e of this.enemies)for(const s of STATIONS){
+      const d=distance(e,s),limit=s.safe+(e.extent??3.4)
+      if(d>=limit)continue
+      const x=d?(e.x-s.x)/d:1,z=d?(e.z-s.z)/d:0
+      const inward=Math.min(0,e.vx*x+e.vz*z)
+      e.x=s.x+x*limit;e.z=s.z+z*limit
+      e.vx-=x*inward;e.vz-=z*inward
+    }
+  }
+
   groupsById=Object.fromEntries(this.groups.map(g=>[g.id,g]))
 
   damage(e,shot,direct=true){
-    if(e.hp<=0||safeZone(e))return
+    if(e.hp<=0||safeZone(e)||this.groupsById[e.group]?.truceUntil)return
     super.damage(e,shot,direct)
     if(e===this.player)return
     const g=this.groupsById[e.group]
@@ -283,6 +439,7 @@ export class SectorBattle extends Battle{
       e.last=!g.members.length
       if(e.last){
         g.state='cleared'
+        g.next=0
         const random=encounterRandom(this.campaign.seed,g.id+'-'+g.generation+'-respawn')
         g.respawnAt=this.time+900+Math.floor(random()*601)
       }
@@ -296,27 +453,31 @@ export class SectorBattle extends Battle{
     this.held=held
     this.prompt=''
     this.archive=null
-    const site=this.ruins.find(o=>distance(o,p)<=22.5)
+    const site=this.ruins.find(o=>distance(o,p)<=22.5+p.extent&&surface(p,o).distance<=22.5)
     if(!site){this.progress=0;return}
     if(!site.seen){
       site.seen=true
       this.emit('signal',site)
     }
     const cache=site.cache
-    if(distance(p,cache)<=4&&!this.blocked(p,cache)){
+    const face=surface(p,site),reader=surface(p,cache)
+    const inspect=!site.visited&&distance(p,site)<distance(p,cache)&&face.distance<=9
+    if(!inspect&&reader.distance<=4){
       this.archive=site
-      this.prompt=site.opened?'Архив прочитан':cache.seconds?'G · Удерживайте для чтения':'G · Прочитать архив'
-      if(!site.opened&&held&&(start||this.progress)){
-        this.progress=cache.seconds?this.progress+dt/cache.seconds:1
+      const blocked=this.blocked(reader,cache)?'Нет прямой видимости':
+        this.groups.some(g=>g.state==='chase'||g.state==='contact')?'Уйдите от погони':''
+      const command=site.opened?'G · Повтор':cache.seconds?'Удерживайте G · 2 с':'G · Подключиться'
+      this.prompt=ARCHIVES[site.id].name+' · '+(blocked||command)+(site.opened?'':' · '+ARCHIVES[site.id].goal)
+      if(!blocked&&held&&(start||this.progress)){
+        this.progress=cache.seconds&&!site.opened?this.progress+dt/cache.seconds:1
         if(this.progress>=1-1e-8){
-          site.opened=site.visited=true
+          site.visited=true
           this.progress=0
-          this.prompt='Архив прочитан'
-          this.emit('archive',site)
+          this.emit('puzzle',site)
         }
         return
       }
-    }else if(distance(p,site)<=9&&!this.blocked(p,site)){
+    }else if(face.distance<=9&&!this.blocked(face,site)){
       this.prompt=site.visited?'G · Повторить подсказку':'G · Осмотреть объект'
       if(start){
         site.visited=true

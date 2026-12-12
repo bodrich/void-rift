@@ -71,6 +71,9 @@ export class Atlas extends T.Group{
   update(game,camera,time,photo=false){
     const p=game.player,eye=camera.position
     const focus=photo?eye:p
+    // Long lenses on capital ships can sit several kilometres behind the
+    // play area. Keep nearby obstacles and navigation markers in that shot.
+    const visibleDistance=o=>Math.min(distance(eye,o),distance(focus,o))
     const gap=Math.min(BOUNDS.x-Math.abs(p.x),BOUNDS.z-Math.abs(p.z))
     this.edge.visible=!photo&&gap<33
     this.edge.material.opacity=.72*(1-T.MathUtils.smoothstep(gap,10,33))
@@ -84,12 +87,12 @@ export class Atlas extends T.Group{
       else v.set(0,-5000,0,0)
     })
     for(const {id,group,animate} of this.landmarks){
-      const d=distance(eye,BY_ID[id])-BY_ID[id].r
+      const d=visibleDistance(BY_ID[id])-BY_ID[id].r
       group.visible=id==='G1'||d<(animate?260:110)
       if(group.visible&&animate)animate(time,d,game,game.points.find(o=>o.id===id))
     }
     for(const mesh of this.stones.values()){
-      const d=distance(mesh.position,eye)
+      const d=visibleDistance(mesh.position)
       mesh.visible=d<180
       if(!mesh.visible)continue
       const {high,low}=mesh.userData

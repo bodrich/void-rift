@@ -1,4 +1,6 @@
 import * as T from 'three'
+import {shipSpec} from './fleet.js'
+import {frames} from './patrol.js'
 
 const select=id=>document.getElementById(id)
 const panel=select('photo')
@@ -14,9 +16,9 @@ export class Photo {
   constructor(view,game){
     this.view=view
     this.game=game
-    this.points=[{name:'VX-07 «Вектор»',position:view.hero.position.clone()}]
+    this.points=[{name:game.sector?shipSpec(game.player).name+' · Пилот':'VX-07 «Вектор»',position:view.hero.position.clone()}]
     for(const [v,ship] of view.enemies){
-      this.points.push({name:v.kind==='heavy'?'Эсминец':'Фрегат',position:ship.position.clone()})
+      this.points.push({name:frames[v.classId]?.name??(v.kind==='heavy'?'Эсминец':'Фрегат'),position:ship.position.clone()})
     }
     for(const burst of view.fire.blasts.children){
       if(burst.visible&&burst.userData.scale>2)
@@ -34,7 +36,10 @@ export class Photo {
     this.points.push({name:'Верфь «Кеплер»',position:view.orbit.yard.position.clone(),yard:true})
     this.bearing=view.bearing
     this.inclination=view.inclination
-    this.range=view.range
+    this.range=view.range*view.hullScale
+    this.camera=view.camera.clone()
+    this.projection=Object.assign(Object.create(view),{camera:this.camera})
+    this.points[0].position=view.center.clone()
     this.refresh()
     panel.hidden=false
     document.body.classList.add('photograph')
@@ -50,7 +55,7 @@ export class Photo {
   next(){
     this.index=(this.index+1)%this.points.length
     this.refresh()
-    this.range=this.points[this.index].gate?85:this.points[this.index].yard?57:this.station?36:this.index===0?12:8.7
+    this.range=this.points[this.index].gate?85:this.points[this.index].yard?57:this.station?36:this.index===0?12*this.view.hullScale:8.7
   }
   turn(x,y){
     this.bearing-=x*.006
@@ -58,14 +63,16 @@ export class Photo {
     this.dirty=true
   }
   zoom(amount){
-    this.range=T.MathUtils.clamp(this.range*Math.exp(amount*.0012),this.station?8:5.7,this.station?136:68)
+    this.range=T.MathUtils.clamp(this.range*Math.exp(amount*.0012),this.station?8:5.7,this.station?136:Math.max(68,this.view.hullScale*59))
     this.dirty=true
   }
   render(){
     if(!this.dirty)return
     const {view:v,game:g}=this
-    const {camera:c,optics:o}=v
-    const radius=this.range*Math.max(1,1.21/c.aspect)
+    const c=this.camera,o=v.optics
+    c.aspect=v.w/v.h
+    c.updateProjectionMatrix()
+    const radius=this.range*Math.max(1,1/c.aspect)
     const elevation=this.inclination*rad,arm=radius*Math.cos(elevation)
     c.position.set(arm*Math.sin(this.bearing),radius*Math.sin(elevation),arm*Math.cos(this.bearing)).add(this.center)
     c.lookAt(this.center)
@@ -75,7 +82,7 @@ export class Photo {
       v.atlas.update(g,c,g.time,true)
       v.miningView?.update(g,this.center)
     }
-    o.update(v,g.player,g.time)
+    o.update(this.projection,g.player,g.time)
     o.angle.value=Math.max(.13,Math.abs(Math.sin(elevation)))
     o.focus.value=radius
     o.aperture.value=Number(aperture.value)*.01

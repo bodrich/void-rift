@@ -1,12 +1,14 @@
+import {blendView,snapshotView,DEFAULT_VIEW} from './flight-camera.js'
+import {berth,coupler} from './fleet.js'
 import {DOCK} from './sector.js'
 import {distance,turn} from './flight.js'
 import {lengthText} from './course.js'
 
 export function approach(game){
-  const p=game.player,d=distance(p,DOCK)
+  const p=game.player,node=coupler(p),d=distance(node,DOCK)
   if(d>10)return null
   const hint=Math.hypot(p.vx,p.vz)>2?'Снизьте скорость до 40 м/с':
-    game.blocked(p,DOCK)?'Подойдите со стороны огней':''
+    game.blocked(node,DOCK)?'Подойдите со стороны огней':''
   return {allowed:!hint,text:'Атлас · '+lengthText(d)+' · '+(hint||'G — запросить стыковку')}
 }
 
@@ -17,13 +19,18 @@ export class Manoeuvre{
   constructor(game,mode,view){
     const {x,z,angle,vx,vz}=game.player
     this.start={x,z,angle,vx,vz}
-    this.end=mode==='out'?{x:DOCK.x-10.8,z:DOCK.z}:DOCK
+    const dock=berth(game.player)
+    this.end=mode==='out'?{x:dock.x-10.8,z:dock.z}:dock
     this.mode=mode
     // A loaded tug should not turn a wreck into an express freight service.
     const d=distance(game.player,DOCK)
     const transfer=game.campaign.cargo.length?d/7.55+3.4:d/52
     this.duration=mode==='rescue'?Math.max(5,transfer):mode==='out'?3.1:3.4
-    this.camera={bearing:view.bearing,inclination:view.inclination,range:view.range}
+    this.camera=snapshotView(view)
+    this.target=mode==='out'?(view.pilotView??DEFAULT_VIEW):
+      view.reducedMotion?{...this.camera,range:13}:{bearing:-.55,inclination:35,range:13}
+    this.duration=Math.max(this.duration,1.65*Math.abs(turn(view.bearing,this.target.bearing)))
+    view.returning=null
   }
   step(game,dt,view){
     const p=game.player,s=this.start,q=this.end
@@ -41,12 +48,11 @@ export class Manoeuvre{
     p.overdrive=false
     game.gates=out?1-k:k
     if(tug)game.towHeight=42*Math.sin(t*Math.PI)**2
-    const a=this.camera
-    const target=out?{bearing:0,inclination:46,range:28.8}:{bearing:-.55,inclination:35,range:13}
-    const blend=view.reducedMotion&&out?1:k
-    view.bearing=a.bearing+turn(a.bearing,target.bearing)*blend
-    view.inclination=a.inclination+(target.inclination-a.inclination)*blend
-    view.range=view.targetRange=a.range+(target.range-a.range)*blend+(tug&&!view.reducedMotion?37*Math.sin(t*Math.PI):0)
+    const prev=snapshotView(view)
+    blendView(view,this.camera,this.target,t)
+    if(tug&&!view.reducedMotion)view.targetRange=view.range+=24*Math.sin(t*Math.PI)**2
+    this.velocity={}
+    if(dt)for(const key of ['bearing','inclination','range'])this.velocity[key]=(view[key]-prev[key])/dt
     if(t===1){p.vx=p.vz=0;return true}
     return false
   }

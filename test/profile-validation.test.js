@@ -1,3 +1,4 @@
+import {solveArchive} from '../scripts/archive-fixture.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createCampaign,getLoadout,transact} from '../src/inventory.js'
@@ -58,6 +59,7 @@ test('archive payouts, drop results and patrol generations agree with the sector
   const defeat=()=>g.damage(patrol.members[0],{x:0,z:0,damage:1000})
   Object.assign(g.player,BY_ID.P3.cache)
   g.explore(.1,true)
+  solveArchive(g,g.archive)
   defeat()
   g.snapshot()
   reject(c,[

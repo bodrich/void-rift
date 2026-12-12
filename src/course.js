@@ -1,5 +1,6 @@
 import {clamp,distance} from './flight.js'
 import {BOUNDS,DOCK} from './sector.js'
+import {placePin,pinLeader} from './hud-layout.js'
 
 export const legend={
   station:['Станции','#60caff','M0 -8L7 -4V4L0 8L-7 4V-4Z'],
@@ -45,12 +46,25 @@ export function eta(p,q){
   }
   return time+leg(d,v,cap,a,b)
 }
+export function riskRadius(o){
+  if(o.state==='cleared'||o.state==='pending'||o.truceUntil||o.decoyUntil)return 0
+  return o.type==='patrol'?35:o.type==='field'?o.r+12:o.type==='ruin'?22.5:0
+}
 export function risks(p,q,points){
   const dx=q.x-p.x,dz=q.z-p.z
   return points.filter(o=>{
-    if(o.type!=='patrol'||o.state==='cleared')return false
-    const u=clamp(((o.x-p.x)*dx+(o.z-p.z)*dz)/(dx*dx+dz*dz||1),0,1)
-    return Math.hypot(p.x+dx*u-o.x,p.z+dz*u-o.z)<35
+    const r=riskRadius(o)
+    if(!r)return false
+    let low=0,high=1
+    if(o.id==='Y5'){
+      const edge=o.z+2
+      if(p.z<=edge&&q.z<=edge)return false
+      if(p.z<=edge)low=(edge-p.z)/dz
+      if(q.z<=edge)high=(edge-p.z)/dz
+    }
+    const u=clamp(((o.x-p.x)*dx+(o.z-p.z)*dz)/(dx*dx+dz*dz||1),low,high)
+    const z=p.z+dz*u
+    return Math.hypot(p.x+dx*u-o.x,z-o.z)<r
   })
 }
 export function boundary(p){
@@ -70,7 +84,11 @@ export function mark(view,game,ctx,layout){
     (y>0?h-layout.y-layout.footer-28:layout.y-pad)/Math.max(.01,Math.abs(y)))
   if(distance(game.player,q)<3.6)return
   ctx.save()
-  ctx.translate(layout.x+x*r,layout.y+y*r)
+  const offset=y<0?8:-8
+  const tx=layout.x+x*r,ty=layout.y+y*r
+  const tag=placePin(layout,w,h,tx,ty+offset,36,52)
+  if(r===1&&!p.behind)pinLeader(ctx,layout,w,h,tx,ty,tag.x,tag.y-offset,legend[o.type][1])
+  ctx.translate(tag.x,tag.y-offset)
   ctx.lineWidth=2
   ctx.shadowColor='#000';ctx.shadowBlur=4
   ctx.strokeStyle=ctx.fillStyle=legend[o.type][1]

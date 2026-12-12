@@ -1,6 +1,6 @@
 import * as T from 'three'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
-import {MINERALS} from './cargo.js'
+import {MINERALS,SCRAP} from './cargo.js'
 import {lighting,lightShader} from './lighting.js'
 
 // Fold the luminous material over the actual triangulated rock. The pass
@@ -78,7 +78,39 @@ function salvageGeometry(kind){
     pieces.push(geometry)
   }
   const box=(x,y,z,w,h,d,color)=>piece(new T.BoxGeometry(w,h,d),color,x,y,z)
-  if(kind==='container'){
+  const metal=0x738197,ice=0xb4faff,copper=0xff8a49
+  if(kind==='panel'){
+    box(0,0,0,.7,.09,.49,0x243044)
+    box(-.1,0,0,.12,.1,.49,0xff572a)
+    for(const x of [-.29,.29])box(x,0,0,.035,.12,.49,metal)
+  }else if(kind==='cable'){
+    for(let i=0;i<5;i++)piece(new T.TorusGeometry(.24,.028,6,28),i===2?metal:copper,0,0,(i-2)*.062)
+    box(.24,0,0,.11,.085,.36,0xc6ddff)
+  }else if(kind==='tank'){
+    piece(new T.CapsuleGeometry(.205,.36,5,12),metal,0,0,0)
+    piece(new T.CylinderGeometry(.211,.211,.14,12),0xffffff,0,0,0)
+    box(0,.38,0,.11,.1,.11,copper)
+  }else if(kind==='glass'){
+    piece(new T.CylinderGeometry(.4,.42,.056,3),ice,0,0,0)
+    piece(new T.CylinderGeometry(.35,.36,.07,3),0x487dba,0,0,0)
+  }else if(kind==='shoe'){
+    piece(new T.TorusGeometry(.25,.086,6,18,Math.PI),metal,0,0,0)
+    for(const x of [-.25,.25]){
+      box(x,-.1,0,.13,.28,.16,metal)
+      box(x,-.225,0,.14,.083,.17,ice)
+    }
+  }else if(kind==='log'){
+    box(0,0,0,.61,.2,.43,0x22314b)
+    for(let i=-3;i<=3;i++)box(i*.079,0,0,.03,.23,.46,metal)
+    box(.11,0,0,.23,.24,.19,0xffad56)
+    for(let i=0;i<3;i++)box(i*.07+.046,0,0,.033,.25,.12,0x331c38)
+  }else if(kind==='radiator'){
+    box(0,0,0,.71,.19,.28,copper)
+    for(let i=-4;i<=4;i++)box(i*.075,0,0,.032,.4,.48,metal)
+  }else if(kind==='prism'){
+    piece(new T.CylinderGeometry(.05,.32,.59,3),0x6ef4ff,0,0,0)
+    piece(new T.CylinderGeometry(.33,.33,.06,3),0xfc7aff,0,-.27,0)
+  }else if(kind==='container'){
     box(0,0,0,.72,.42,.42,0x485a74)
     for(const side of [-1,1]){
       box(.244*side,0,0,.066,.46,.46,0xa2adc0)
@@ -109,7 +141,7 @@ function salvageGeometry(kind){
 }
 
 export function salvageKit(){
-  const geometries=Object.fromEntries([...Object.keys(MINERALS),'container'].map(k=>[k,salvageGeometry(k)]))
+  const geometries=Object.fromEntries([...Object.keys(MINERALS),...Object.keys(SCRAP),'container'].map(k=>[k,salvageGeometry(k)]))
   const material=new T.ShaderMaterial({
     vertexColors:true,uniforms:lighting,
     vertexShader:`
@@ -136,8 +168,7 @@ export function salvageKit(){
   return {material,geometries}
 }
 
-// This visible beam belongs exclusively to the cutting head. The unmodelled
-// pickup below the keel is communicated by the moving cargo and the HUD.
+// The cutting head and the lower receiver have separate colours and paths.
 export class CuttingBeam extends T.Group{
   constructor(texture){
     super()
@@ -185,5 +216,44 @@ export class CuttingBeam extends T.Group{
     }
     attr.needsUpdate=true
     this.visible=true
+  }
+}
+
+// The opaque hull writes depth before these filaments. In particular, no
+// screen-space line is drawn through the deck when looking from above.
+export class TractorBeam extends T.Group{
+  constructor(map){
+    super()
+    const geometry=new T.CylinderGeometry(1,1,1,8).rotateX(Math.PI*.5)
+    const blend={transparent:true,depthWrite:false,blending:T.AdditiveBlending,depthTest:true}
+    const strand=(color,opacity)=>new T.Mesh(geometry,new T.MeshBasicMaterial({...blend,color,opacity}))
+    this.core=strand(new T.Color(.3,2.1,2.5),.84)
+    this.sheath=strand(0x26efdc,.21)
+    this.segments=Array.from({length:6},()=>strand(new T.Color(.66,3.1,2.2),.88))
+    this.hatch=new T.Sprite(new T.SpriteMaterial({...blend,map,color:0x28fff8}))
+    this.flare=this.hatch.clone()
+    this.add(this.core,this.sheath,...this.segments,this.flare,this.hatch)
+    this.visible=false
+  }
+  aim(a,b,t,k,reduced,scale){
+    const length=a.distanceTo(b)
+    this.visible=length>.005
+    const width=Math.max(.02,.014*scale)
+    const set=(mesh,r,len,progress)=>{
+      mesh.position.lerpVectors(a,b,progress)
+      mesh.scale.set(r,r,len)
+      mesh.lookAt(b)
+    }
+    set(this.core,width,length,.5)
+    set(this.sheath,width*4.6,length,.5)
+    this.hatch.position.copy(a)
+    this.hatch.scale.setScalar((1+1.2*k)*Math.sqrt(scale))
+    this.flare.position.lerpVectors(b,a,Math.min(.5,.33/length))
+    this.flare.scale.setScalar(1.5)
+    this.segments.forEach((mesh,i)=>{
+      mesh.visible=!reduced
+      const u=(i/6+1-t*1.29%1)%1
+      set(mesh,width*2,Math.min(.55,length*.06,length*2*u,length*2*(1-u)),u)
+    })
   }
 }

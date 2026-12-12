@@ -1,7 +1,8 @@
 import {MODELS,quote,stats,modelFor,location} from './inventory.js'
 import {MODULES,PARAMETERS,compatible} from './modifications.js'
 import {primaryState} from './arsenal.js'
-import {SLOTS} from './equipment.js'
+import {shipSpec,HULLS} from './fleet.js'
+import {fits} from './equipment.js'
 
 export const categories={
   all:'Всё оснащение',drill:'Промышленное оборудование',turret:'Турели',gun:'Курсовые орудия',
@@ -13,13 +14,14 @@ export const num=n=>String(Math.round(n*100)/100).replace('.',',')
 export const money=n=>n.toLocaleString('ru-RU')+' CR'
 export const escapeText=value=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 export const category=item=>item.type==='module'?modelFor(item.kind).group+'Mods':item.type
-export const matches=(slot,item)=>item.type===slot.type||item.type==='drill'&&slot.type==='turret'
+export const matches=(slot,item)=>fits(slot,item)||item.type==='drill'&&slot.type==='turret'&&slot.drill!==false
+const accepts=(slot,host,item)=>item.type==='module'&&slot.type!=='module'?compatible(host,item):matches(slot,item)
 
 export function offers(c,slot,host,filters){
   const {type,mk,sockets,affordable,matching,descending}=filters
   return [...MODELS,...MODULES]
     .filter(m=>type==='all'||type===category(m))
-    .filter(m=>!matching||(m.type==='module'?compatible(host,m):matches(slot,m)))
+    .filter(m=>!matching||accepts(slot,host,m))
     .map(m=>({...m,mk,price:quote(m.kind,mk,sockets),sockets:Array(m.type==='module'?0:sockets).fill(null)}))
     .filter(m=>!affordable||m.price<=c.credits)
     .sort((a,b)=>descending?b.price-a.price:a.price-b.price)
@@ -99,7 +101,8 @@ export function comparison(c,item,installed,extra){
 
 export function place(c,item){
   const key=location(c,item.id)
-  return !key?'Склад B2':item.type==='drill'?'Три крепления':SLOTS.find(s=>s.key===key)?.name??'В гнезде'
+  if(Object.hasOwn(HULLS,key))return HULLS[key].name
+  return !key?'Склад B2':item.type==='drill'?'Три крепления':shipSpec(c).slots.find(s=>s.key===key)?.name??'В гнезде'
 }
 
 export function buyCard(c,item,slot,host,qty,filters){
@@ -107,15 +110,15 @@ export function buyCard(c,item,slot,host,qty,filters){
   const total=item.price*qty,left=c.credits-total
   const own=c.items.filter(other=>other.kind===item.kind&&other.mk===item.mk&&
     other.sockets.length===item.sockets.length).length
-  const allowed=module?compatible(host,item):matches(slot,item)
+  const allowed=accepts(slot,host,item)
   const info=module?moduleDetails(item):comparison(c,item,host)
   const variant=optionList('mk',module?'Класс':'Поколение',
     module?{1:'Класс I',2:'Класс II',3:'Класс III'}:{1:'Mk I',2:'Mk II',3:'Mk III'},filters.mk)+
     (module?'':optionList('sockets','Число гнёзд',{1:'1 гнездо',2:'2 гнезда',3:'3 гнезда',4:'4 гнезда'},filters.sockets))
   return '<div class="variant">'+variant+'</div>'+
     '<small>В собственности × '+own+' · '+(allowed?'Совместимо':'Выберите другой слот')+'</small>'+
-    info+'<div class="order"><button data-qty="-1" aria-label="Уменьшить количество">−</button> × '+qty+
-    '<button data-qty="1" aria-label="Увеличить количество">+</button><strong>'+money(total)+'</strong></div>'+
+    info+'<div class="order"><button data-qty="-1" '+(qty<=1?'disabled':'')+' aria-label="Уменьшить количество">−</button> × '+qty+
+    '<button data-qty="1" '+(qty>=99?'disabled':'')+' aria-label="Увеличить количество">+</button><strong>'+money(total)+'</strong></div>'+
     '<p class="'+(left<0?'warn':'gain')+'">'+(left<0?'Не хватает '+money(-left):'Останется '+money(left))+'</p>'+
     '<button class="wide" data-op="buy" '+(left<0?'disabled':'')+'>Купить на склад</button>'
 }

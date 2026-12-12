@@ -36,17 +36,30 @@ const SECTIONS={
 function zones(body){
   if(body.kind==='rock')return [body]
   const dx=Math.sin(body.angle),dz=Math.cos(body.angle)
-  return SECTIONS[body.kind].map(([offset,r])=>({x:body.x+dx*offset,z:body.z+dz*offset,r}))
+  return (body.sections??SECTIONS[body.kind]).map(([offset,r,side=0])=>({
+    x:body.x+dx*offset-dz*side,z:body.z+dz*offset+dx*side,r}))
+}
+// Closest point on the union of the projected hull sections. Contacts
+// inside that footprint have zero separation, regardless of ship length.
+export function surface(body,point){
+  let result={x:body.x,z:body.z,distance:Infinity}
+  for(const zone of zones(body)){
+    const d=distance(point,zone),gap=Math.max(0,d-zone.r)
+    if(gap>=result.distance)continue
+    if(!gap)return {x:point.x,z:point.z,distance:0}
+    result={x:zone.x+(point.x-zone.x)*zone.r/d,z:zone.z+(point.z-zone.z)*zone.r/d,distance:gap}
+  }
+  return result
 }
 export function covers(body,point,extra=0){
-  if(distance(body,point)>extra+Math.max(3.4,body.r||0))return false
+  if(distance(body,point)>extra+Math.max(3.4,body.extent||body.r||0))return false
   return zones(body).some(o=>distance(o,point)<extra+o.r)
 }
 
 // Distance to first contact along a unit direction. Continuous collision
 // detection keeps fast pulses and hitscan beams on the same side of a rock.
 export function intercept(origin,dx,dz,body,radius=0,range=Infinity){
-  if(distance(origin,body)>range+Math.max(4,body.r||0)+radius)return Infinity
+  if(distance(origin,body)>range+Math.max(4,body.extent||body.r||0)+radius)return Infinity
   let hit=Infinity
   const check=({x,z,r})=>{
     x-=origin.x;z-=origin.z
@@ -67,7 +80,7 @@ export function intercept(origin,dx,dz,body,radius=0,range=Infinity){
 }
 
 export function resolve(a,b){
-  if(distance(a,b)>(b.kind==='rock'?3.4+b.r:7))return
+  if(distance(a,b)>(a.extent??3.5)+(b.kind==='rock'?b.r:b.extent??3.5))return
   let penetration=0,normal,point
   const za=zones(a),zb=zones(b)
   for(const x of za)for(const y of zb){
@@ -117,17 +130,17 @@ export function integrate(p,dt,throttle,steer,strafe,brake,boost) {
   const handling=spec*(drive?.handling??1)*(p.disabled?.17:1)
   const working=p.engines.reduce((n,port)=>n+Number(port.hp>0),0)/Math.max(1,p.engines.length)
   const previous=p.omega
-  const turnPower=handling*jetPower(p,steer||-previous,0)
+  const turnPower=handling*(p.yawRate??1)*jetPower(p,steer||-previous,0)
   p.omega=approach(previous,steer*1.09*turnPower,dt*(steer?1.94:2.52)*turnPower)
   p.angle+=.5*(previous+p.omega)*dt
   p.torque=damp(p.torque,(p.omega-previous)/(dt*2.54*spec),9,dt)
   const sin=Math.sin(p.angle),cos=Math.cos(p.angle)
   const f=p.vx*sin+p.vz*cos,s=-p.vx*cos+p.vz*sin
   const axial=(brake?f>0:throttle<0)?jetPower(p,0,0,true):working
-  const lateral=handling*jetPower(p,0,brake||!strafe?-s:strafe)
-  const engine=(boost?11.5:5.28*spec)*axial*(drive?.thrust??1)
+  const lateral=handling*(p.strafeRate??1)*jetPower(p,0,brake||!strafe?-s:strafe)
+  const engine=(boost?11.5:5.28*spec)*(p.acceleration??1)*axial*(drive?.thrust??1)
   const cap=(boost?12.2:pilot?7.55:fast?6.3:4.25)*(drive?.speed??1)
-  const stopping=drive?.brake??1
+  const stopping=(drive?.brake??1)*(p.acceleration??1)
   const a=brake?approach(f,0,dt*8.3*axial*stopping):throttle?
     approach(f,throttle*cap,engine*dt*(throttle<0?.71:1)):
     approach(f,0,dt*.58)
@@ -147,10 +160,16 @@ export function integrate(p,dt,throttle,steer,strafe,brake,boost) {
     // Keep tangential velocity intact, even when approaching a corner.
     for(const key of ['x','z']){
       const v=key==='x'?'vx':'vz',edge=p.bounds[key]
-      const gap=edge-Math.abs(p[key])
+      let margin=0
+      if(pilot&&Math.abs(p[key])+6+(p.extent??3.5)>edge){
+        const axis=Math.sign(p[key])*(key==='x'?sin:cos)
+        const across=Math.sign(p[key])*(key==='x'?-cos:sin)
+        for(const [offset,r,side=0] of p.sections??SECTIONS.player)margin=Math.max(margin,axis*offset+side*across+r)
+      }
+      const gap=edge-margin-Math.abs(p[key])
       if(gap<6&&p[key]*p[v]>0)p[v]*=Math.exp(-dt*5*(1-gap/6)**2)
       if(gap<0){
-        p[key]=Math.sign(p[key])*edge
+        p[key]=Math.sign(p[key])*(edge-margin)
         if(p[key]*p[v]>0)p[v]=0
       }
     }

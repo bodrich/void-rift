@@ -3,6 +3,9 @@ import * as T from 'three'
 const shell=new T.SphereGeometry(1,80,56)
 const history=new WeakMap()
 const hostileSize=new T.Vector3(3.6,2.4,4.36)
+const longFrigate=new T.Vector3(3.6,2.4,5.57)
+const longCruiser=new T.Vector3(3.83,2.71,7.68)
+const sizeFor=v=>v.kind==='player'?playerSize:v.classId==='cruiser'?longCruiser:v.classId==='frigate'?longFrigate:hostileSize
 const playerSize=new T.Vector3(4.89,3.21,8.04)
 
 // Contacts live in the ship's frame, even if it banks through the shock front.
@@ -13,7 +16,7 @@ export function toWorld(v,local){
 }
 
 export function ripple(v,when,broken,shot){
-  const player=v.kind==='player',size=player?playerSize:hostileSize
+  const size=sizeFor(v)
   const inv=attitude(v).invert()
   let dir
   if(shot?.scatter)dir=new T.Vector3().copy(shot.scatter).normalize()
@@ -206,7 +209,7 @@ export function shield(friend,optics){
     }
     mesh.position.copy(ship.position)
     mesh.quaternion.copy(ship.quaternion)
-    mesh.scale.copy(friend?playerSize:hostileSize).multiplyScalar(data.scale)
+    mesh.scale.copy(sizeFor(data)).multiplyScalar(data.scale)
   }
   return mesh
 }

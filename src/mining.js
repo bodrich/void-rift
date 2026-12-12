@@ -1,8 +1,11 @@
+import {shipSpec} from './fleet.js'
+import {validScrap} from './cargo.js'
+import {seedScrap,checkScrap,validSalvage,tractorLock,tractorPath,receiver,obstructed,reach} from './salvage.js'
 import {covers,distance} from './flight.js'
 import {BOUNDS,BY_ID,encounterRandom} from './sector.js'
 import {MODELS,trophy} from './inventory.js'
 import {claimReward} from './economy.js'
-import {CARGO_CAPACITY,MINERALS,cargoUsed,mineral,recordTransfer,removeCargo} from './cargo.js'
+import {MINERALS,cargoUsed,mineral,recordTransfer,removeCargo} from './cargo.js'
 
 const fields=[
   [2,2,1,0],[2,1,1,0],[1,2,1,0],[2,2,0,0],[3,1,0,0],
@@ -52,10 +55,11 @@ const ratio=n=>elapsed(n)&&n<=1
 const record=o=>!!o&&typeof o==='object'&&!Array.isArray(o)
 function validItem(item){
   if(!item||typeof item.id!=='string'||!item.id||typeof item.source!=='string')return false
+  if(item.type==='scrap')return validScrap(item)
   if(item.type==='mineral'){
     const ore=typeof item.kind==='string'&&Object.hasOwn(MINERALS,item.kind)&&MINERALS[item.kind]
     return !!ore&&ore.price===item.price&&ore.name===item.name&&item.volume===item.quantity&&
-      count(item.quantity)&&item.quantity>0&&item.quantity<=CARGO_CAPACITY
+      count(item.quantity)&&item.quantity>0&&item.quantity<=96
   }
   if(!categories.includes(item.type)||!subset(item.type).some(m=>m.kind===item.kind)||
      ![1,2,3].includes(item.mk)||!Array.isArray(item.sockets)||item.sockets.length<1||
@@ -100,14 +104,19 @@ function validRewards({rewards,world},items){
     if(BY_ID[key]?.type!=='ruin'||amount!==BY_ID[key].cache.reward)return false
   }
   if(world.points.some(p=>typeof p?.id!=='string'||p.opened!==Object.hasOwn(archives,p.id)))return false
-  if(Object.keys(patrols).some(id=>BY_ID[id]?.type!=='patrol'))return false
+  if(Object.keys(patrols).some(id=>!world.groups.some(g=>g?.id===id)))return false
   let kills=0
   for(const g of world.groups){
-    if(typeof g?.id!=='string'||!count(g.generation)||!g.generation)return false
+    if(typeof g?.id!=='string'||!count(g.generation))return false
+    if(g.state==='pending'){
+      if(g.generation||patrols[g.id]||g.members?.length!==0)return false
+      continue
+    }
     const home=BY_ID[g?.id]
-    if(home?.type!=='patrol'||!Array.isArray(g.members))return false
-    const total=home.scouts+home.heavies,missing=total-g.members.length
-    kills+=(g.generation-1)*total+missing
+    if(!home||!g.generation||!Array.isArray(g.members))return false
+    const total=g.roster?.length??home.scouts+home.heavies,missing=total-g.members.length
+    if(!total||missing<0)return false
+    kills+=(g.roster?g.pastKills:(g.generation-1)*total)+missing
     // Until the first loss of a fresh patrol its preceding, fully paid
     // composition remains in the ledger to suppress delayed duplicates.
     const generation=missing?g.generation:g.generation-1
@@ -116,9 +125,10 @@ function validRewards({rewards,world},items){
       if(r!==undefined)return false
       continue
     }
+    const paid=missing||(g.roster?g.previousSize:total)
     if(!record(r)||r.generation!==generation||!record(r.paid)||
-      r.cleared!==(missing===total||!missing)||Object.keys(r.paid).length!==(missing||total))return false
-    for(let i=0;i<total;i++){
+      r.cleared!==(missing===total||!missing)||Object.keys(r.paid).length!==paid)return false
+    for(let i=0;i<(missing?total:paid);i++){
       if(missing&&g.members.some(member=>member?.index===i))continue
       const id=g.id+'-'+generation+'-'+(i+1),drop=r.paid[id],key='loot-'+id
       // A successful roll may already have expired or been sold. A failed
@@ -136,14 +146,16 @@ export function validMining(c){
     if(c.loot!==undefined||c.drillHeat!==undefined||c.transfer!==undefined||c.cargo.length)return false
   }else if(!Array.isArray(c.loot)||!ratio(c.drillHeat))return false
   if(c.overheated!==undefined&&typeof c.overheated!=='boolean')return false
+  if(!Array.isArray(c.items??[])||!Array.isArray(c.minerals??[]))return false
   const items=new Map()
-  if(Array.isArray(c.items))for(const item of c.items)items.set(item?.id,item)
+  for(const item of [...(c.items??[]),...(c.minerals??[])])items.set(item?.id,item)
   for(const item of [...c.cargo,...(c.loot??[]).map(drop=>drop?.item)]){
     if(!validItem(item)||items.has(item.id))return false
     items.set(item.id,item)
   }
-  if(cargoUsed(c)>CARGO_CAPACITY||!validRewards(c,items))return false
-  let captures=0
+  if(cargoUsed(c)>shipSpec(c).capacity||!validRewards(c,items)||!validSalvage(c,items))return false
+  let captures=c.scrap?.filter(d=>d.inTransit).length??0
+  if(captures>1)return false
   for(const d of c.loot??[]){
     if(d.id!==d.item.id||!elapsed(d.expires)||![d.x,d.z,d.vx,d.vz].every(Number.isFinite)||
        !within(d)||(d.inTransit!==undefined&&typeof d.inTransit!=='boolean'))return false
@@ -182,6 +194,7 @@ export class Mining {
     const c=this.campaign=game.campaign
     c.cargo??=[]
     c.loot??=[]
+    c.scrap??=seedScrap(game)
     c.scanned??={}
     c.surveyTime??={}
     c.drillHeat??=0
@@ -191,11 +204,12 @@ export class Mining {
     this.nextCheck=0
     // A snapshot contains only the moving object's position. Never resume
     // a transfer from a previous session or implicitly confirm the pickup.
-    for(const drop of [...c.loot])if(drop.inTransit)this.release(drop)
+    for(const drop of this.drops())if(drop.inTransit)this.release(drop,true)
   }
+  drops(){return this.campaign.loot.concat(this.campaign.scrap.filter(o=>!o.taken))}
   get heat(){return this.campaign.drillHeat}
   get reserved(){return this.lock?.drop.item.volume??0}
-  get free(){return CARGO_CAPACITY-cargoUsed(this.campaign)-this.reserved}
+  get free(){return shipSpec(this.campaign).capacity-cargoUsed(this.campaign)-this.reserved}
 
   notify(message,denied=false){
     this.message=message
@@ -206,7 +220,7 @@ export class Mining {
   // the long bow and tail as well as the nominal radius of the ship.
   freePoint(center,direction,radius=0){
     const g=this.game
-    for(let d=radius;d<radius+6;d+=.4){
+    for(let d=radius;d<radius+6+(g.player.extent??0);d+=.4){
       for(let i=0;i<24;i++){
         const q=pos(center,direction+(i%2?1:-1)*Math.ceil(i/2)*Math.PI/12,d)
         if(!within(q)||covers(g.player,q,.28))continue
@@ -237,7 +251,7 @@ export class Mining {
   jettison(key,count,receipt=this.campaign.transfer?.id??0){
     const p=this.game.player
     const a=p.angle+Math.PI/2
-    const q=this.freePoint(p,a,2.18)
+    const q=this.freePoint(p,a,2.18*shipSpec(p).scale)
     if(!q)return false
     const item=removeCargo(this.campaign,key,count,receipt)
     if(!item)return false
@@ -268,6 +282,7 @@ export class Mining {
     }
     if(expired)g.emit('expired',g.player)
     if(g.time<this.nextCheck)return
+    checkScrap(g)
     this.nextCheck=g.time+1
     for(const v of this.veins){
       if(!v.renewAt||g.time<v.renewAt||this.visible.has(v.id))continue
@@ -280,15 +295,20 @@ export class Mining {
       delete c.scanned[r.id]
     }
   }
-  release(drop){
-    const p=this.game.player
-    if(covers(p,drop,.28)){
-      const q=this.freePoint(p,angle(p,drop),1.1)
+  release(drop,restoring=false){
+    const g=this.game,p=g.player
+    const pos={x:drop.x,y:drop.y??.23,z:drop.z}
+    if(restoring&&drop.safe&&!covers(p,drop.safe,.55))Object.assign(drop,drop.safe)
+    else if(covers(p,drop,.55)||drop.y<0){
+      const q=this.freePoint(p,angle(p,drop),Math.max(1.1,2*p.scale))??drop.safe
       if(q)Object.assign(drop,q)
     }
+    if(!restoring&&pos.y<0)this.returning={drop,pos,start:g.time}
     delete drop.inTransit
+    delete drop.y
+    delete drop.safe
     this.lock=null
-    if(this.game.time>=drop.expires)this.campaign.loot.splice(this.campaign.loot.indexOf(drop),1)
+    if(g.time>=drop.expires)this.campaign.loot.splice(this.campaign.loot.indexOf(drop),1)
   }
   stopDrill(){
     if(!this.contact)return
@@ -309,37 +329,43 @@ export class Mining {
     const start=capture&&!this.held
     this.held=!!capture
     if(start){
-      const d=c.loot.find(drop=>drop.id===lootId&&drop.expires>g.time)
+      const d=this.drops().find(drop=>drop.id===lootId&&!(drop.expires<=g.time))
       if(!d)return this.notify('Наведите на груз',true)
-      const range=distance(d,p)
+      const range=reach(p,d)
       if(range>14)return this.notify('Подойдите на 280 м',true)
-      if(g.blocked(p,d))return this.notify('Путь перекрыт',true)
+      const lock=tractorLock(p,d)
+      if(obstructed(g,receiver(p,lock),d))return this.notify('Путь перекрыт',true)
       const need=d.item.volume-this.free
-      if(need>0)return this.notify('Свободно '+this.free+' из 24 · нужно ещё '+need,true)
+      if(need>0)return this.notify('Свободно '+this.free+' из '+shipSpec(c).capacity+' · нужно ещё '+need,true)
+      if(this.returning&&g.time-this.returning.start<.29&&d===this.returning.drop)return this.notify('Дождитесь выхода груза',true)
       if(boost||p.overdrive)return this.notify('Отключите форсаж',true)
       this.message=''
-      this.lock={drop:d,progress:0,seconds:1+range/7}
+      this.lock=lock
+      d.safe=lock.safe
       d.inTransit=true
       d.vx=d.vz=0
       g.emit('capture',d)
     }
     if(!this.lock)return
     const lock=this.lock,d=lock.drop
-    if(!capture||boost||p.overdrive||distance(d,p)>16||g.blocked(p,d)){
+    const t=Math.min(1,lock.progress+dt/lock.seconds)
+    const next=tractorPath(p,lock,t)
+    if(!capture||boost||p.overdrive||reach(p,d)>16||this.free<0||!within(next)||
+      obstructed(g,receiver(p,lock),d)||obstructed(g,d,next)){
       this.release(d)
       this.notify('Захват прерван')
       g.emit('release',d)
       return
     }
-    const before=lock.progress,t=Math.min(1,before+dt/lock.seconds)
-    // Acceleration starts at zero. The moving endpoint is re-evaluated on
-    // every physics step without jumping the drop when the ship manoeuvres.
-    const fraction=(t*t-before*before)/(1-before*before)
-    d.x+=(p.x-d.x)*fraction
-    d.z+=(p.z-d.z)*fraction
+    Object.assign(d,next)
+    if(!covers(p,d,.55)&&d.y>=0)d.safe={x:d.x,z:d.z}
     lock.progress=t
-    if(t<1)return
-    c.loot.splice(c.loot.indexOf(d),1)
+    if(t<1-1e-9)return
+    if(d.slot!=null){
+      const node={...d,taken:true,renewAt:g.time+1800,...lock.safe}
+      for(const k of ['item','safe','vx','vz','inTransit','y'])delete node[k]
+      c.scrap[d.slot]=node
+    }else c.loot.splice(c.loot.indexOf(d),1)
     c.cargo.push(d.item)
     recordTransfer(c,'pickup',d.item)
     this.lock=null
@@ -362,7 +388,7 @@ export class Mining {
     const {game:g,campaign:c}=this
     if(!rock||!c.veins[rock.id])return 'Нет жилы'
     if(!c.veins[rock.id].sections)return 'Жила исчерпана'
-    if(distance(g.player,point??rock)>g.player.loadout.drill.range)return 'Вне дальности'
+    if(reach(g.player,point??rock)>g.player.loadout.drill.range)return 'Вне дальности'
     if(g.blocked(g.player,point??rock,rock.id))return 'Путь перекрыт'
     if(c.overheated)return 'Перегрев'
     return ''

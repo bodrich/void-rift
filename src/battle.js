@@ -1,3 +1,4 @@
+import {shipSpec} from './fleet.js'
 import {defaultLoadout} from './equipment.js'
 import {systems,restore,partAt} from './systems.js'
 import {fitTurrets,stow} from './traverse.js'
@@ -14,16 +15,24 @@ export const WAVES=[
 ]
 
 export function hull(kind,x,z,angle,loadout){
-  const [scale,r,mass,hp]=kind==='player'?[.505,1.33,3.2,HULL]:kind==='heavy'?[.619,1.49,4,360]:[.459,.94,1.2,148]
-  return fitTurrets({kind,scale,x,z,angle,r,mass,inertia:mass*(kind==='scout'?1.32:3.75),hp,max:hp,
+  const spec=kind==='player'&&shipSpec(loadout)
+  const [scale,r,mass,hp]=spec?[.505*spec.scale,1.33*spec.scale,spec.mass,spec.hp]:kind==='heavy'?[.619,1.49,4,360]:[.459,.94,1.2,148]
+  return fitTurrets({kind,scale,x,z,angle,r,mass,inertia:mass*(kind==='scout'?1.32:3.75)*(spec?spec.scale**2:1),hp,max:hp,
     vx:0,vz:0,omega:0,bank:0,pitch:0,gun:0,flash:0,thrust:0,lateral:0,torque:0,
     shield:0,sinceHit:0,burns:[],...systems(kind,scale,angle,loadout)},loadout)
 }
 
 export function pilotHull(loadout,x,z,angle){
   const boost=loadout.engine.boost??BOOST
+  const spec=shipSpec(loadout)
+  const primaries=[loadout.gun,loadout.gun2].filter(Boolean).map(primaryState)
+  // Angular acceleration and top speed scale together, preserving the
+  // 0.562 s ramp to cruise yaw of the unmodified engine.
+  const yawRate=spec.key==='frigate'?1:Math.PI/1.09/(spec.turn-1.09/(2*1.94))
   return Object.assign(hull('player',x,z,angle,loadout),{
-    loadout,primary:primaryState(loadout.gun),boost,boostMax:boost,overdrive:false,
+    ship:spec.key,extent:3.6*spec.scale,sections:spec.sections?.map(section=>section.map(n=>n*spec.scale)),
+    yawRate,strafeRate:spec.lateral,acceleration:spec.thrust,
+    loadout,primaries,primary:primaries[0],boost,boostMax:boost,overdrive:false,
     shield:loadout.shield.capacity,shieldMax:loadout.shield.capacity
   })
 }
@@ -174,7 +183,7 @@ export class Battle {
     }
     for(const [i,a] of all.entries()){
       for(let j=i+1;j<all.length;j++)pair(a,all[j])
-      for(const b of this.obstacles(a.previous||a,a,3.4))pair(a,b)
+      for(const b of this.obstacles(a.previous||a,a,a.extent??3.4))pair(a,b)
     }
   }
   damage(e,b,direct=true){

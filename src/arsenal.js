@@ -1,3 +1,4 @@
+import {shipSpec} from './fleet.js'
 import {track,ready,muzzle,discharge} from './traverse.js'
 import {clamp,covers,distance,fromLocal,heading,intercept,toLocal,turn} from './flight.js'
 
@@ -197,9 +198,9 @@ function trace(game,g,origin,angle,aim,dt,nextCycle){
   }
 }
 
-function lockMissiles(game,g,dt,aim){
+function lockMissiles(game,g,dt,aim,origin){
   const p=game.player
-  const inCone=e=>e.hp>0&&distance(p,e)<36&&Math.abs(turn(p.angle,heading(p,e)))<.31
+  const inCone=e=>e.hp>0&&distance(origin,e)<36&&Math.abs(turn(p.angle,heading(origin,e)))<.31
   const target=aim.target&&inCone(aim.target)?aim.target:
     g.lockTarget&&inCone(g.lockTarget)?g.lockTarget:game.enemies.find(inCone)
   if(g.lockTarget!==target)g.lock=0
@@ -209,7 +210,12 @@ function lockMissiles(game,g,dt,aim){
 }
 
 export function primary(game,dt,input,aim){
-  const p=game.player,g=p.primary
+  const p=game.player
+  const hardpoints=shipSpec(p).guns
+  for(const [index,g] of p.primaries.entries())firePrimary(game,dt,input,aim,g,hardpoints[index])
+}
+function firePrimary(game,dt,input,aim,g,x){
+  const p=game.player
   if(g.empty)return
   // The keyboard has a single trigger. The legacy fields are accepted by
   // the headless 0.6 training simulations, never bound to keys by the UI.
@@ -219,7 +225,7 @@ export function primary(game,dt,input,aim){
   if(!pressed&&!g.legacyCharge)g.charge=0
   const firing=pressed&&!g.overheated
   const nextCycle=advanceCycle(g,dt)
-  const origin={...offset(p,p.angle,7.32*p.scale),height:.39*p.scale}
+  const origin={...fromLocal(p,{x,z:-7.32}),height:.39*p.scale}
   const delta=turn(p.angle,heading(origin,aim))
   const angle=p.angle+clamp(delta,-gimbal,gimbal)
   const onAxis=Math.abs(delta)<=gimbal?aim:undefined
@@ -264,7 +270,7 @@ export function primary(game,dt,input,aim){
       trace(game,g,origin,angle,onAxis,dt,nextCycle)
       break
     case 'swarm':
-      if(!lockMissiles(game,g,dt,aim))return
+      if(!lockMissiles(game,g,dt,aim,origin))return
       for(let i=0;i<8;i++){
         launch(game,p,origin,p.angle+(i-3.5)*.105*spreadFactor,g,{
           target:g.lockTarget,local:g.lockTarget===aim.target?aim.local:undefined})

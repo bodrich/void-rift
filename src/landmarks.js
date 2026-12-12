@@ -236,7 +236,7 @@ export function wreck(parent,mat,map,o){
   const f=new Fabricator(),id=o.id
   const x=o.cache.x-o.x,z=o.cache.z-o.z
   const moving=[]
-  let reflection
+  let reflection,claw
   const brokenHull=(x,y,z,scale,a)=>{
     const h=new Fabricator()
     beam(h,0,0,.64,6,1.92,rust)
@@ -310,7 +310,9 @@ export function wreck(parent,mat,map,o){
     beam(f,-5,-4,0,11,2.23,brass)
     f.box(0,-3.61,12,.57,2.08,iron,1.62)
     for(let i=0;i<26;i++)f.box(0,-3.21,.36,.18,1.87,i%5?steel:warm,i*.46-4.06)
-    for(let i=-2;i<=2;i++)f.box(i*.53,-2.27,2,.98,.42,rust,-6.73,.19)
+    const bucket=new Fabricator()
+    for(let i=-2;i<=2;i++)bucket.box(i*.53,-2.27,2,.98,.42,rust,0,.19)
+    claw=model(bucket,mat,parent,-6.73)
   }else if(id==='P6'){
     for(let j=0;j<2;j++){
       const dust=new Fabricator()
@@ -353,10 +355,38 @@ export function wreck(parent,mat,map,o){
   const light=flare(parent,map,x,.34,z,id==='P7'||id==='P6'?1.78:3.13,0xc266ff)
   const echo=flare(parent,map,x,.34,z,.116,0xff7ccc,34)
   const freq=1.6+Number(id.slice(1))*.31
+  const restored=new T.Group()
+  parent.add(restored)
+  const lamps=[]
+  function lamp(x,y,z,size=1.58){
+    lamps.push(flare(restored,map,x,y,z,size,0x48ffe2,1.4))
+    flare(restored,map,x,y,z,.16,0x9bfff7)
+  }
+  if(id==='P1')for(let i=0;i<12;i++)lamp(i*.13,-2.45,i*.81-2)
+  if(id==='P2')lamp(5.19,-2.44,0,5)
+  if(id==='P3')lamp(x,.46,z,4)
+  if(id==='P4')for(let i=-1;i<=1;i++)lamp(i*.15,-4.38,4.9,3)
+  if(id==='P5')lamp(4,-2.8,0,3)
+  if(id==='P6')lamp(0,-1,0,2)
+  if(id==='P7'){
+    const ghost=new Fabricator()
+    for(const r of [6.37,7.45])ghost.rim(r,-3.23,.065,.058,cold,Math.PI-.66,1.32,32)
+    model(ghost,mat,restored)
+  }
+  if(id==='P8')lamp(1.97,-1.08,-6.1,5)
   return (t,d,g,point)=>{
+    const age=t-(point.completedAt??-100)
+    restored.visible=point.opened
+    if(restored.visible)lamps.forEach((l,i)=>{
+      l.material.opacity=id==='P3'?(age<1?2*(1-age):0):id==='P1'?Math.min(1.25,Math.max(0,(age-i*.07)*4)):1.27
+    })
     light.material.opacity=echo.material.opacity=point.opened?0:.23+1.58*(.5+.5*Math.sin(t*freq))**6
     if(reflection)reflection.value=light.material.opacity
-    moving.forEach((m,i)=>m.rotation.y=i*2.04+.31*Math.cos(t*.33+i))
+    if(claw)claw.position.x=point.opened?-6.73-2.5*Math.min(1,age):-6.73
+    moving.forEach((m,i)=>{
+      m.rotation.y=i*2.04+.31*Math.cos((point.opened?0:t)*.33+i)
+      m.position.x=(i?1:-1)*(point.opened?1.4*Math.min(1,age):0)
+    })
   }
 }
 export function rescueTug(parent,mat,map){

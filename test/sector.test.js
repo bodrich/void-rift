@@ -1,3 +1,4 @@
+import {solveArchive} from '../scripts/archive-fixture.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {graph,links,flights,starts} from '../scripts/sector-audit.js'
@@ -147,7 +148,7 @@ test('station envelopes reject shots and held inputs in both directions without 
 })
 
 test('R6 keeps damage after return and saves each defeat and timer before rewards',()=>{
-  const c=createCampaign(),events=[]
+  const c={...createCampaign(),seed:5},events=[]
   let g
   const receive=(name,e)=>{
     if(name!=='defeat')return
@@ -157,8 +158,10 @@ test('R6 keeps damage after return and saves each defeat and timer before reward
     assert.equal(claimReward(c,name,e,()=>null),null)
   }
   g=new SectorBattle(receive,getLoadout(c),c)
-  assert.equal(g.targets.filter(e=>e.kind==='scout').length,26)
-  assert.equal(g.targets.filter(e=>e.kind==='heavy').length,10)
+  // Seed 5 reproduces a two-contact R6 and five-contact R10.
+  assert.equal(g.groups.length,27)
+  assert.deepEqual(g.groupsById.R6.members.map(e=>e.classId),['frigate','scout'])
+  assert.equal(g.groupsById.R10.members.length,5)
   const hit=(e,damage)=>g.damage(e,{kind:'pulse',x:e.x,z:e.z,damage})
   at(g,BY_ID.R6,0,12)
   g.step(.2)
@@ -168,19 +171,19 @@ test('R6 keeps damage after return and saves each defeat and timer before reward
   assert.equal(group.state,'chase')
   const [a,b]=group.members
   hit(a,53)
-  assert.equal(a.hp,115)
+  assert.equal(a.hp,153)
   hit(b,400)
   hit(b,400)
   assert.equal(c.credits,400)
   at(g,DOCK)
   g.step(18)
   assert.equal(group.state,'patrol')
-  assert.equal(a.hp,115)
+  assert.equal(a.hp,153)
   assert.equal(group.members.length,1)
   snapshot(g)
   g=new SectorBattle(receive,getLoadout(c),c)
   const r=g.groupsById.R6
-  assert.equal(r.members[0].hp,115)
+  assert.equal(r.members[0].hp,153)
   at(g,r,-16)
   g.step(dt)
   hit(r.members[0],400)
@@ -203,11 +206,11 @@ test('R6 keeps damage after return and saves each defeat and timer before reward
   g.step(.5)
   assert.equal(newGroup.generation,2)
   assert.ok(newGroup.members.every(e=>!events.includes(e.id)))
-  assert.equal(g.targets.length,36)
+  assert.deepEqual(new Set(g.targets),new Set(g.groups.flatMap(o=>o.members)))
   assert.ok(!g.end&&!g.wave)
   at(g,BY_ID.R10,-10)
   g.step(dt)
-  assert.equal(g.enemies.length,5)
+  assert.equal(g.enemies.filter(e=>e.group==='R10').length,5)
 })
 
 test('all eight sites allow a direct find, protected holds cancel on release and on departure',()=>{
@@ -217,6 +220,7 @@ test('all eight sites allow a direct find, protected holds cancel on release and
     events.push(name)
   },getLoadout(c),c)
   for(const site of g.ruins){
+    g.patrolEvent(site.id,'truce')
     at(g,site,0,-20)
     g.step(dt)
     assert.ok(site.seen&&!site.visited&&!site.opened)
@@ -241,7 +245,10 @@ test('all eight sites allow a direct find, protected holds cancel on release and
       g.step(dt)
     }
     g.step(site.cache.seconds||dt,{interact:true})
-    assert.ok(site.visited&&site.opened)
+    assert.ok(site.visited&&!site.opened)
+    assert.equal(events.at(-1),'puzzle')
+    solveArchive(g,site)
+    assert.ok(site.opened)
     g.step(dt)
     g.step(dt,{interact:true})
     g.step(dt)

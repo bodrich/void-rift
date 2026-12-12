@@ -103,7 +103,7 @@
 #detail .variant select {flex:1}
 #detail .order button{width:2em;height:2em;font:500 1.24em var(--mono);background:#133051}
 #detail .order strong{margin-left:auto;color:var(--ink);font:500 1.34em var(--mono)}
-#stored{position:absolute;left:50%;top:15%;max-width:91%;transform:translateX(-50%);z-index:5;pointer-events:none;
+#stored{position:absolute;grid-column:2/3;grid-row:2/3;top:0;left:50%;width:max-content;max-width:100%;transform:translateX(-50%);z-index:5;pointer-events:none;
   background:#05102bf7;color:var(--cyan);border-left:3px solid var(--cyan);padding:.86em 1.32em;font:500 1em var(--mono)}
 #stored:empty,#hangar .detail-link{display:none}
 #unloading{position:absolute;inset:5vh max(3vw,calc(50vw - 43em));z-index:4;background:linear-gradient(130deg,#0e1633,#070618);
@@ -143,7 +143,7 @@
   #hangar h3{min-height:2.57em}
 }
 @media(max-width:780px),(max-height:460px){
-  #hangar{grid-template-columns:1fr;grid-template-rows:auto auto minmax(0,1fr) auto;padding:10px;--gap:8px}
+  #hangar{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr) auto;padding:10px;--gap:8px}
   #hangar header{flex-wrap:wrap;gap:8px;padding-bottom:0}
   #hangar h2{font-size:18px}
   #hangar header output{font-size:1.13em}
@@ -162,8 +162,8 @@
   #hangar .stock{grid-column:1;grid-row:4}
   #hangar .detail-link{display:block}
   #detail{display:none;position:absolute;grid-area:auto;inset:14% 2% 2%;z-index:3;clip-path:none;background:#090e24f9}
-  #stored{top:23%;white-space:nowrap}
-  #hangar.expanded #stored{top:auto;bottom:2.5%}
+  #stored{grid-column:1/2;grid-row:3/4;font-size:12px;text-align:center;padding:.55em .75em}
+  #hangar.expanded #stored{grid-area:auto;top:auto;bottom:2.5%;max-width:94%}
   #hangar.expanded #detail{display:block}
   #detail .detail-link{margin:0 0 1em}
   #unloading{inset:2%;grid-template-columns:1fr;grid-template-rows:auto repeat(2,minmax(0,1fr)) auto;padding:.74em;gap:.6em}
@@ -171,12 +171,44 @@
   #unloading footer button.wide{width:100%}
 }
 @media(max-height:460px){
-  #hangar{grid-template-columns:1fr 48%;grid-template-rows:auto minmax(0,1fr) auto}
-  #hangar header nav{order:0;width:auto;flex:1}
+  #hangar{grid-template-columns:minmax(0,1fr) 48%;grid-template-rows:auto minmax(0,1fr) auto}
+  #hangar header nav{order:4;width:100%}
   #hangar header nav button{font-size:10px}
   #hangar .inspection{grid-row:2}
-  #hangar .rack{grid-row:3}
-  #hangar .stock{grid-row:2/4;grid-column:2;align-self:center}
+  #hangar .rack{grid-row:3;grid-column:1/-1}
+  #hangar .stock{grid-row:2;grid-column:2;align-self:center;max-height:100%;overflow:auto}
+  #stored{grid-row:2/3}
+  #detail{top:78px}
+  #hangar>header{gap:2px 8px}
+  #hangar>header nav button{padding-block:.35em}
+  #filters{padding-block:.2em}
+  #filters button,#filters select{font-size:11px;padding:.36em .4em}
+  #cargo button{padding:.4em .55em}
+  #cargo{min-height:6em}
   #unloading{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:auto minmax(0,1fr) auto}
 }
-#hangar:has(#unloading:not([hidden])) #stored{top:6.75vh}
+#hangar:has(:is(#unloading,#fleet):not([hidden])) #stored{grid-area:auto;top:6.75vh;bottom:auto;max-width:94%}
+
+#hangar header nav [data-action=journal]{color:#ffcf92}
+@media(max-width:900px){
+ #hangar>header{flex-wrap:wrap;gap:4px 8px}
+ #hangar>header nav{order:4;width:100%;justify-content:space-between;min-width:0}
+}
+@media(max-width:370px){
+ #hangar>header{gap:4px}
+ #hangar>header .wide{padding:.7em .5em}
+ #hangar>header nav{display:grid;grid-template-columns:repeat(3,1fr);gap:1px}
+ #hangar>header nav button{font-size:10px;padding:.42em .1em}
+ #hangar>header button{font-size:10px}
+ #hangar>header output{font-size:12px}
+ #hangar>header h2{font-size:16px}
+ #hangar #filters h3{width:98%;min-height:1.5em}
+ #slots button{flex-basis:100%;font-size:12px}
+ #detail{top:100px}
+}
+@media(max-width:530px){
+ #unloading label{display:grid;grid-template-columns:auto 1fr auto;gap:.4em .6em;padding:.55em .3em}
+ #unloading label span{grid-column:2/-1}
+ #unloading label:has(input[type=number]) input[type=checkbox]{grid-row:1/3}
+ #unloading label b{grid-column:3}
+}

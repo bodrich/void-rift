@@ -1,3 +1,5 @@
+import {compatible} from './modifications.js'
+
 // Each id denotes a single physical module. Cargo is the complement of the
 // installed ids. Upgrades stay with the item when it returns to the hold.
 export const SLOTS=[
@@ -64,6 +66,7 @@ const validLevel=n=>Number.isInteger(n)&&n>0&&n<=maxLevel
 
 export function fits(slot,item){
   if(!slot||!item||item.type!==slot.type)return false
+  if(slot.type==='module')return compatible({type:slot.group},item)
   const sizes=['S','M','L']
   if(!sizes.includes(item.size))return false
   return slot.type==='gun'?sizes.indexOf(item.size)<=sizes.indexOf(slot.size):item.size===slot.size

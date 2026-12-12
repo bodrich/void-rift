@@ -112,14 +112,29 @@ export class Effects {
     c.globalCompositeOperation='lighter'
     c.lineCap='round'
     for(const e of game.enemies) {
+      if(e.group==='Y6'&&!this.view.reducedMotion){
+        // A broken wake of crystal dust points back along the actual
+        // velocity, visible even while the hull is hidden behind a rock.
+        const speed=Math.hypot(e.vx,e.vz)
+        for(let i=0;speed>.45&&i<18;i++){
+          const age=(game.time*.41+i*.618)%1
+          const d=age*1.8+e.extent/speed
+          const spread=Math.sin(i*7.39)*(1.1+age*1.7)/speed
+          const dust=project(e.x-e.vx*d+e.vz*spread,e.z-e.vz*d-e.vx*spread,.31+.46*Math.sin(i))
+          if(!dust.behind)dot(c,dust.x,dust.y,Math.max(2.1,dust.px*.21),'#ffbd81',.55*Math.sin(age*Math.PI))
+        }
+      }
       if(e.disabled>0||e.gun>=.79)continue
+      if(e.classId&&game.groupsById[e.group].state!=='chase')continue
       const ship=this.view.enemies.get(e)
       for(const mount of e.turrets){
         if(!mount.hp||!ship)continue
+        const remaining=e.classId?Math.max(e.gun,mount.cooldown):e.gun
+        if(remaining>=.79)continue
         const m=ship.userData.mounts[mount.index].matrixWorld.elements
         const {x,y,px:s,behind}=project(m[12],m[14],m[13]+.14)
         if(behind)continue
-        const a=1-e.gun/.79
+        const a=1-remaining/.79
         dot(c,x,y,(.82+a*.89)*s,pink,a*.78)
         dot(c,x,y,1.86*s,pink,a,s*.097)
       }
@@ -147,7 +162,7 @@ export class Effects {
       const bearing=project(p.x+p.vx,p.z+p.vz)
       const a=Math.atan2(bearing.y-py,bearing.x-px)
       c.save();c.translate(px,py);c.rotate(a)
-      const offset=center.px*3.59
+      const offset=center.px*7.11*p.scale
       for(const d of [-1,1])line(c,offset,0,-7,d*6,cyan,1.5,.91)
       c.restore()
     }
@@ -156,10 +171,10 @@ export class Effects {
       c.fillText('ГРАНИЦА СЕКТОРА',w*.5,h*.13)
     }
     const aim=this.view.pick||this.view.aim(cursor,p)
-    const main=p.primary
+    const main=p.primary.empty?p.primaries[1]:p.primary
     // Small bore-sight ticks show the nose direction independently of
     // turret tracking, including with the camera rolled around the ship.
-    const bore=project(p.x+Math.sin(p.angle)*4.42,p.z+Math.cos(p.angle)*4.42,.19)
+    const bore=project(p.x+Math.sin(p.angle)*8.75*p.scale,p.z+Math.cos(p.angle)*8.75*p.scale,.39*p.scale)
     if(!bore.behind&&p.hp>0){
       const arc=Math.atan2(bore.y-py,bore.x-px)
       c.save();c.translate(bore.x,bore.y);c.rotate(arc)

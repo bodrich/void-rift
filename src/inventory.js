@@ -1,6 +1,7 @@
+import {HULLS,shipSpec,ownShip,emptyHull} from './fleet.js'
 import {CATALOG,SLOTS,fits} from './equipment.js'
 import {MODULES,compatible,modified} from './modifications.js'
-import {MINERALS,CARGO_CAPACITY} from './cargo.js'
+import {MINERALS,validScrap,stackable,locked,unitSize,cargoUsed} from './cargo.js'
 
 // The old demonstration catalogue has three colour entries per turret. The
 // campaign instead keys models by kind and issues as many copies as are owned.
@@ -22,7 +23,7 @@ const tier=n=>[1,2,3].includes(n)
 const keyFor=i=>'B2-'+String(i).padStart(4,'0')
 const mounts=['port','starboard','aft']
 const starter=['laser','laser','bullet','gatling','flux','quad','nano']
-const slotFor=key=>SLOTS.find(slot=>slot.key===key)
+const slotFor=(c,key)=>shipSpec(c).slots.find(slot=>slot.key===key)
 
 export function quote(kind,mk=1,sockets=1){
   const model=modelFor(kind)
@@ -45,28 +46,47 @@ export function trophy(id,kind,mk,sockets,source){
   if(!quote(kind,mk,sockets)||['drill','module'].includes(modelFor(kind).type))return
   return instance(id,kind,mk,sockets,'loot',source)
 }
-export const resale=item=>item.type==='mineral'?item.quantity*item.price:Math.floor(item.price*3/5)
+export const resale=item=>stackable(item)?item.quantity*item.price:Math.floor(item.price*3/5)
+
+export function offerCargo(c,selections){
+  return {action:'sellCargo',receipt:c.receipt.id+1,selections:selections.map(({id,quantity})=>{
+    const list=c.cargo.some(it=>it.id===id)?'cargo':'minerals'
+    const item=c[list].find(it=>it.id===id)
+    if(!item)return {id,quantity}
+    return {id,quantity,list,kind:item.kind,volume:item.volume,
+      value:stackable(item)?item.price*quantity:resale(item)}
+  })}
+}
 
 export function createCampaign(){
   const items=starter.map((kind,i)=>instance(keyFor(i+1),kind,1,1,'starter','Стартовый комплект'))
-  return {credits:300,serial:items.length,items,cargo:[],minerals:[],previousTurrets:null,
+  return {ship:'frigate',parked:{},credits:300,serial:items.length,items,cargo:[],minerals:[],previousTurrets:null,
     installed:Object.fromEntries(SLOTS.map((slot,i)=>[slot.key,items[i].id])),
     receipt:{id:0,action:'start',amount:300}}
 }
 export const findItem=(c,id)=>c.items.find(item=>item.id===id)
+export function parkedOn(c,id){
+  return Object.keys(c.parked??{}).find(key=>Object.values(c.parked[key].installed).includes(id))
+}
 export function location(c,id){
   if(!id)return
-  const slot=SLOTS.find(s=>c.installed[s.key]===id)
+  const slot=shipSpec(c).slots.find(s=>c.installed[s.key]===id)
   if(slot)return slot.key
-  return c.items.find(item=>item.sockets.includes(id))?.id
+  return parkedOn(c,id)??c.items.find(item=>item.sockets.includes(id))?.id
 }
 export function warehouse(c){
-  const used=new Set([...Object.values(c.installed),...c.items.flatMap(i=>i.sockets)])
+  const used=new Set([...Object.values(c.installed),
+    ...Object.values(c.parked??{}).flatMap(p=>Object.values(p.installed)),...c.items.flatMap(i=>i.sockets)])
   return c.items.filter(i=>!used.has(i.id))
 }
 export function stats(c,item,extra){
   if(!item)return
   const parts=item.sockets.map(id=>findItem(c,id))
+  // A frame module stays on its hull when the associated unit moves.
+  // Apply both sources together so the usual modifier caps still hold.
+  for(const slot of shipSpec(c).slots){
+    if(slot.group===item.type)parts.push(findItem(c,c.installed[slot.key]))
+  }
   if(extra)parts.push(extra)
   return modified(modelFor(item.kind),item,parts)
 }
@@ -76,8 +96,9 @@ function empty(slot){
     capacity:0,delay:0,regen:0,interval:1,cycle:1,nozzles:0,color:0x536077}
 }
 export function getLoadout(c){
-  const fit={turrets:[],drill:null}
-  for(const slot of SLOTS){
+  const spec=shipSpec(c),fit={ship:spec.key,turrets:[],drill:null}
+  for(const slot of spec.slots){
+    if(slot.type==='module')continue
     const item=findItem(c,c.installed[slot.key])
     if(item?.type==='drill')fit.drill??=stats(c,item)
     const part=item&&item.type!=='drill'?stats(c,item):empty(slot)
@@ -98,6 +119,7 @@ function validItem(item){
   return ['name','type','price','size','volume'].every(key=>item[key]===ref[key])
 }
 function validMineral(item){
+  if(item.type==='scrap')return validScrap(item)
   const mineral=Object.hasOwn(MINERALS,item.kind)&&MINERALS[item.kind]
   return mineral&&mineral.name===item.name&&item.price===mineral.price&&typeof item.source==='string'&&
     validNumber(item.quantity)&&item.quantity>0&&item.quantity===item.volume
@@ -109,7 +131,8 @@ function validMineral(item){
 export function validInventory(c){
   if(!validNumber(c?.credits)||!validNumber(c.serial)||c.serial<7||
     !Array.isArray(c.cargo)||!Array.isArray(c.items)||!Array.isArray(c.minerals)||
-    !c.installed||Object.keys(c.installed).length!==SLOTS.length||
+    (c.ship!==undefined&&(typeof c.ship!=='string'||!Object.hasOwn(HULLS,c.ship)))||
+    (c.parked!==undefined&&(!c.parked||typeof c.parked!=='object'||Array.isArray(c.parked)))||
     !validNumber(c.receipt?.id)||!Number.isSafeInteger(c.receipt.amount))return false
   if(c.loot!==undefined&&!Array.isArray(c.loot))return false
   const ids=new Set()
@@ -136,30 +159,40 @@ export function validInventory(c){
     if(attached.has(id)||!compatible(item,items.get(id)))return false
     attached.add(id)
   }
-  for(const slot of SLOTS){
-    const id=c.installed[slot.key]
-    if(id===null)continue
-    const item=items.get(id)
-    if(item?.type==='drill'){
-      if(slot.type!=='turret'||mounts.some(key=>c.installed[key]!==id))return false
-    }else if(attached.has(id)||!fits(slot,item))return false
-    attached.add(id)
-  }
-  if(c.previousTurrets!==null){
-    if(!Array.isArray(c.previousTurrets)||c.previousTurrets.length!==3)return false
-    const previous=c.previousTurrets.filter(id=>id!==null)
-    if(new Set(previous).size!==previous.length||previous.some(id=>items.get(id)?.type!=='turret'))return false
+  const active=shipSpec(c).key
+  if(!ownShip(c,'frigate')||Object.hasOwn(c.parked??{},active))return false
+  for(const [key,hull] of [[active,c],...Object.entries(c.parked??{})]){
+    if(!Object.hasOwn(HULLS,key)||!hull?.installed)return false
+    const spec=HULLS[key],{installed,previousTurrets}=hull
+    if(Object.keys(installed).length!==spec.slots.length)return false
+    for(const slot of spec.slots){
+      const id=installed[slot.key]
+      if(id===null)continue
+      const item=items.get(id)
+      if(item?.type==='drill'){
+        if(!slot.drill||mounts.some(key=>installed[key]!==id))return false
+        if(slot.key!=='port')continue
+      }else if(!fits(slot,item))return false
+      if(attached.has(id))return false
+      attached.add(id)
+    }
+    if(previousTurrets!==null){
+      if(!spec.drill||!Array.isArray(previousTurrets)||previousTurrets.length!==3)return false
+      const previous=previousTurrets.filter(id=>id!==null)
+      if(new Set(previous).size!==previous.length||previous.some(id=>items.get(id)?.type!=='turret'))return false
+    }
   }
   for(const item of c.minerals){
-    if(!unique(item)||item.type!=='mineral'||!validMineral(item))return false
+    if(!unique(item)||!stackable(item)||!validMineral(item))return false
   }
   const loose=(c.loot??[]).map(drop=>drop?.item).filter(Boolean)
   for(const item of [...c.cargo,...loose]){
     if(!unique(item))return false
-    if(item.type==='mineral'){if(!validMineral(item))return false}
+    if(item.marked!==undefined&&(!validNumber(item.marked)||item.marked>(item.quantity??1)))return false
+    if(stackable(item)){if(!validMineral(item))return false}
     else if(item.origin!=='loot'||!validItem(item)||item.sockets.some(id=>id!==null))return false
   }
-  return c.cargo.reduce((n,item)=>n+item.volume,0)<=CARGO_CAPACITY
+  return cargoUsed(c)<=shipSpec(c).capacity
 }
 
 // All operations commit synchronously after their checks. The UI keeps the
@@ -170,6 +203,37 @@ export function transact(c,operation,expected=c.receipt.id+1){
   const item=findItem(c,id)
   let amount=0
   switch(action){
+    case 'buyHull':{
+      if(!c.docked||typeof kind!=='string'||!Object.hasOwn(HULLS,kind)||ownShip(c,kind)||c.credits<HULLS[kind].price)return false
+      amount=-HULLS[kind].price
+      c.parked??={}
+      c.parked[kind]=emptyHull(kind)
+      break
+    }
+    case 'board':{
+      if(!c.docked||typeof kind!=='string'||!Object.hasOwn(c.parked??{},kind))return false
+      // Assemble a candidate fleet before touching the current one. All
+      // references into the active mining simulation remain intact.
+      const parked=structuredClone(c.parked),next=parked[kind]
+      delete parked[kind]
+      parked[shipSpec(c).key]={installed:{...c.installed},previousTurrets:c.previousTurrets}
+      const trial={...c,ship:kind,parked,installed:next.installed,previousTurrets:next.previousTurrets}
+      const {selections=[],moves=[]}=operation
+      if(!Array.isArray(selections)||!Array.isArray(moves))return false
+      if(selections.length){
+        trial.cargo=structuredClone(c.cargo)
+        trial.items=c.items.slice()
+        trial.minerals=c.minerals.slice()
+        if(!transact(trial,{action:'transfer',selections}))return false
+      }
+      for(const move of moves){
+        if(!move||trial.installed[move.slot]!==null||!parkedOn(trial,move.id)||
+          !transact(trial,{action:'borrow',slot:move.slot,id:move.id}))return false
+      }
+      if(!validInventory(trial))return false
+      Object.assign(c,trial)
+      break
+    }
     case 'buy':{
       const price=quote(kind,mk,sockets)
       if(!price||!Number.isInteger(quantity)||quantity<1||quantity>99||c.credits<price*quantity||
@@ -184,17 +248,29 @@ export function transact(c,operation,expected=c.receipt.id+1){
       if(!validNumber(c.credits+amount))return false
       // Removing the parent frees all its sockets in the derived warehouse.
       c.items.splice(c.items.indexOf(item),1)
-      if(c.previousTurrets)c.previousTurrets=c.previousTurrets.map(old=>old===id?null:old)
+      for(const hull of [c,...Object.values(c.parked??{})]){
+        if(hull.previousTurrets)hull.previousTurrets=hull.previousTurrets.map(old=>old===id?null:old)
+      }
       break
-    case 'equip':{
-      if(!item||!slotFor(slot)||c.installed[slot]===id)return false
+    case 'borrow':case 'equip':{
+      const source=parkedOn(c,id),dest=slotFor(c,slot)
+      if(!item||!dest||c.installed[slot]===id||Boolean(source)!==(action==='borrow'))return false
+      if(source&&!c.docked)return false
+      if(item.type==='drill'?!dest.drill:!fits(dest,item))return false
+      // A socketed module must first be extracted from its parent item.
+      if(item.type==='module'&&!source){
+        const from=location(c,id)
+        if(from&&!slotFor(c,from))return false
+      }
+      if(source){
+        const from=c.parked[source].installed
+        for(const key of Object.keys(from))if(from[key]===id)from[key]=null
+      }
       const current=findItem(c,c.installed[slot])
       if(item.type==='drill'){
-        if(!mounts.includes(slot))return false
         if(current?.type!=='drill')c.previousTurrets=mounts.map(key=>c.installed[key])
         for(const key of mounts)c.installed[key]=id
       }else{
-        if(!fits(slotFor(slot),item))return false
         const from=location(c,id)
         if(from)c.installed[from]=current?.id??null
         if(current?.type==='drill')for(const key of mounts)c.installed[key]=null
@@ -203,14 +279,17 @@ export function transact(c,operation,expected=c.receipt.id+1){
       break
     }
     case 'remove':
-      if(!slotFor(slot)||!c.installed[slot])return false
+      if(!slotFor(c,slot)||!c.installed[slot])return false
       if(findItem(c,c.installed[slot])?.type==='drill'){
         for(const key of mounts)c.installed[key]=null
       }else c.installed[slot]=null
       break
     case 'restore':
       if(!c.previousTurrets)return false
-      mounts.forEach((key,i)=>c.installed[key]=c.previousTurrets[i])
+      mounts.forEach((key,i)=>{
+        const id=c.previousTurrets[i]
+        c.installed[key]=id&&!parkedOn(c,id)?id:null
+      })
       c.previousTurrets=null
       break
     case 'insert':{
@@ -225,7 +304,9 @@ export function transact(c,operation,expected=c.receipt.id+1){
       item.sockets[index]=null
       break
     }
-    case 'transfer':case 'sellOre':{
+    case 'transfer':case 'sellOre':case 'sellCargo':{
+      const direct=action==='sellCargo'
+      if(direct&&(operation.receipt!==expected||!c.docked||!validInventory(c)))return false
       // Select whole trophies or any integral part of a mineral stack.
       const selections=operation.selections
       if(!Array.isArray(selections)||!selections.length)return false
@@ -236,11 +317,15 @@ export function transact(c,operation,expected=c.receipt.id+1){
         const source=c.cargo.some(it=>it.id===entry.id)?c.cargo:c.minerals
         const stack=source.find(it=>it.id===entry.id)
         if(!stack||!validNumber(entry.quantity)||!entry.quantity)return false
-        const ore=stack.type==='mineral'
+        if(locked(stack))return false
+        const ore=stackable(stack)
         if(entry.quantity>(ore?stack.quantity:1))return false
-        if(action==='sellOre'){
-          if(!ore)return false
-          amount+=stack.price*entry.quantity
+        if(direct||action==='sellOre'){
+          if(!ore&&(!direct||source!==c.cargo||stack.origin!=='loot'))return false
+          const value=ore?stack.price*entry.quantity:resale(stack)
+          if(direct&&(entry.list!==(source===c.cargo?'cargo':'minerals')||value!==entry.value||
+            stack.volume!==entry.volume||stack.kind!==entry.kind))return false
+          amount+=value
         }else if(source!==c.cargo)return false
         moves.push({source,stack,ore,n:entry.quantity})
       }
@@ -248,10 +333,17 @@ export function transact(c,operation,expected=c.receipt.id+1){
       for(const {source,stack,ore,n} of moves){
         let moved=stack
         if(ore&&n<stack.quantity){
-          stack.volume=stack.quantity-=n
-          if(action==='transfer')moved={...stack,id:keyFor(++c.serial),quantity:n,volume:n}
+          const volume=unitSize(stack)*n
+          stack.volume-=volume
+          stack.quantity-=n
+          if(stack.marked)stack.marked=Math.max(0,stack.marked-n)
+          if(action==='transfer')moved={...stack,id:keyFor(++c.serial),quantity:n,volume}
         }else source.splice(source.indexOf(stack),1)
-        if(action==='transfer')(ore?c.minerals:c.items).push(moved)
+        if(action==='transfer'){
+          delete moved.marked
+          const dest=ore?c.minerals:c.items
+          dest.push(moved)
+        }
       }
       break
     }

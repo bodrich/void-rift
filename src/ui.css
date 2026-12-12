@@ -182,44 +182,63 @@ input[type=checkbox]:checked::after{background:var(--cyan);margin-left:auto;box-
 #photo kbd {margin-left:5px}
 #photo [data-action=save] {color:var(--cyan)}
 #photo [data-action=save]:hover {color:white}
-.photo-tip {position:absolute;bottom:22px;width:100%;text-align:center;color:#c3d4ed;font:500 12px var(--mono)}
+.photo-tip {position:absolute;bottom:22px;width:100%;text-align:center;color:#c3d4ed;font:500 12px var(--mono);text-wrap:balance}
+.photo-tip span{white-space:nowrap}
+.photo-tip span+span::before{content:'· ';color:var(--cyan)}
 @media(max-width:740px){
   .photo-tools {gap:14px 10px;padding:10px}
   .photo-tip {font-size:10px;bottom:14px}
 }
 .menu nav button{min-height:clamp(31px,min(4.2vw,7.1vh),88px)}
 .menu nav button:disabled{cursor:default;color:#8492b0}
-.menu nav button:disabled span::after{content:'Нет записи';font:500 .47em var(--mono);margin-left:1.1em;vertical-align:middle;letter-spacing:.03em}
+.menu nav [data-action=continue]:disabled span::after{content:attr(data-reason);font:500 .47em var(--mono);margin-left:1.1em;vertical-align:middle;letter-spacing:.03em}
 #disk{position:absolute;bottom:12%;left:50%;transform:translateX(-50%);max-width:90%;z-index:15;color:#ffdc95;background:#0e1026f7;border-left:2px solid #ffc46f;padding:12px;cursor:auto}
 #disk button{margin-left:.6em;color:var(--cyan)}
-#route,#prompt{position:absolute;z-index:3;padding:.6em 1em;display:flex;align-items:center;gap:1em;
+#route,#prompt{position:relative;padding:.6em 1em;display:flex;align-items:center;gap:1em;
   background:linear-gradient(100deg,#050c20eb,#0a1931d1 77%,#1223411c);border-left:2px solid var(--cyan);font-size:clamp(12px,1.55vh,22px)}
-#route{left:2.2vw;top:3vh;transform:skewX(-7deg)}
-#route button{pointer-events:auto;color:var(--cyan)}
+#route{grid-area:route;justify-self:start;transform:skewX(-7deg)}
+#route button{pointer-events:auto;color:var(--cyan);white-space:nowrap}
 #leg:empty{display:none}
-#leg{max-width:44vw;line-height:1.32}
+#leg{line-height:1.32}
 .credits{font:500 11px var(--mono);color:#a3bad4;margin-top:1em}
-@media(max-width:790px){#leg{max-width:68vw}}
-#prompt{right:2.2vw;top:3vh;color:#b1f4ff;max-width:42vw;line-height:1.5;background:linear-gradient(100deg,#050c20d9,#101f36dc);border:0;border-right:2px solid currentColor}
+#prompt{grid-area:prompt;justify-self:end;color:#b1f4ff;line-height:1.5;background:linear-gradient(100deg,#050c20d9,#101f36dc);border:0;border-right:2px solid currentColor}
 #prompt::after{content:'';position:absolute;left:0;bottom:0;height:2px;background:var(--cyan);width:var(--done,0%)}
 #drilling{white-space:pre-line;line-height:1.86;color:#ffdc95}
 #turret-bars [data-state=empty]{opacity:.47}
 #turret-bars [data-state=overheat]{color:#ff8f49}
 #turret-bars [data-state=overheat] b{background:#ff8444}
-#instruments:has(#route:not([hidden])) #notice{top:11%;padding:0 4%;text-wrap:balance}
 #notice small{margin:4px auto;max-width:38em}
 @media(max-aspect-ratio:93/100){.menu nav button{min-height:clamp(31px,5.6vh,61px)}}
 @media(max-width:790px){
-  #route,#prompt{font-size:11px;max-width:95vw;top:1.5vh}
-  #prompt{top:7vh}
-  #instruments:has(#route:not([hidden])) #notice{top:15%}
+  #route,#prompt{font-size:11px;padding:.45em .7em;gap:.65em}
   .control-tabs button{font-size:12px}
   #drilling{font-size:9px}
 }
 @media(max-height:540px){.menu nav button{min-height:7.65vh}}
 
 .towing :is(#readouts,#notice,#route,#dial){display:none}
-.towing #prompt{left:50%;right:auto;top:auto;bottom:7vh;transform:translateX(-50%) skew(-8deg);max-width:95vw;white-space:nowrap;border-left:2px solid var(--cyan)}
+.towing #prompt{position:fixed;left:50%;bottom:7vh;transform:translateX(-50%) skew(-8deg);max-width:95vw;white-space:nowrap;border-left:2px solid var(--cyan)}
+
+@media(max-aspect-ratio:93/100){
+  body>.tools{padding:2px 6px;background:#030920c7;border-radius:4px}
+}
+@media(max-aspect-ratio:93/100) and (max-height:620px){
+  .menu{top:auto;bottom:18%;transform:none}
+  .logo{font-size:min(10vw,7vh)}
+  .menu nav button{min-height:6.3vh;font-size:clamp(12px,2.6vh,15px)}
+  #menu-hint{bottom:9%;font-size:12px;max-width:84%}
+  #ship-info{bottom:1.5vh;font-size:11px}
+  #ship-info::before{display:none}
+  body>.tools{top:6px}
+}
+@media(max-height:400px) and (min-width:450px){
+  .photo-tools{bottom:36px;padding:7px 12px;gap:10px;font-size:10px;flex-wrap:nowrap}
+  .photo-tools input{width:clamp(76px,17vw,130px)}
+  .photo-tip{bottom:6px}
+  .photo-title{left:16px;top:10px}
+}
+.flying #disk{bottom:0;width:max-content;max-width:96vw;text-align:center;font-size:12px;padding:6px 10px}
+.cinematic:not(.photograph) #disk,.photograph:has(#photo[hidden]) #disk{display:none}
 
 /* Defer the targeting instruments while the dock moves the camera. */
 #dial{transition:opacity .24s ease-out}

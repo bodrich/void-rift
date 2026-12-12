@@ -1,7 +1,11 @@
+import {validPuzzles} from './puzzles.js'
+import {validQuests} from './quests.js'
+import {berth} from './fleet.js'
+import {validView} from './flight-camera.js'
 import {getLoadout,validInventory} from './inventory.js'
 import {validateWorld} from './simulation.js'
 import {validMining} from './mining.js'
-import {BY_ID,DOCK} from './sector.js'
+import {BY_ID} from './sector.js'
 import {systems} from './systems.js'
 
 const VERSION=1
@@ -9,7 +13,9 @@ export const SAVE_KEY='void-rift-campaign',PREVIOUS=SAVE_KEY+'-previous'
 
 function validPilot(c){
   const p=c.world.player
+  if((p.ship??'frigate')!==(c.ship??'frigate'))return false
   if(c.docked){
+    const DOCK=berth(c)
     if(Math.hypot(p.x-DOCK.x,p.z-DOCK.z)>1e-6||p.vx||p.vz)return false
   }else if(!c.installed.engine)return false
   // restore() fills missing parts with full HP. A mismatched equipment
@@ -21,14 +27,14 @@ function validPilot(c){
 
 function validReceipt({id,action,amount}){
   if(!id)return action==='start'&&amount===300
-  if(action==='buy')return amount<0
-  if(action==='sell'||action==='sellOre')return amount>0
-  return amount===0&&['equip','remove','restore','insert','extract','transfer'].includes(action)
+  if(action==='buy'||action==='buyHull')return amount<0
+  if(action==='sell'||action==='sellOre'||action==='sellCargo')return amount>0
+  return amount===0&&['equip','remove','restore','insert','extract','transfer','board','borrow'].includes(action)
 }
 
 export function validProfile(c){
   try{
-    return validInventory(c)&&validateWorld(c.world)&&validMining(c)&&
+    return validView(c.camera)&&validPuzzles(c)&&validQuests(c)&&validInventory(c)&&validateWorld(c.world)&&validMining(c)&&
       Number.isSafeInteger(c.seed)&&c.seed>=0&&typeof c.docked==='boolean'&&
       validPilot(c)&&validReceipt(c.receipt)&&
       (c.target==null||(typeof c.target==='string'&&Object.hasOwn(BY_ID,c.target)))&&

@@ -1,3 +1,4 @@
+import {shipSpec} from './fleet.js'
 // Equipment meshes use the same fabrication tools and brushed metal finish
 // as the pressure hull. Dimensions are in local (unscaled) ship coordinates.
 const steel=0x505b69,iron=0x2a3447,black=0x101623,white=0xe5dfd0,ochre=0xef8514
@@ -216,8 +217,12 @@ function generator(b,{kind,color,level},z){
 // Kept outside the precomputed voxel grid, so browsing the hold does not
 // rebuild a 10 MiB texture on every change.
 export function addFittings(b,loadout){
-  if(!loadout.gun.empty)addPrimary(b,loadout.gun)
-  else b.shell(0,[[-6.85,.247,.15,.46],[-6.54,.349,.15,.54],[-5.5,.335,.15,.613]],steel)
+  shipSpec(loadout).guns.forEach((x,i)=>{
+    const start=b.pos.length,gun=i?loadout.gun2:loadout.gun
+    if(!gun.empty)addPrimary(b,gun)
+    else b.shell(0,[[-6.85,.247,.15,.46],[-6.54,.349,.15,.54],[-5.5,.335,.15,.613]],steel)
+    if(x)for(let j=start;j<b.pos.length;j+=3)b.pos[j]+=x
+  })
   if(!loadout.shield.empty)generator(b,loadout.shield,-2.22)
   if(!loadout.repair.empty)generator(b,loadout.repair,-1.09)
   if(loadout.drill)addDrillFrame(b)
@@ -236,7 +241,7 @@ export function addFittings(b,loadout){
     }
     if(nozzles===8){
       b.box(side*.823,0,4.978,1.411,.855,.312,titanium)
-      b.box(side*2.298,0,5.123,1.563,.89,.526,iron)
+      b.box(side*(shipSpec(loadout).scale>=4?2.08:2.298),0,5.123,1.563,.89,.526,iron)
     }
   }
 }

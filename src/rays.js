@@ -6,7 +6,7 @@ import {lighting,lightShader} from './lighting.js'
 // then follows its translation, bank and yaw through the inverse model transform.
 const STEP=.056
 export function bakeSurface(geometry,kind){
-  const large=kind==='player'
+  const large=kind==='player'||kind==='cruiser'||kind==='frigate'
   const sx=128,sy=large?80:64,sz=large?256:160
   const cells=new Uint8Array(4*sx*sy*sz)
   const attr=geometry.attributes.position,col=geometry.attributes.paint
@@ -75,7 +75,7 @@ uniform highp sampler3D hullGrid;
 uniform sampler2D starField;
 uniform mat3 worldToSky;
 uniform int pivotCount;
-uniform vec4 pivots[3],bore[3];
+uniform vec4 pivots[9],bore[9];
 uniform vec4 bodies[${ROCKS.length}],localLights[8];
 uniform vec3 planetCenter,lightTint[8];
 uniform mat4 modelMatrix;
@@ -138,7 +138,7 @@ float raySphere(vec3 origin, vec3 ray, vec4 body){
 // against its housing and two capsules using the live pose in hull space.
 float mountLight(vec3 origin,vec3 ray){
   float vis=1.;
-  for(int i=0;i<3;i++){
+  for(int i=0;i<9;i++){
     if(i>=pivotCount)break;
     vec3 delta=pivots[i].xyz-origin;
     float d=dot(delta,ray);
@@ -220,6 +220,9 @@ void rayLight(vec3 viewN,vec3 R,vec3 light,out float transmission,out vec3 refle
     reflection=planetBounce()*(horizon+limb*2.41);
   }
   for(int i=0;i<${ROCKS.length};i++){
+    // Atlas packs nearby rocks at the front. Open patrol lanes have no
+    // entries at all, so avoid 17 empty lighting and reflection queries.
+    if(bodies[i].w==0.)break;
     vec3 rel=bodies[i].xyz-world;
     float s=dot(rel,sun);
     float edge=length(rel-s*sun)-bodies[i].w;

@@ -1,3 +1,6 @@
+import {box,overlaps} from './hud-layout.js'
+export {box,overlaps} from './hud-layout.js'
+import {frames,roleNames,equipmentText} from './patrol.js'
 import {Vector3} from 'three'
 import {clamp,covers} from './flight.js'
 
@@ -31,13 +34,6 @@ export function hoveredShip(aim,player,enemies){
   }
   return closest
 }
-export function overlaps(a,b){
-  return a.left<b.right&&b.left<a.right&&a.top<b.bottom&&b.top<a.bottom
-}
-export function box(x,y,width,height){
-  return {left:x-width/2,right:x+width/2,top:y-height/2,bottom:y+height/2,x,y}
-}
-
 // Labels move, anchors stay on the ship. Prefer the previous position while
 // it remains clear, so neighbouring labels don't swap every other frame.
 export function placeLabel(anchor,width,height,w,h,taken,avoid,previous){
@@ -68,7 +64,7 @@ export function placeLabel(anchor,width,height,w,h,taken,avoid,previous){
   }
   if(!best||score>=900){
     for(let cy=height/2+5;cy<h-height/2;cy+=height+2){
-      for(const cx of [x,x-width-6,x+width+6])tryAt(cx,cy,10)
+      for(const cx of [x,x-width-6,x+width+6,side,w-side])tryAt(cx,cy,10)
     }
   }
   return best
@@ -107,28 +103,32 @@ function brackets(c,b,color){
 
 const labelHistory=new WeakMap()
 export function drawContacts(c,view,game,cursor,aim,dial){
-  const {w,h}=view,p=game.player,main=p.primary
+  const {w,h}=view,p=game.player,main=p.primaries?.find(g=>g.lockTarget&&g.lock>0)??p.primary
   const selected=hoveredShip(aim,p,game.enemies)
   const font=clamp(Math.round(h*.019),12,20)
-  const occupied=[],visible=[]
+  const occupied=[],visible=[],controls=[]
   const obscured=[]
   const sign=dial.above?-1:1
-  const avoid=[box(cursor.x,cursor.y,48,48),box(dial.x,dial.y,dial.size*.88,dial.size*.88),
-    box(dial.x,dial.y+sign*dial.size*.26,dial.size+font*11,font*3.6),
-    box(dial.x+dial.caption,dial.y+sign*(dial.size*.55+font*1.4),font*21,font*4)]
+  const avoid=[box(cursor.x,cursor.y,48,48),box(dial.x,dial.y,dial.size*.9,dial.size*.9)]
+  // Weapon rows vary from one empty slot to two long names, and the dial
+  // flips as the camera leads the ship. Never cover actual control bounds.
+  if(game.enemies.length||game.sector){
+    for(const node of document.querySelectorAll('#dial .count,#dial .weapon,#guard-report,#route,#prompt,#objective-card')){
+      if(node.hidden)continue
+      const r=node.getBoundingClientRect()
+      if(r.width&&r.height)controls.push(box(r.x+r.width/2,r.y+r.height/2,r.width+14,r.height+12))
+    }
+    occupied.push(...controls,box(dial.x,dial.y+sign*dial.size*.215,dial.size*.97,dial.size*.56))
+  }
   let banner
   const notice=document.getElementById('notice')
   if(notice.style.opacity==='1'){
     const rect=notice.getBoundingClientRect()
-    banner=box(w/2,rect.top+rect.height/2,Math.min(w,Math.max(370,font*29)),rect.height+18)
+    banner=box(rect.left+rect.width/2,rect.top+rect.height/2,rect.width+10,rect.height+10)
     avoid.push(banner)
+    controls.push(banner)
   }
-  if(game.sector&&game.enemies.length){
-    for(const id of ['route','prompt']){
-      const badge=document.getElementById(id)
-      if(!badge.hidden)avoid.push(badge.getBoundingClientRect())
-    }
-  }
+  dial.occupied=[...controls,box(dial.x,dial.y,dial.size*.90,dial.size*.90)]
   for(const e of game.enemies){
     const mesh=view.enemies.get(e)
     if(!mesh)continue
@@ -151,7 +151,7 @@ export function drawContacts(c,view,game,cursor,aim,dial){
   const footer=document.getElementById('readouts')
   footer.style.maskImage=obscured.map(b=>
     'radial-gradient(ellipse '+Math.ceil((b.right-b.left)*.85)+'px '+Math.ceil((b.bottom-b.top)*.92)+
-    'px at calc(50% + '+Math.round(b.x-w/2)+'px) '+Math.round(b.y-h+dial.footer)+'px,#0002 32%,#000)'
+    'px at calc(50% + '+Math.round(b.x-w/2)+'px) '+Math.round(b.y-h+dial.footer)+'px,#000d 32%,#000)'
   ).join(',')
   visible.sort((a,b)=>Number(b.focus)-Number(a.focus))
   c.save()
@@ -167,23 +167,36 @@ export function drawContacts(c,view,game,cursor,aim,dial){
       c.strokeStyle='#ffb967';c.lineWidth=2;c.stroke()
     }
     if(focus)brackets(c,b,color)
-    const type=heavy?'ЭСМИНЕЦ':'ФРЕГАТ'
+    const type=frames[e.classId]?.name.toUpperCase()??(heavy?'ЭСМИНЕЦ':'ФРЕГАТ')
+    const details=focus&&e.classId?e.group+' / '+roleNames[e.role]+' · '+equipmentText(e):''
     const label=e.disabled>0?'ЭМИ '+e.disabled.toFixed(1)+' С':focus||heavy?type:''
     const text=(label?label+'  ':'')+Math.round(Math.hypot(p.x-e.x,p.z-e.z)*20)+' М'
-    const width=Math.ceil(c.measureText(text).width)+16,height=font+15
+    const detailSize=Math.max(10,Math.round(font*.78))
+    let width=Math.ceil(c.measureText(text).width)+16,height=font+15
+    if(details){
+      c.save()
+      c.font='500 '+detailSize+'px "IBM Plex Mono",monospace'
+      width=Math.min(w-14,Math.max(width,Math.ceil(c.measureText(details).width)+20))
+      height+=detailSize+9
+      c.restore()
+    }
     const tag=placeLabel(b,width,height,w,h-dial.footer-5,occupied,avoid,labelHistory.get(e))
     if(!tag)continue
+    if(!focus&&!locking&&Math.hypot(p.x-e.x,p.z-e.z)>44&&
+       Math.hypot(b.x-tag.x,b.y-tag.y)>Math.max(90,h*.14))continue
     labelHistory.set(e,tag.index)
-    occupied.push(tag)
     const {x,top,left}=tag
     const dx=tag.x-b.x,dy=tag.y-b.y
     const factor=Math.min(1,(b.right-b.left+8)/Math.max(.01,2*Math.abs(dx)),(b.bottom-b.top+8)/Math.max(.01,2*Math.abs(dy)))
     const ax=b.x+dx*factor,ay=b.y+dy*factor
     c.save()
-    if(banner){
+    const lineBox={left:Math.min(ax,tag.x)-5,right:Math.max(ax,tag.x)+5,
+      top:Math.min(ay,tag.y)-5,bottom:Math.max(ay,tag.y)+5}
+    for(const r of banner?[...occupied,banner]:occupied){
+      if(!overlaps(lineBox,r))continue
       c.beginPath()
       c.rect(0,0,w,h)
-      c.rect(banner.left,banner.top,banner.right-banner.left,banner.bottom-banner.top)
+      c.rect(r.left,r.top,r.right-r.left,r.bottom-r.top)
       c.clip('evenodd')
     }
     c.beginPath();c.moveTo(ax,ay);c.lineTo(tag.x,tag.y)
@@ -194,11 +207,22 @@ export function drawContacts(c,view,game,cursor,aim,dial){
     c.strokeStyle='#0a0b1a';c.lineWidth=2;c.stroke()
     c.fillStyle=color;c.fill()
     c.restore()
+    occupied.push(tag)
+    dial.occupied.push(tag)
     c.fillStyle=focus?'#ffe998':'#080b20db'
     c.beginPath();c.moveTo(left+4,top);c.lineTo(tag.right,top)
     c.lineTo(tag.right-4,top+font+6);c.lineTo(left,top+font+6);c.fill()
     c.fillStyle=focus?'#191020':'#fff2df'
     c.fillText(text,Math.round(x),Math.round(top+font*.85+3))
+    if(details){
+      c.save()
+      c.font='500 '+detailSize+'px "IBM Plex Mono",monospace'
+      c.fillStyle='#0b0d21f5'
+      c.fillRect(left+3,top+font+12,width-6,detailSize+9)
+      c.fillStyle='#ffdcac'
+      c.fillText(details,Math.round(x),Math.round(top+font+detailSize+15),width-14)
+      c.restore()
+    }
     const length=width-8
     c.fillStyle='#08091ce6';c.fillRect(left+3,top+font+6,length+2,7)
     c.fillStyle=color;c.fillRect(left+4,top+font+7,length*e.hp/e.max,2.5)

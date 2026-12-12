@@ -1,14 +1,16 @@
 import * as T from 'three'
 import {distance,clamp} from './flight.js'
-import {MINERALS} from './cargo.js'
+import {reach,receiver} from './salvage.js'
+import {stackable,MINERALS} from './cargo.js'
 import {resale} from './inventory.js'
 import {Manifest,cargoName,sockets} from './manifest.js'
-import {veinOverlay,salvageKit,CuttingBeam} from './mining-fx.js'
+import {placePin,pinLeader} from './hud-layout.js'
+import {veinOverlay,salvageKit,CuttingBeam,TractorBeam} from './mining-fx.js'
 
 const tau=Math.PI*2
 const cyan='#78f8ff',warm='#ffdc8d',error='#ff906f'
 const oreTint=item=>MINERALS[item.kind]?.color??cyan
-const zHeight=(drop,lock)=>lock?.drop===drop ? .23-1.02*lock.progress**2 : .23
+const zHeight=drop=>drop.y??.23
 const metres=d=>Math.round(d*20)+' м'
 const visible=(v,p,r=0)=>!p.behind&&p.x+r>0&&p.y+r>0&&p.x-r<v.w&&p.y-r<v.h
 
@@ -69,9 +71,9 @@ function label(ctx,view,p,lines,tint,bars=[]){
 }
 
 export class MiningView {
-  sheet=new Manifest()
   pickRay=new T.Raycaster()
   kit=salvageKit()
+  sheet=new Manifest(this.kit.geometries)
   debris=[]
   surfaces=new Map()
   root=new T.Group()
@@ -80,7 +82,8 @@ export class MiningView {
     this.view=view
     view.miningView=this
     this.beam=new CuttingBeam(view.glow)
-    this.root.add(this.beam)
+    this.tractor=new TractorBeam(view.glow)
+    this.root.add(this.beam,this.tractor)
     view.scene.add(this.root)
   }
   prepare(batch){
@@ -103,8 +106,8 @@ export class MiningView {
     const hit=this.hover={}
     if(!g)return hit
     let nearest=Infinity
-    for(const drop of game.campaign.loot){
-      if(drop.expires<=game.time||distance(drop,game.player)>31)continue
+    for(const drop of g.drops()){
+      if(drop.expires<=game.time||reach(game.player,drop)>31)continue
       const p=v.project(drop.x,drop.z,.23)
       const d=Math.hypot(p.x-cursor.x,p.y-cursor.y)
       if(visible(v,p)&&d<nearest&&d<clamp(p.px*.66,25,56)){
@@ -142,7 +145,10 @@ export class MiningView {
     const v=this.view,g=game.mining,t=game.time
     this.root.visible=!!g
     if(!g)return
-    const {contact,lock}=g
+    const {contact}=g,lock=g.lock??game.questHold?.lock
+    this.tractor.visible=false
+    if(lock)this.tractor.aim(receiver(game.player,lock),new T.Vector3(lock.drop.x,zHeight(lock.drop),lock.drop.z),
+      t,lock.progress,v.reducedMotion,v.hullScale)
     const target=contact?.hit??this.hover.hit
     const mount=v.hero.userData.drill
     this.beam.visible=false
@@ -186,10 +192,10 @@ export class MiningView {
       else u.impact.value.w=0
     }
     let n=0
-    for(const drop of game.campaign.loot){
+    for(const drop of g.drops()){
       const d=distance(drop,focus)
-      if(d>60)continue
-      const key=drop.item.type==='mineral'?drop.item.kind:'container'
+      if(d>60+game.player.extent)continue
+      const key=stackable(drop.item)?drop.item.kind:'container'
       const geometry=this.kit.geometries[key]
       if(!this.debris[n]){
         const obj=new T.Mesh(geometry,this.kit.material)
@@ -199,34 +205,52 @@ export class MiningView {
       const obj=this.debris[n++]
       obj.visible=true
       obj.geometry=geometry
-      obj.scale.setScalar(clamp((60-d)/16,0,1))
+      obj.scale.setScalar(clamp((60+game.player.extent-d)/16,0,1))
       obj.position.set(drop.x,zHeight(drop,lock),drop.z)
-      obj.rotation.set(.34+t*.21,t*.53+drop.expires,.57*Math.sin(.72*t))
+      const release=g.returning
+      if(drop===release?.drop){
+        const k=clamp((t-release.start)/.29,0,1)
+        if(k>=1)g.returning=null
+        else{
+          obj.position.lerp(release.pos,1-k*k*(3-2*k))
+          obj.position.y=release.pos.y+(.23-release.pos.y)*clamp((k-.66)*3,0,1)
+        }
+      }
+      const spin=lock?.drop===drop?t-lock.progress**2*lock.seconds*.5:t
+      obj.rotation.set(.34+spin*.21,spin*.53+(drop.expires??drop.slot),.57*Math.sin(.72*spin))
     }
     while(n<this.debris.length)this.debris[n++].visible=false
   }
-  hud(game,cursor,ctx){
+  hud(game,cursor,ctx,dial){
     const v=this.view,g=game.mining,p=game.player
     const {lock,contact}=g
     ctx.save()
     ctx.shadowColor='#000619'
     ctx.shadowBlur=3
     let active
-    for(const drop of game.campaign.loot){
-      const d=distance(drop,p)
-      if(d>31)continue
+    for(const drop of g.drops()){
+      const d=reach(p,drop)
+      if(d>31||drop===g.returning?.drop)continue
+      if(drop===lock?.drop&&lock.progress>.5){
+        arc(ctx,{x:v.w*.5,y:v.h*.72},16,lock.progress,cyan,2.8)
+        continue
+      }
       const pos=v.project(drop.x,drop.z,zHeight(drop,lock))
       if(!visible(v,pos))continue
       const selected=lock?lock.drop===drop:drop.id===this.hover.lootId
-      const remaining=drop.expires-game.time
+      const remaining=(drop.expires??Infinity)-game.time
       const color=remaining<60?error:oreTint(drop.item)
       const r=clamp(pos.px*.52,8,46)
-      bracket(ctx,pos,r,color,selected)
       if(!selected){
+        const tag=placePin(dial,v.w,v.h,pos.x,pos.y-8,Math.max(28,2*r),2*r+16)
+        const anchor={x:tag.x,y:tag.y+8}
+        pinLeader(ctx,dial,v.w,v.h,pos.x,pos.y,anchor.x,anchor.y,color)
+        bracket(ctx,anchor,r,color,false)
         ctx.font='500 11px "IBM Plex Mono",monospace'
         ctx.fillStyle=color;ctx.textAlign='center'
-        ctx.fillText(remaining<60?Math.ceil(remaining)+' с':'V',pos.x,pos.y-r-6)
+        ctx.fillText(remaining<60?Math.ceil(remaining)+' с':'V',anchor.x,anchor.y-r-6)
       }else{
+        bracket(ctx,pos,r,color,true)
         active=drop
         if(lock)arc(ctx,pos,r+5,lock.progress,cyan,2.8)
       }
@@ -244,14 +268,14 @@ export class MiningView {
     const feedback=g.until>game.time?g.message:''
     if(active&&!contact){
       const item=active.item
-      const d=distance(p,active)
+      const d=reach(p,active)
       const reason=lock?'Держите V · '+Math.floor(lock.progress*100)+'%':d>14?'Подойдите на 280 м':
         game.blocked(p,active)?'Путь перекрыт':g.free<item.volume?'Не хватает места':'Удерживайте V'
-      const ore=item.type==='mineral'
-      const time=Math.max(0,Math.ceil(active.expires-game.time))
+      const ore=stackable(item)
+      const time=Math.max(0,Math.ceil((active.expires??Infinity)-game.time))
       const lines=[cargoName(item)+(ore?' ×'+item.quantity:'')+' · '+metres(d),
         (ore?'':sockets(item)+' · ')+'Объём '+item.volume+' · '+resale(item)+' CR',
-        reason+' · '+Math.floor(time/60)+':'+String(time%60).padStart(2,'0')]
+        reason+(active.slot!=null?' · Утиль':' · '+Math.floor(time/60)+':'+String(time%60).padStart(2,'0'))]
       if(feedback)lines.push(feedback)
       label(ctx,v,cursor,lines,time<=60?error:oreTint(item))
     }else if(p.loadout.drill&&this.hover.rockId){

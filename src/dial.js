@@ -27,13 +27,14 @@ function gauge(field){
 
 // Follow the projected ship, even when the camera leads it. On close-ups
 // reserve enough space for the numbers against the edge of the screen.
-export function dialLayout(center,w,h,footer,above=false){
+export function dialLayout(center,w,h,footer,above=false,header=0){
   const preferred=clamp(center.px*10,Math.min(.33*h,.38*w),Math.min(1.04*h,w-128))
   const pad=Math.max(41,h*.094)
   const room=h-footer-center.y
+  const upper=center.y-header
   // Leave a dead band around the switch point to absorb camera shake.
-  const flip=room<preferred*.53+pad+(above?6:-12)&&center.y>room+(above?-12:12)
-  const size=Math.max(74,Math.floor(Math.min(preferred,((flip?center.y:room)-pad)/.54)))
+  const flip=room<preferred*.53+pad+(above?6:-12)&&upper>room+(above?-12:12)
+  const size=Math.max(74,Math.floor(Math.min(preferred,((flip?upper:room)-pad)/.54)))
   const inset=Math.min(w/2,size*.47+Math.max(57,Math.min(w*.105,h*.085)))
   const x=clamp(center.x,inset,w-inset)
   const margin=Math.min(w/2,Math.max(134,Math.min(w*.29,h*.215)))
@@ -43,16 +44,21 @@ export function dialLayout(center,w,h,footer,above=false){
 export class Dial{
   root=document.getElementById('dial')
   footer=0
+  header=0
   constructor(){
     const svg=document.getElementById('arcs')
     svg.innerHTML=gauge(true)+gauge(false)
     this.shield=svg.querySelector('.field .lit path')
     this.plates=[...svg.querySelectorAll('.plating .lit path')]
     new ResizeObserver(([entry])=>{this.footer=entry.borderBoxSize[0].blockSize}).observe(document.getElementById('readouts'))
+    new ResizeObserver(([entry])=>{
+      this.header=entry.target.getBoundingClientRect().bottom
+    }).observe(document.getElementById('briefing'))
   }
   draw(view,player){
     const pos=view.project(player.x,player.z)
-    const {x,y,size,above,caption}=dialLayout(pos,view.w,view.h,this.footer,this.above)
+    pos.px*=player.scale/.505
+    const {x,y,size,above,caption}=dialLayout(pos,view.w,view.h,this.footer,this.above,this.header)
     if(this.caption!==caption){
       this.root.style.setProperty('--caption-offset',caption+'px')
       this.caption=caption

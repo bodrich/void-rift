@@ -49,18 +49,21 @@
         <button data-tab="stock">Склад</button>
         <button data-tab="shop">Магазин</button>
         <button data-tab="mods">Модификации</button>
+        <button data-action="hold">Трюм · I</button>
+        <button data-action="journal">Журнал · M</button>
       </nav>
       <output id="wallet" aria-label="Баланс"></output>
       <button data-action="home">В меню</button>
       <button class="wide" data-action="undock" title="Вылет (Esc)">Вылет <svg><use href="#play"/></svg></button>
     </header>
     <div class="rack">
+      <button data-fleet id="fleet-switch" aria-controls="fleet">Фрегат · Верфь ↗</button>
       <h3>Оснащение <span id="slot-count"></span></h3>
       <div id="slots" aria-label="Посадочные места"></div>
       <button data-unload id="unload"></button>
     </div>
     <div class="inspection">
-      <div id="preview" aria-label="Осмотр фрегата"><i id="location" hidden></i></div>
+      <div id="preview" aria-label="Осмотр корабля"><i id="location" hidden></i></div>
       <div class="look-tip">ЛКМ · Поворот <span>Колесо · Масштаб</span> <button data-action="resetView" title="Сбросить ракурс (R)"><svg><use href="#retry"/></svg> Сброс</button></div>
     </div>
     <div class="stock">
@@ -70,6 +73,7 @@
     <aside id="detail" aria-label="Характеристики"></aside>
     <div role="status" id="stored"></div>
     <div id="unloading" hidden></div>
+    <div id="fleet" role="dialog" aria-modal="true" aria-label="Верфь B2" hidden></div>
   </section>
   <div class="tools">
     <button class="icon lighting" data-action="light" title="Сменить освещение (L)">
@@ -83,9 +87,15 @@
   </div>
   <canvas id="effects"></canvas>
   <div id="instruments" hidden>
-    <div id="route" hidden><button data-action="chart"><kbd>M</kbd> Карта</button><span id="leg"></span></div>
-    <div id="prompt" hidden></div>
-    <div id="notice" role="status"></div>
+    <div id="briefing">
+      <div id="route" hidden><button data-action="chart"><kbd>M</kbd> Карта</button><span id="leg"></span></div>
+      <div id="prompt" hidden></div>
+      <div id="objective-card" hidden>
+        <span id="objective-place"></span><span id="relative-speed"></span>
+        <div id="objective-step"></div>
+      </div>
+      <div id="notice" role="status"></div>
+    </div>
     <div id="dial">
       <svg id="arcs" viewBox="-120 -120 240 240" fill="none" stroke="currentColor" aria-hidden="true"></svg>
       <div class="count field">Щит<output aria-label="Щит" id="shield-value"></output></div>
@@ -93,6 +103,7 @@
       <div class="weapon">
         <div><kbd id="bind"></kbd><span id="gun-name"></span><b id="primary"></b></div>
         <output id="gun-state"></output>
+        <div id="second-gun" hidden><span id="gun-name-2"></span><b id="primary-2"></b><output id="gun-state-2"></output></div>
         <output id="failures" hidden></output>
       </div>
     </div>
@@ -125,6 +136,7 @@
       <div id="drilling" hidden></div>
       <div id="turrets">
         <kbd>ЛКМ · Все <span>ПКМ · Корма</span></kbd>
+        <span id="broadside" hidden></span>
         <span id="turret-bars">
           <output>Левая<b id="port"></b></output>
           <output>Правая<b id="starboard"></b></output>
@@ -141,7 +153,7 @@
       <button data-action="save">Сохранить PNG <kbd>Enter</kbd></button>
       <button data-action="exitPhoto">В полёт <kbd>Esc</kbd></button>
     </div>
-    <div class="photo-tip">ЛКМ — поворот · Колесо — масштаб · T — смена цели · L — свет · H — скрыть панель</div>
+    <div class="photo-tip"><span>ЛКМ — поворот</span> <span>Колесо — масштаб</span> <span>T — смена цели</span> <span>L — свет</span> <span>H — скрыть панель</span></div>
   </aside>
   <dialog id="panel" aria-labelledby="panel-title">
     <button class="icon" data-action="close" aria-label="Закрыть"><svg><use href="#cross"/></svg></button>
@@ -173,12 +185,12 @@
         <div class="row">Сброс камеры <kbd>R</kbd></div>
       </div>
       <div class="bindings" hidden>
-        <div class="row">Карта и выбор цели <kbd>M</kbd></div>
+        <div class="row">Карта и журнал <kbd>M</kbd></div>
         <div class="row">Осмотр, архив, стыковка <kbd>G</kbd></div>
         <div class="row">Разведка с буром <kbd>ПКМ</kbd></div>
         <div class="row">Бурение <kbd>ЛКМ</kbd></div>
         <div class="row">Захват груза <kbd>Удерживать V</kbd></div>
-        <div class="row">Ведомость трюма <kbd>I</kbd></div>
+        <div class="row">Инвентарь <kbd>Tab / I</kbd></div>
       </div>
       <p class="fire-tip" hidden><span class="blocked-tip">Янтарный знак</span> — цель вне сектора или линия огня перекрыта. Доверни корабль, удерживая кнопку мыши. <span class="broken-tip">Красный крест</span> — башня разрушена. После пробоя щита целься в двигатели и турели. Курсовое бьёт вдоль носа.</p>
       <p class="camera-tip" hidden>Для обзора используй также Alt + ЛКМ или Z и C. Масштаб меняется клавишами − и +.</p>

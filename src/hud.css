@@ -59,7 +59,7 @@
   position:absolute;bottom:0;left:50%;translate:-50% 0;display:grid;
   mask-composite:intersect;
   grid-template-columns:1fr auto 1fr;align-items:center;gap:clamp(20px,4vw,95px);
-  width:max-content;padding:0 0 clamp(8px,2.4vh,45px);
+  width:max-content;padding:0 0 calc(clamp(8px,2.4vh,45px) + var(--disk-height,0px));
   font-size:clamp(11px,min(1.17vw,1.73vh),22px);white-space:nowrap
 }
 #readouts:has(button:hover,button:focus-visible){mask-image:none!important}
@@ -87,9 +87,24 @@
   font:inherit;color:#cee4fe;border:0;padding:0;background:none}
 #turret-bars{display:grid;grid-template-columns:repeat(3,5.7em);gap:.72em;text-align:center;font-size:.96em}
 #turret-bars output{position:relative;display:flex;align-items:center;justify-content:center;gap:.36em}
-#notice{position:absolute;top:3.5%;width:100%;text-align:center;font-size:1.12em;letter-spacing:.08em;transform:skewX(-9deg);transition:opacity .33s}
+#briefing{position:absolute;inset:3vh 2.2vw auto;display:grid;z-index:3;align-items:start;
+  grid-template-columns:minmax(0,1.12fr) minmax(0,1fr);grid-template-areas:"route prompt" "task notice";gap:1.4vh 2vw}
+#objective-card{grid-area:task;justify-self:start;position:relative;display:flex;flex-wrap:wrap;
+  justify-content:space-between;gap:.35em 1em;max-width:min(100%,34em);padding:.55em .8em;
+  background:#04091fdb;border-left:2px solid #ffcf7c;color:#ffcf7c;
+  font:500 clamp(11px,1.6vh,17px)/1.35 var(--mono);letter-spacing:normal;text-transform:none}
+#objective-card::after{content:'';position:absolute;bottom:0;left:0;width:var(--done,0%);height:2px;background:#ffcf7c}
+#objective-step{flex-basis:100%;color:white}
+#relative-speed{color:#85ffdf}
+#relative-speed.fast{color:#ff9b8d}
+#relative-speed:empty,.autopilot #objective-card{display:none}
+#notice{grid-area:notice;align-self:start;justify-self:center;text-align:center;font-size:1.12em;
+  letter-spacing:.08em;transform:skewX(-9deg);transition:opacity .33s;text-wrap:balance}
+#objective-card[hidden]~#notice{grid-column:1/-1}
+#route[hidden]~#notice{grid-row:1}
 #notice small{font:500 max(11px,.8em)/1.7 var(--font);letter-spacing:.08em;color:#c8ecff;white-space:pre-wrap}
 @media(max-width:790px){
+  #briefing{top:1.5vh;row-gap:6px}
   #readouts{gap:1.5vw;font-size:10px}
   .objective{font-size:11px}
   .navigation{gap:.5em}
@@ -97,8 +112,11 @@
   .objective{gap:.52em}
   #wave::before{margin-right:.52em}
 }
+@media(max-width:545px) and (min-height:496px){
+  #briefing{grid-template-columns:minmax(0,1fr);grid-template-areas:"route" "prompt" "task" "notice"}
+}
 @media(max-width:664px) and (min-height:496px){
-  #readouts{grid-template-columns:1fr 1fr;gap:15px 3vw;padding-bottom:12px}
+  #readouts{grid-template-columns:1fr 1fr;gap:15px 3vw;padding-bottom:calc(12px + var(--disk-height,0px))}
   #scanner{width:5em}
   #mission{grid-column:1/-1;grid-row:2}
   #turrets{gap:.85em}
@@ -115,7 +133,11 @@
   #scanner{width:4.3em}
   #turrets{gap:.7em}
   #turret-bars{gap:.29em;grid-template-columns:repeat(3,5.15em)}
-  #notice small{display:none}
+  #briefing{top:4px;row-gap:4px}
+  #route,#prompt{font-size:10px;line-height:1.2;padding:.35em .65em}
+  #objective-card{padding:.25em .45em;gap:.12em .6em;font-size:10px}
+  #notice{font-size:10px;letter-spacing:.03em}
+  #notice small{font-size:10px;line-height:1.25;margin:2px auto;letter-spacing:.02em}
   .objective{font-size:10px}
   .telemetry{gap:.18em}
   #instruments{font-size:11px}
@@ -126,7 +148,32 @@
 @media(max-width:545px) and (max-height:495px){
   #readouts{grid-template-columns:1fr 1fr}
   #mission{grid-column:1/-1;grid-row:2;display:flex;gap:1.1em}
-  #counter{display:none}
+  #mission{flex-wrap:wrap;justify-content:center;gap:.3em 1.1em}
+  #readouts{max-width:98vw}
   #scanner{width:3.4em}
   #turrets kbd{font-size:8px}
 }
+
+#scanner{anchor-name:--local-radar}
+#guard-report{position:absolute;bottom:max(19vh,112px);left:3vw;
+  position-anchor:--local-radar;left:anchor(left);bottom:calc(anchor(top) + .4em);padding:.36em .7em;
+  color:#ffce9d;border-left:2px solid #ff8f5c;white-space:pre;
+  background:linear-gradient(90deg,#150b20ee,#26132ccc 88%,transparent);
+  font:500 clamp(10px,.9em,15px)/1.55 var(--mono);letter-spacing:.02em}
+@media(max-width:545px){#guard-report{font-size:9px;letter-spacing:0}}
+#turrets:has(.battery){gap:.47em}
+#turret-bars.battery{grid-template-columns:repeat(var(--guns),3.16em) 2.58em;row-gap:.77em;font-size:.93em}
+#turret-bars [data-state="empty"]{opacity:.53}
+#turret-bars [data-state="overheat"]{color:#ff7094}
+#broadside{color:var(--cyan);font:500 .95em var(--mono)}
+.weapon.paired{grid-template-columns:auto auto;grid-template-rows:auto auto;column-gap:1.16em;font-size:.87em}
+.paired #gun-state{grid-column:1}
+#second-gun{grid-area:1/2/3/3;display:grid;align-self:start;text-align:center;gap:.47em}
+#second-gun span{display:block;padding-top:.42em}
+#primary-2{height:2px;background:#97f4ff;box-shadow:0 0 5px #45cfff;transform-origin:left}
+#gun-state-2{color:#ffdf98;font:500 max(10px,.85em) var(--mono)}
+#gun-state-2.warning{color:#ff9175}
+#failures{grid-column:1/-1}
+@media (max-width:650px){.weapon.paired{font-size:clamp(8px,2.1vw,11px);column-gap:.68em}}
+
+.towing #guard-report{display:none}

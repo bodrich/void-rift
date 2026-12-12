@@ -48,13 +48,23 @@ export class Reactor{
       return {side,hum,amp,duct,wash,air}
     })
   }
-  update(active,speed,power,boost,steer){
+  update(active,speed,power,boost,steer,ship,lateral=0){
     const t=this.ctx.currentTime
     const drive=power+.73*boost
+    const pitch=({scout:1.32,corvette:.92,cruiser:.83,dreadnought:.74})[ship]??1
+    const direction=Math.abs(lateral)>.36?Math.sign(lateral):0
+    const impulse=active&&direction&&direction!==this.direction&&t>(this.next??0)
+    this.direction=direction
+    if(impulse&&(ship==='scout'||ship==='corvette')){
+      this.next=t+.22
+      for(const {side,amp} of this.paths){
+        tone(this.ctx,amp,212*pitch,58*pitch,.139,.16,side===direction?0:ship==='scout'?.063:.124,side*.54,'triangle')
+      }
+    }
     for(const {side,hum,amp,duct,wash,air} of this.paths){
       const load=drive*(1.-steer*side*.235)
       const inertial=1+.009*side+.016*Math.sin(t*.731+side)
-      const rpm=(34.7+.581*speed+10.1*load)*inertial
+      const rpm=(34.7+.581*speed+10.1*load)*inertial*pitch
       hum.frequency.setTargetAtTime(rpm,t,.289)
       amp.gain.setTargetAtTime(active?.087+.00324*speed+.091*load:0,t,active?.192:.048)
       duct.frequency.setTargetAtTime(152+8.12*speed+227*load,t,.216)

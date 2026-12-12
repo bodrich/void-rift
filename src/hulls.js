@@ -1,6 +1,9 @@
+import {patrolDetails} from './patrol-yard.js'
 import * as T from 'three'
 import {bakeSurface,rayState} from './rays.js'
-import {MOUNTS,engineLayout,rcsLayout} from './systems.js'
+import {shipSpec} from './fleet.js'
+import {buildFrame} from './fleet-yard.js'
+import {MOUNTS,mountLayout,engineLayout,rcsLayout} from './systems.js'
 import {defaultLoadout} from './equipment.js'
 import {addTurret,addFittings,addBarrels,turretProfile,addDrillHead} from './hardware.js'
 
@@ -213,11 +216,11 @@ const ice=[0x80faff,1], blue=[0x009fff,1], gold=[0xff912b,1], red=[0xff2449,1]
 const titanium=[0x687586,3],gunmetal=[0x3b4757,3],clad=[0xb0ac9b,3]
 
 // Drives and lateral ports are detachable. Their indices match systems.js.
-function propulsion(b,kind,engine){
+function propulsion(b,kind,engine,fit){
   const friend=kind==='player'
   const tint=friend?engine.color:0xff1333
-  for(const point of engineLayout(kind,engine?.nozzles))b.piece(()=>b.engine(...point,tint))
-  for(const [x,y,z,r] of rcsLayout(kind)){
+  for(const point of engineLayout(kind,engine?.nozzles,fit))b.piece(()=>b.engine(...point,tint))
+  for(const [x,y,z,r] of rcsLayout(kind,fit)){
     const side=Math.sign(x),reverse=z< -6
     const start=b.pos.length
     b.piece(()=>{
@@ -531,7 +534,7 @@ function hostileBarrels(){
   for(let i=1;i<b.pos.length;i+=3)b.pos[i]-=.19
   return b.finish()
 }
-function hostile(heavy) {
+function hostile(heavy,classId) {
   const b=new Yard()
   const carmine=0x9f3540, bone=0xbfadb5
   b.shell(0,[[-3,.44,-.32,.18],[-1.28,.96,-.64,.69],[1.7,1.04,-.68,.65],[2.23,.79,-.52,.41]],iron)
@@ -624,15 +627,59 @@ function hostile(heavy) {
       b.tube(s*.467,.054,-3.474,-3.368,.042,.047,red,8)
     }
   }
+  if(classId)patrolDetails(b,classId)
   propulsion(b,heavy?'heavy':'scout')
   return b.finish()
 }
 const models={}
 const standard=defaultLoadout()
-function hullModel(kind,fit=standard){
-  if(kind!=='player')return models[kind]??=hostile(kind==='heavy')
-  return models[fit.engine.kind]??=frigate(fit.engine)
+// Keep the large voxel texture for the active series hull only. Reading a
+// catalogue drawing must never upload a mesh or evict the pilot's model.
+let seriesModel
+function frame(fit){
+  const b=new Yard()
+  buildFrame(b,shipSpec(fit))
+  propulsion(b,'player',fit.engine,fit)
+  return b
 }
+export function planPositions(fit){
+  return shipSpec(fit).project?frame(fit).pos:hullGeometry('player',fit).attributes.position.array
+}
+function hullModel(kind,fit=standard){
+  if(kind!=='player'){
+    const key=fit.classId?'patrol/'+fit.classId:kind
+    return models[key]??=hostile(kind==='heavy',fit.classId)
+  }
+  const spec=shipSpec(fit)
+  if(spec.key==='frigate')return models[fit.engine.kind]??=frigate(fit.engine)
+  const key=spec.key+'/'+fit.engine.kind
+  if(spec.project){
+    if(seriesModel?.key!==key){
+      seriesModel?.geo.dispose()
+      seriesModel?.depth.dispose()
+      seriesModel?.grid?.dispose()
+      seriesModel={key,...frame(fit).finish()}
+    }
+    return seriesModel
+  }
+  return models[key]??=frame(fit).finish()
+}
+// Geometry and shadow maps are immutable across the pool, while individual
+// turrets and damage uniforms must remain local to one ship.
+export function patrolHull(kind,classId,asMesh=false){
+  const model=hullModel(kind,{classId})
+  model.grid??=bakeSurface(model.geo,classId??kind)
+  return asMesh?makeMesh(model):model
+}
+export function patrolPart(key,build,item){
+  if(!models[key]){
+    const b=new Yard()
+    build(b,item)
+    models[key]=b.finish()
+  }
+  return makeMesh(models[key])
+}
+
 export function hullGeometry(kind,fit){return hullModel(kind,fit).geo}
 
 export function fittingsPositions(fit){
@@ -654,6 +701,8 @@ export function ship(kind,fit=standard) {
   const mesh=makeMesh(model)
   const data=mesh.userData={...model,kind,mounts:[]}
   if(kind==='player'){
+    data.ship=shipSpec(fit).key
+    mesh.material.uniforms.pilotHull.value=true
     data.fittings=attachment(addFittings,fit)
     mesh.add(data.fittings)
     if(fit.drill){
@@ -663,7 +712,7 @@ export function ship(kind,fit=standard) {
     }
     mesh.material.uniforms.exhaustTint.value.setHex(fit.engine.color)
   }
-  for(const [i,point] of MOUNTS[kind].entries()){
+  for(const [i,point] of mountLayout(kind,fit).entries()){
     const item=kind==='player'?fit.turrets[i]:undefined
     const profile=turretProfile(kind,item)
     const gun=item?attachment(addTurret,item):makeMesh(models.hostile??=hostileTurret())
@@ -735,8 +784,8 @@ function makeMesh(model){
         const e=model.engines[i]
         return e?new T.Vector4(e.x,e.y,e.z,e.r):new T.Vector4()
       })},
-      bore:{value:Array.from({length:3},()=>new T.Vector4())},
-      pivots:{value:Array.from({length:3},()=>new T.Vector4())},pivotCount:{value:0},
+      pilotHull:{value:false},bore:{value:Array.from({length:9},()=>new T.Vector4())},
+      pivots:{value:Array.from({length:9},()=>new T.Vector4())},pivotCount:{value:0},
       depth:{value:model.depth},metal:{value:surfaceMap()},...illumination,...rayState,hullGrid:{value:model.grid??null},scanHull:{value:!!model.grid}}, vertexShader, fragmentShader, side:T.DoubleSide
   })
   const mesh=new T.Mesh(model.geo,material)
