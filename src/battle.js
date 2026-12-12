@@ -13,11 +13,19 @@ export const WAVES=[
   [['heavy',-12,-7],['heavy',12,4],['scout',8,-10],['scout',-8,10]]
 ]
 
-function hull(kind,x,z,angle,loadout){
+export function hull(kind,x,z,angle,loadout){
   const [scale,r,mass,hp]=kind==='player'?[.505,1.33,3.2,HULL]:kind==='heavy'?[.619,1.49,4,360]:[.459,.94,1.2,148]
   return fitTurrets({kind,scale,x,z,angle,r,mass,inertia:mass*(kind==='scout'?1.32:3.75),hp,max:hp,
     vx:0,vz:0,omega:0,bank:0,pitch:0,gun:0,flash:0,thrust:0,lateral:0,torque:0,
     shield:0,sinceHit:0,burns:[],...systems(kind,scale,angle,loadout)},loadout)
+}
+
+export function pilotHull(loadout,x,z,angle){
+  const boost=loadout.engine.boost??BOOST
+  return Object.assign(hull('player',x,z,angle,loadout),{
+    loadout,primary:primaryState(loadout.gun),boost,boostMax:boost,overdrive:false,
+    shield:loadout.shield.capacity,shieldMax:loadout.shield.capacity
+  })
 }
 
 function scar(e,shot,direct,shielded,time){
@@ -63,10 +71,7 @@ export class Battle {
   constructor(emit=()=>{},free=false,loadout=defaultLoadout()){
     this.emit=emit
     this.free=free
-    this.player=Object.assign(hull('player',0,4,2.59,loadout),{
-      loadout,primary:primaryState(loadout.gun),boost:BOOST,overdrive:false,
-      shield:loadout.shield.capacity,shieldMax:loadout.shield.capacity
-    })
+    this.player=pilotHull(loadout,0,4,2.59)
     if(!free)this.nextWave()
   }
   nextWave() {
@@ -84,9 +89,9 @@ export class Battle {
            ROCKS.every(r=>distance(r,{x,z})>r.r+2.28))break
       }
       const e=hull(kind,x,z,heading({x,z},p))
-      const heavy=kind==='heavy'
+      const heavy=kind==='heavy',shield=heavy?65:20
       Object.assign(e,{gun:2.74+i*.72,spin:i%2===0?1:-1,phase:i*2.17,burst:0,
-        shield:heavy?65:20,vx:Math.sin(e.angle)*1.7,vz:Math.cos(e.angle)*1.7})
+        shield,shieldMax:shield,vx:Math.sin(e.angle)*1.7,vz:Math.cos(e.angle)*1.7})
       this.enemies.push(e)
       this.emit('spawn',e)
     }
@@ -99,7 +104,7 @@ export class Battle {
     this.beams=this.beams.filter(beam=>beam.kind==='rail'&&beam.age<.16)
     if(this.end){this.resultTime+=dt;return}
     this.time+=dt
-    this.pilot(dt,input)
+    if(!input.docking)this.pilot(dt,input)
     this.enemies=this.enemies.filter(e=>e.hp>0)
     for(const e of this.enemies)this.attack(e,dt)
     this.separate()
@@ -107,7 +112,7 @@ export class Battle {
     this.shots=this.shots.filter(b=>b.life>0)
     this.enemies=this.enemies.filter(e=>e.hp>0)
     if(this.player.hp<=0)this.end='lost'
-    else if(!this.free&&!this.enemies.length){
+    else if(!this.free&&!this.sector&&!this.enemies.length){
       if(this.wave===WAVES.length)this.end='won'
       else if(!this.between){
         this.between=4.8
@@ -124,8 +129,9 @@ export class Battle {
     if(boosting&&p.boost>.1&&!p.overdrive)this.emit('boost',p)
     p.overdrive=!!(boosting&&p.boost>(p.overdrive?0:.1))
     if(p.overdrive)p.boost=Math.max(0,p.boost-dt)
-    else if(!input.boost)p.boost=Math.min(BOOST,p.boost+dt*.53)
+    else if(!input.boost)p.boost=Math.min(p.boostMax,p.boost+dt*(p.loadout.engine.recovery??.53))
     integrate(p,dt,p.overdrive?1:input.throttle||0,input.steer||0,input.strafe||0,input.brake,p.overdrive)
+    if(this.sector)input=this.restrict(input)
     const aim=aimAt(this,input)
     turrets(this,dt,input,aim)
     primary(this,dt,input,aim)
@@ -144,14 +150,14 @@ export class Battle {
     const a=heading(e,p)
     const side=e.spin*clamp(1.45-(d-(heavy?12:9))*.16,.06,2.72)
     let course=a+side+.24*Math.sin(this.time*.63+e.phase)
-    for(const r of ROCKS){
+    for(const r of this.obstacles(e,e,8)){
       const gap=distance(e,r)-r.r-e.r
       if(gap<3.6 && Math.cos(heading(e,r)-e.angle)>.35){
         course=heading(e,r)+e.spin*1.83
         break
       }
     }
-    if(Math.hypot(e.x,e.z)>RADIUS-5)course=Math.atan2(-e.x,-e.z)
+    if(!e.bounds&&Math.hypot(e.x,e.z)>RADIUS-5)course=Math.atan2(-e.x,-e.z)
     const delta=turn(e.angle,course)
     const power=clamp(d/17,.39,1)*Math.max(.29,Math.cos(delta))
     integrate(e,dt,power,clamp(delta*1.3-e.omega*.24,-1,1),0,false,false)
@@ -159,6 +165,7 @@ export class Battle {
     const goal={x:p.x+p.vx*.21-e.vx*time,z:p.z+p.vz*.21-e.vz*time}
     hostileFire(this,e,dt,goal)
   }
+  obstacles(){return ROCKS}
   separate(){
     const all=[this.player,...this.enemies]
     const pair=(a,b)=>{
@@ -167,14 +174,14 @@ export class Battle {
     }
     for(const [i,a] of all.entries()){
       for(let j=i+1;j<all.length;j++)pair(a,all[j])
-      for(const b of ROCKS)pair(a,b)
+      for(const b of this.obstacles(a.previous||a,a,3.4))pair(a,b)
     }
   }
   damage(e,b,direct=true){
     if(e.hp<=0)return
-    const emp=b.kind==='emp',factor=b.shieldFactor??1
+    const emp=b.kind==='emp',factor=(b.shieldFactor??1)*(b.shieldBonus??1)*(e.loadout?.shield.protection??1)
     const absorbed=emp?e.shield:Math.min(e.shield,b.damage*factor)
-    const loss=emp?b.damage:Math.max(0,b.damage-absorbed/factor)
+    const loss=(emp?b.damage:Math.max(0,b.damage-absorbed/factor))*(b.hullBonus??1)
     if(emp){
       e.disabled=2.8
       e.vx*=.28;e.vz*=.28;e.omega*=.24
@@ -212,15 +219,17 @@ export class Battle {
     const speed=Math.hypot(b.vx,b.vz)
     const dx=speed?b.vx/speed:0,dz=speed?b.vz/speed:1
     const range=speed*Math.min(dt,b.life)
-    let first=Infinity,target
-    for(const rock of ROCKS){
-      first=Math.min(first,intercept(b,dx,dz,rock,b.r*.4,range))
+    let first=Infinity,target,barrier=false
+    const end={x:b.x+dx*range,z:b.z+dz*range}
+    for(const rock of this.obstacles(b,end,b.r,true)){
+      const hit=intercept(b,dx,dz,rock,b.r*.4,range)
+      if(hit<first){first=hit;barrier=rock.safe}
     }
-    const ships=b.friend?this.enemies:[this.player]
+    const ships=b.friend?(this.targets??this.enemies):[this.player]
     for(const e of ships){
       if(e.hp<=0)continue
       const hit=intercept(b,dx,dz,e,b.r,range)
-      if(hit<first){target=e;first=hit}
+      if(hit<first){target=e;first=hit;barrier=false}
     }
     const travelled=Math.min(first,range)
     b.x+=dx*travelled;b.z+=dz*travelled
@@ -236,6 +245,7 @@ export class Battle {
     b.life-=dt;b.age+=dt
     if(first===Infinity)return
     b.life=0
+    if(barrier)return
     const blast=b.blast??(b.kind==='plasma'?5.3:0)
     if(blast)this.emit('blast',b)
     else if(!target||!b.friend)this.emit('spark',b)

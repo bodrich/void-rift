@@ -77,6 +77,7 @@ function stops(deck,t,kind){
 export function fitTurrets(body,loadout){
   const deck=deckProfile(body.kind,loadout)
   for(const t of body.turrets){
+    if(t.empty){t.blockReason='empty';continue}
     t.rig=turretProfile(body.kind,loadout?.turrets[t.index])
     t.axis=t.y+t.rig.trunnion
     t.deck=deck
@@ -186,6 +187,7 @@ function status(t,reason){
 }
 
 export function stow(body,t){
+  if(t.empty)return
   t.yaw=t.home
   t.angle=body.angle+t.yaw
   t.elevation=t.liftAt(t.yaw)

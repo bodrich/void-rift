@@ -39,14 +39,14 @@ function zones(body){
   return SECTIONS[body.kind].map(([offset,r])=>({x:body.x+dx*offset,z:body.z+dz*offset,r}))
 }
 export function covers(body,point,extra=0){
-  if(distance(body,point)>extra+3.4)return false
+  if(distance(body,point)>extra+Math.max(3.4,body.r||0))return false
   return zones(body).some(o=>distance(o,point)<extra+o.r)
 }
 
 // Distance to first contact along a unit direction. Continuous collision
 // detection keeps fast pulses and hitscan beams on the same side of a rock.
 export function intercept(origin,dx,dz,body,radius=0,range=Infinity){
-  if(distance(origin,body)>range+4+radius)return Infinity
+  if(distance(origin,body)>range+Math.max(4,body.r||0)+radius)return Infinity
   let hit=Infinity
   const check=({x,z,r})=>{
     x-=origin.x;z-=origin.z
@@ -67,7 +67,7 @@ export function intercept(origin,dx,dz,body,radius=0,range=Infinity){
 }
 
 export function resolve(a,b){
-  if(distance(a,b)>7)return
+  if(distance(a,b)>(b.kind==='rock'?3.4+b.r:7))return
   let penetration=0,normal,point
   const za=zones(a),zb=zones(b)
   for(const x of za)for(const y of zb){
@@ -115,7 +115,7 @@ export function integrate(p,dt,throttle,steer,strafe,brake,boost) {
   const spec=pilot?1:fast?1.57:.68
   const drive=p.loadout?.engine
   const handling=spec*(drive?.handling??1)*(p.disabled?.17:1)
-  const working=p.engines.reduce((n,port)=>n+Number(port.hp>0),0)/p.engines.length
+  const working=p.engines.reduce((n,port)=>n+Number(port.hp>0),0)/Math.max(1,p.engines.length)
   const previous=p.omega
   const turnPower=handling*jetPower(p,steer||-previous,0)
   p.omega=approach(previous,steer*1.09*turnPower,dt*(steer?1.94:2.52)*turnPower)
@@ -127,17 +127,35 @@ export function integrate(p,dt,throttle,steer,strafe,brake,boost) {
   const lateral=handling*jetPower(p,0,brake||!strafe?-s:strafe)
   const engine=(boost?11.5:5.28*spec)*axial*(drive?.thrust??1)
   const cap=(boost?12.2:pilot?7.55:fast?6.3:4.25)*(drive?.speed??1)
-  const a=brake?approach(f,0,dt*8.3*axial):throttle?
+  const stopping=drive?.brake??1
+  const a=brake?approach(f,0,dt*8.3*axial*stopping):throttle?
     approach(f,throttle*cap,engine*dt*(throttle<0?.71:1)):
     approach(f,0,dt*.58)
-  const b=approach(s,brake?0:strafe*cap*.62,dt*(brake?7.9:strafe?3.4:1.85)*lateral)
-  p.thrust=damp(p.thrust,clamp((a-f)/dt/5.28+(a/cap)*.24,-1,1.72),5,dt)
+  const b=approach(s,brake?0:strafe*cap*.62,dt*(brake?7.9*stopping:strafe?3.4:1.85)*lateral)
+  p.thrust=damp(p.thrust,clamp((a-f)/dt/5.28+(cap?a/cap:0)*.24,-1,1.72),5,dt)
   p.lateral=damp(p.lateral,clamp((b-s)/dt/3.4,-1,1),7,dt)
   p.bank=damp(p.bank,clamp(p.omega*.176-p.lateral*.097,-.34,.34),3.6,dt)
   p.pitch=damp(p.pitch,clamp((a-f)/dt*.009,-.08,.08),3.8,dt)
   const vx=a*sin-b*cos,vz=a*cos+b*sin
+  if(p.bounds){
+    const last=p.previous??={}
+    last.x=p.x;last.z=p.z
+  }
   p.x+=(p.vx+vx)*dt*.5;p.z+=(p.vz+vz)*dt*.5
   p.vx=vx;p.vz=vz
+  if(p.bounds){
+    // Keep tangential velocity intact, even when approaching a corner.
+    for(const key of ['x','z']){
+      const v=key==='x'?'vx':'vz',edge=p.bounds[key]
+      const gap=edge-Math.abs(p[key])
+      if(gap<6&&p[key]*p[v]>0)p[v]*=Math.exp(-dt*5*(1-gap/6)**2)
+      if(gap<0){
+        p[key]=Math.sign(p[key])*edge
+        if(p[key]*p[v]>0)p[v]=0
+      }
+    }
+    return
+  }
   const d=Math.hypot(p.x,p.z)
   if(d>RADIUS-4){
     const nx=p.x/d,nz=p.z/d

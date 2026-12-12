@@ -1,0 +1,422 @@
+import {covers,distance} from './flight.js'
+import {BOUNDS,BY_ID} from './sector.js'
+import {MODELS,trophy} from './inventory.js'
+import {claimReward} from './economy.js'
+import {CARGO_CAPACITY,MINERALS,cargoUsed,mineral,recordTransfer,removeCargo} from './cargo.js'
+
+const fields=[
+  [2,2,1,0],[2,1,1,0],[1,2,1,0],[2,2,0,0],[3,1,0,0],
+  [1,2,1,1],[1,2,2,1],[1,1,1,0],[1,1,0,0]
+]
+const kinds=Object.keys(MINERALS)
+const deposits=fields.map(row=>row.flatMap((n,i)=>Array(n).fill(kinds[i])))
+const categories=['turret','gun','shield','engine','repair']
+const subset=type=>MODELS.filter(model=>model.type===type)
+const pick=(list,rng)=>list[Math.floor(rng()*list.length)]
+function roll(limits,rng){
+  const n=rng()
+  return limits.findIndex(limit=>n<limit)+1
+}
+
+export function rollTrophy(enemy,rng=Math.random){
+  const heavy=enemy.kind==='heavy'
+  if(rng()>=(heavy?.35:.15))return null
+  const mk=roll(heavy?[.55,.95,1]:[.9,1],rng)
+  const sockets=roll(heavy?[.4,.75,.95,1]:[.65,.95,1],rng)
+  const {kind}=pick(subset(pick(categories,rng)),rng)
+  return trophy('loot-'+enemy.id,kind,mk,sockets,enemy.id)
+}
+
+function seedVeins(rocks){
+  const veins={}
+  for(const {id,field} of rocks){
+    const [f,i]=id.split('-')
+    const kind=deposits[Number(f.slice(1))-1]?.[Number(i)-1]
+    if(!kind)continue
+    const total=id==='Y5-1'||(Number(i)+Number(f.slice(1)))%2?3:2
+    veins[id]={id,field,kind,total,sections:total,cycle:1,progress:0,precise:0,
+      scanned:false,scannedAt:0,renewAt:0}
+  }
+  return veins
+}
+
+export function surveyed(campaign,fieldId){
+  return Object.values(campaign.veins??{}).filter(v=>v.field===fieldId&&v.scanned)
+    .map(({id,kind,sections,scannedAt})=>({id,kind,sections,scannedAt,
+      quantity:sections*2,name:MINERALS[kind].name,price:MINERALS[kind].price}))
+}
+
+const count=n=>Number.isSafeInteger(n)&&n>=0
+const elapsed=n=>Number.isFinite(n)&&n>=0
+const ratio=n=>elapsed(n)&&n<=1
+const record=o=>!!o&&typeof o==='object'&&!Array.isArray(o)
+function validItem(item){
+  if(!item||typeof item.id!=='string'||!item.id||typeof item.source!=='string')return false
+  if(item.type==='mineral'){
+    const ore=typeof item.kind==='string'&&Object.hasOwn(MINERALS,item.kind)&&MINERALS[item.kind]
+    return !!ore&&ore.price===item.price&&ore.name===item.name&&item.volume===item.quantity&&
+      count(item.quantity)&&item.quantity>0&&item.quantity<=CARGO_CAPACITY
+  }
+  if(!categories.includes(item.type)||!subset(item.type).some(m=>m.kind===item.kind)||
+     ![1,2,3].includes(item.mk)||!Array.isArray(item.sockets)||item.sockets.length<1||
+     item.sockets.length>4||item.sockets.some(id=>id!==null))return false
+  const model=trophy(item.id,item.kind,item.mk,item.sockets.length,item.source)
+  return item.price===model.price&&item.volume===model.volume&&item.origin===model.origin&&item.name===model.name
+}
+
+function validSurvey({veins,scanned,surveyTime,world}){
+  // Profiles predating mining have none of these tables. Restoring a
+  // partially missing table would respawn mined sections or lose scans.
+  if(veins===undefined)return scanned===undefined&&surveyTime===undefined
+  if(!record(veins)||!record(scanned)||!record(surveyTime))return false
+  const now=world?.time??Infinity
+  if(world&&!elapsed(now))return false
+  for(const [field,time] of Object.entries(surveyTime)){
+    if(BY_ID[field]?.type!=='field'||!elapsed(time)||time>now)return false
+  }
+  // Barren rocks can also be scanned. A field's last survey survives renewal.
+  for(const [id,value] of Object.entries(scanned)){
+    const [field,index]=id.split('-'),n=Number(index)
+    if(value!==true||!Object.hasOwn(surveyTime,field)||!count(n)||!n||
+      n>BY_ID[field].count||id!==field+'-'+n)return false
+  }
+  for(const [i,row] of deposits.entries())for(const [j,kind] of row.entries()){
+    const field='Y'+(i+1),id=field+'-'+(j+1),v=veins[id]
+    if(!v||v.id!==id||v.kind!==kind||v.field!==field||![2,3].includes(v.total)||
+      !count(v.cycle)||!v.cycle||!count(v.sections)||v.sections>v.total||
+      !ratio(v.progress)||!ratio(v.precise)||v.precise>v.progress||
+      !elapsed(v.renewAt)||(v.renewAt>0)!==(v.sections===0)||(!v.sections&&v.progress!==0)||
+      !elapsed(v.scannedAt)||v.scannedAt>(surveyTime[field]??0)||
+      v.scanned!==Object.hasOwn(scanned,id))return false
+  }
+  return Object.keys(veins).length===deposits.flat().length
+}
+
+function validRewards({rewards,world},items){
+  if(!world)return rewards===undefined
+  const {archives,patrols}=rewards===undefined?{archives:{},patrols:{}}:rewards??{}
+  if(!record(archives)||!record(patrols)||!Array.isArray(world.points)||!Array.isArray(world.groups))return false
+  for(const [key,amount] of Object.entries(archives)){
+    if(BY_ID[key]?.type!=='ruin'||amount!==BY_ID[key].cache.reward)return false
+  }
+  if(world.points.some(p=>typeof p?.id!=='string'||p.opened!==Object.hasOwn(archives,p.id)))return false
+  if(Object.keys(patrols).some(id=>BY_ID[id]?.type!=='patrol'))return false
+  let kills=0
+  for(const g of world.groups){
+    if(typeof g?.id!=='string'||!count(g.generation)||!g.generation)return false
+    const home=BY_ID[g?.id]
+    if(home?.type!=='patrol'||!Array.isArray(g.members))return false
+    const total=home.scouts+home.heavies,missing=total-g.members.length
+    kills+=(g.generation-1)*total+missing
+    // Until the first loss of a fresh patrol its preceding, fully paid
+    // composition remains in the ledger to suppress delayed duplicates.
+    const generation=missing?g.generation:g.generation-1
+    const r=patrols[g.id]
+    if(!generation){
+      if(r!==undefined)return false
+      continue
+    }
+    if(!record(r)||r.generation!==generation||!record(r.paid)||
+      r.cleared!==(missing===total||!missing)||Object.keys(r.paid).length!==(missing||total))return false
+    for(let i=0;i<total;i++){
+      if(missing&&g.members.some(member=>member?.index===i))continue
+      const id=g.id+'-'+generation+'-'+(i+1),drop=r.paid[id],key='loot-'+id
+      // A successful roll may already have expired or been sold. A failed
+      // one must never have a corresponding trophy in any location.
+      const item=items.get(key)
+      if(drop!==null&&drop!==key||item&&(drop!==key||item.source!==id))return false
+    }
+  }
+  return kills===world.kills
+}
+
+export function validMining(c){
+  if(!record(c)||!Array.isArray(c.cargo)||!validSurvey(c))return false
+  if(c.veins===undefined){
+    if(c.loot!==undefined||c.drillHeat!==undefined||c.transfer!==undefined||c.cargo.length)return false
+  }else if(!Array.isArray(c.loot)||!ratio(c.drillHeat))return false
+  if(c.overheated!==undefined&&typeof c.overheated!=='boolean')return false
+  const items=new Map()
+  if(Array.isArray(c.items))for(const item of c.items)items.set(item?.id,item)
+  for(const item of [...c.cargo,...(c.loot??[]).map(drop=>drop?.item)]){
+    if(!validItem(item)||items.has(item.id))return false
+    items.set(item.id,item)
+  }
+  if(cargoUsed(c)>CARGO_CAPACITY||!validRewards(c,items))return false
+  let captures=0
+  for(const d of c.loot??[]){
+    if(d.id!==d.item.id||!elapsed(d.expires)||![d.x,d.z,d.vx,d.vz].every(Number.isFinite)||
+       !within(d)||(d.inTransit!==undefined&&typeof d.inTransit!=='boolean'))return false
+    if(d.inTransit&&++captures>1)return false
+    if(d.veinId!=null){
+      if(typeof d.veinId!=='string'||!Object.hasOwn(c.veins,d.veinId))return false
+      const vein=c.veins[d.veinId],section=Number(d.id.split('-').at(-1))
+      if(vein.kind!==d.item.kind||vein.field!==d.item.source||!count(section)||
+        section<=vein.sections||section>vein.total||d.id!=='ore-'+vein.id+'-'+vein.cycle+'-'+section)return false
+    }
+  }
+  const transfer=c.transfer
+  if(transfer!==undefined&&(!count(transfer?.id)||!transfer.id||
+    !['extract','pickup','jettison'].includes(transfer.action)||
+    typeof transfer.itemId!=='string'||!transfer.itemId))return false
+  if(c.deaths!==undefined&&!count(c.deaths))return false
+  if(c.recovery!=null&&(!count(c.recovery.penalty)||c.recovery.penalty>c.credits||
+      c.recovery.id!==(c.deaths??0)+1))return false
+  return true
+}
+
+const lifetime=600
+const pos=(center,a,d)=>({x:center.x+Math.sin(a)*d,z:center.z+Math.cos(a)*d})
+const angle=(a,b)=>Math.atan2(b.x-a.x,b.z-a.z)
+const within=p=>Math.abs(p.x)<BOUNDS.x&&Math.abs(p.z)<BOUNDS.z
+
+export class Mining {
+  lock=null
+  contact=null
+  message=''
+  until=0
+  visible=new Set()
+  constructor(game,rng=Math.random){
+    this.game=game
+    this.rng=rng
+    const c=this.campaign=game.campaign
+    c.cargo??=[]
+    c.loot??=[]
+    c.scanned??={}
+    c.surveyTime??={}
+    c.drillHeat??=0
+    c.veins??=seedVeins(game.rocks)
+    this.rocks=new Map(game.rocks.map(r=>[r.id,r]))
+    this.veins=Object.values(c.veins)
+    this.nextCheck=0
+    // A snapshot contains only the moving object's position. Never resume
+    // a transfer from a previous session or implicitly confirm the pickup.
+    for(const drop of [...c.loot])if(drop.inTransit)this.release(drop)
+  }
+  get heat(){return this.campaign.drillHeat}
+  get reserved(){return this.lock?.drop.item.volume??0}
+  get free(){return CARGO_CAPACITY-cargoUsed(this.campaign)-this.reserved}
+
+  notify(message,denied=false){
+    this.message=message
+    this.until=this.game.time+1.65
+    if(denied)this.game.emit('denied',this.game.player)
+  }
+  // Search outward from the preferred side. Released containers must clear
+  // the long bow and tail as well as the nominal radius of the ship.
+  freePoint(center,direction,radius=0){
+    const g=this.game
+    for(let d=radius;d<radius+6;d+=.4){
+      for(let i=0;i<24;i++){
+        const q=pos(center,direction+(i%2?1:-1)*Math.ceil(i/2)*Math.PI/12,d)
+        if(!within(q)||covers(g.player,q,.28))continue
+        if(g.obstacles(q,q,.28).some(r=>distance(q,r)<r.r+.28))continue
+        if(center===g.player&&g.blocked(center,q))continue
+        return q
+      }
+    }
+    return null
+  }
+  spawn(item,q,a,veinId=null){
+    const drop={id:item.id,item,veinId,x:q.x,z:q.z,
+      vx:Math.sin(a)*.58,vz:Math.cos(a)*.58,expires:this.game.time+lifetime}
+    this.campaign.loot.push(drop)
+    return drop
+  }
+  reward(name,source){
+    return claimReward(this.campaign,name,source,enemy=>{
+      const item=rollTrophy(enemy,this.rng)
+      if(!item)return null
+      const a=this.rng()*2*Math.PI
+      const q=this.freePoint(enemy,a)
+      if(!q)return null
+      return this.spawn(item,q,a)
+    })
+  }
+  jettison(key,count,receipt=this.campaign.transfer?.id??0){
+    const p=this.game.player
+    const a=p.angle+Math.PI/2
+    const q=this.freePoint(p,a,2.18)
+    if(!q)return false
+    const item=removeCargo(this.campaign,key,count,receipt)
+    if(!item)return false
+    const drop=this.spawn(item,q,angle(p,q))
+    this.game.emit('jettison',drop)
+    return true
+  }
+  drift(dt){
+    const {game:g,campaign:c}=this
+    let expired=false
+    for(let i=c.loot.length-1;i>=0;i--){
+      const d=c.loot[i]
+      if(d.inTransit)continue
+      if(g.time>=d.expires){
+        c.loot.splice(i,1)
+        expired=true
+      }else if(d.vx||d.vz){
+        const k=Math.exp(-1.12*dt)
+        const next={x:d.x+d.vx*(1-k)/1.12,z:d.z+d.vz*(1-k)/1.12}
+        if(!within(next)||g.obstacles(d,next,.26).some(r=>distance(next,r)<r.r+.26)||
+          Math.hypot(d.vx,d.vz)<.01)d.vx=d.vz=0
+        else {
+          Object.assign(d,next)
+          d.vx*=k
+          d.vz*=k
+        }
+      }
+    }
+    if(expired)g.emit('expired',g.player)
+    if(g.time<this.nextCheck)return
+    this.nextCheck=g.time+1
+    for(const v of this.veins){
+      if(!v.renewAt||g.time<v.renewAt||this.visible.has(v.id))continue
+      const r=this.rocks.get(v.id)
+      if(distance(r,g.player)<=100+r.r||c.loot.some(d=>d.veinId===r.id))continue
+      v.renewAt=0
+      v.cycle++
+      v.sections=v.total
+      v.scanned=false
+      delete c.scanned[r.id]
+    }
+  }
+  release(drop){
+    const p=this.game.player
+    if(covers(p,drop,.28)){
+      const q=this.freePoint(p,angle(p,drop),1.1)
+      if(q)Object.assign(drop,q)
+    }
+    delete drop.inTransit
+    this.lock=null
+    if(this.game.time>=drop.expires)this.campaign.loot.splice(this.campaign.loot.indexOf(drop),1)
+  }
+  stopDrill(){
+    if(!this.contact)return
+    this.contact=null
+    this.game.emit('drillStop',this.game.player)
+  }
+  cancel(){
+    if(this.lock){
+      this.release(this.lock.drop)
+      this.game.emit('release',this.game.player)
+    }
+    this.stopDrill()
+    this.needsPress=this.held=this.scanning=this.firing=false
+    this.message=''
+  }
+  capture(dt,{capture,lootId,boost}){
+    const {game:g,campaign:c}=this,p=g.player
+    const start=capture&&!this.held
+    this.held=!!capture
+    if(start){
+      const d=c.loot.find(drop=>drop.id===lootId&&drop.expires>g.time)
+      if(!d)return this.notify('Наведите на груз',true)
+      const range=distance(d,p)
+      if(range>14)return this.notify('Подойдите на 280 м',true)
+      if(g.blocked(p,d))return this.notify('Путь перекрыт',true)
+      const need=d.item.volume-this.free
+      if(need>0)return this.notify('Свободно '+this.free+' из 24 · нужно ещё '+need,true)
+      if(boost||p.overdrive)return this.notify('Отключите форсаж',true)
+      this.message=''
+      this.lock={drop:d,progress:0,seconds:1+range/7}
+      d.inTransit=true
+      d.vx=d.vz=0
+      g.emit('capture',d)
+    }
+    if(!this.lock)return
+    const lock=this.lock,d=lock.drop
+    if(!capture||boost||p.overdrive||distance(d,p)>16||g.blocked(p,d)){
+      this.release(d)
+      this.notify('Захват прерван')
+      g.emit('release',d)
+      return
+    }
+    const before=lock.progress,t=Math.min(1,before+dt/lock.seconds)
+    // Acceleration starts at zero. The moving endpoint is re-evaluated on
+    // every physics step without jumping the drop when the ship manoeuvres.
+    const fraction=(t*t-before*before)/(1-before*before)
+    d.x+=(p.x-d.x)*fraction
+    d.z+=(p.z-d.z)*fraction
+    lock.progress=t
+    if(t<1)return
+    c.loot.splice(c.loot.indexOf(d),1)
+    c.cargo.push(d.item)
+    recordTransfer(c,'pickup',d.item)
+    this.lock=null
+    this.notify('В трюме · '+d.item.name)
+    g.emit('pickup',d)
+  }
+  inspect(rock){
+    const {game:g,campaign:c}=this
+    if(!rock||distance(rock,g.player)>31)return this.notify('Выберите камень в пределах радара',true)
+    const v=c.veins[rock.id]
+    c.scanned[rock.id]=true
+    c.surveyTime[rock.field]=g.time
+    if(v){
+      v.scanned=true
+      v.scannedAt=g.time
+    }else this.notify('Ценной жилы нет')
+    g.emit('scan',rock)
+  }
+  obstruction(rock,point){
+    const {game:g,campaign:c}=this
+    if(!rock||!c.veins[rock.id])return 'Нет жилы'
+    if(!c.veins[rock.id].sections)return 'Жила исчерпана'
+    if(distance(g.player,point??rock)>g.player.loadout.drill.range)return 'Вне дальности'
+    if(g.blocked(g.player,point??rock,rock.id))return 'Путь перекрыт'
+    if(c.overheated)return 'Перегрев'
+    return ''
+  }
+  extract(rock,v){
+    const {game:g,campaign:c}=this
+    const a=angle(rock,g.player)
+    const q=this.freePoint(rock,a,rock.r+.48)
+    if(!q)return
+    const quantity=v.precise+1e-8>=.7?3:2
+    const id='ore-'+rock.id+'-'+v.cycle+'-'+v.sections
+    const item=mineral(id,v.kind,quantity,rock.field)
+    const drop=this.spawn(item,q,angle(rock,q),rock.id)
+    v.precise=v.progress=0
+    if(!--v.sections)v.renewAt=g.time+1200
+    recordTransfer(c,'extract',item)
+    this.notify(item.name+' ×'+quantity+' · удерживайте V')
+    g.emit('extract',drop)
+  }
+  step(dt,input={}){
+    const {game:g,campaign:c}=this
+    if(g.end||g.player.hp<=0){this.cancel();return}
+    this.drift(dt)
+    this.capture(dt,input)
+    const {fire,alt,capture,rockId,precise,hit}=input
+    const drill=g.player.loadout.drill
+    const rock=this.rocks.get(rockId)
+    if(!fire)this.needsPress=false
+    if(capture&&fire)this.needsPress=true
+    if(drill&&alt&&!this.scanning)this.inspect(rock)
+    this.scanning=alt
+    const cutting=drill&&fire&&!this.needsPress&&!capture
+    const blocked=cutting&&this.obstruction(rock,hit)
+    if(!cutting||blocked){
+      this.stopDrill()
+      if(blocked==='Нет жилы'&&!this.firing)this.notify(blocked,true)
+      c.drillHeat=Math.max(0,this.heat-dt*.25/(drill?.coolingFactor??1))
+      if(this.heat<=.4+1e-8)c.overheated=false
+    }else {
+      const v=c.veins[rock.id]
+      if(!this.contact)g.emit('drill',rock)
+      this.contact={rock,hit:hit??rock,precise}
+      const increment=Math.min(1-v.progress,dt/drill.seconds)
+      v.progress+=increment
+      if(precise)v.precise+=increment
+      c.drillHeat=Math.min(1,this.heat+dt*.1*(drill.heatFactor??1))
+      // The last grain leaves the rock before the thermal cutout trips.
+      if(v.progress>=1-1e-8)this.extract(rock,v)
+      if(this.heat>=1-1e-8){
+        c.drillHeat=1
+        c.overheated=true
+        this.stopDrill()
+        g.emit('overheat',rock)
+      }
+    }
+    this.firing=fire
+  }
+}

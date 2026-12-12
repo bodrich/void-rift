@@ -1,4 +1,5 @@
-import { RADIUS,covers } from './battle.js'
+import {drawContacts} from './contacts.js'
+import { RADIUS } from './battle.js'
 import { partAt } from './systems.js'
 const TAU=Math.PI*2
 const cyan='#37dfff', pink='#ff274a'
@@ -101,7 +102,7 @@ export class Effects {
     s.z+=s.vz*dt
     this.marker=Math.max(0,this.marker-dt)
   }
-  draw(game,cursor){
+  draw(game,cursor,dial,autopilot=false){
     const c=this.ctx
     const {w,h}=this.view
     const p=game.player
@@ -140,7 +141,7 @@ export class Effects {
       c.globalAlpha=1
     }
     c.globalCompositeOperation='source-over'
-    if(this.hideUI)return
+    if(this.hideUI||autopilot)return
     const speed=Math.hypot(p.vx,p.vz)
     if(speed>.41){
       const bearing=project(p.x+p.vx,p.z+p.vz)
@@ -150,9 +151,9 @@ export class Effects {
       for(const d of [-1,1])line(c,offset,0,-7,d*6,cyan,1.5,.91)
       c.restore()
     }
-    if(Math.hypot(p.x,p.z)>RADIUS-6){
-      c.fillStyle='#ffbc67';c.font='500 12px "IBM Plex Mono"';c.textAlign='center'
-      c.fillText('ГРАНИЦА СЕКТОРА',w*.5,h*.79)
+    if(!game.sector&&Math.hypot(p.x,p.z)>RADIUS-6){
+      c.fillStyle='#ffbc67';c.font='500 12px "VR Shift"';c.textAlign='center'
+      c.fillText('ГРАНИЦА СЕКТОРА',w*.5,h*.13)
     }
     const aim=this.view.pick||this.view.aim(cursor,p)
     const main=p.primary
@@ -169,61 +170,16 @@ export class Effects {
       }
       c.restore()
     }
-    let lock=false
-    for(const e of game.enemies) {
-      const {x,y,px:s,behind}=project(e.x,e.z)
-      if(behind||x<15||x>w-15||y<20||y>h-15) {
-        const theta=Math.atan2(y-py,x-px)+(behind?Math.PI:0)
-        const dx=Math.cos(theta),dy=Math.sin(theta)
-        const d=Math.min((w/2-24)/Math.abs(dx),(h/2-28)/Math.abs(dy))
-        c.save();c.translate(w/2+d*dx,h/2+d*dy);c.rotate(theta)
-        line(c,-6,-6,8,6,'#ff5d6b',2.8)
-        line(c,-6,6,8,-6,'#ff5d6b',2.8)
-        c.restore()
-        continue
-      }
-      const len=Math.max(46,Math.min(112,e.r*s*1.73)),top=Math.max(25,y-e.r*s*1.47-15)
-      const selected=aim.target?aim.target===e:covers(e,{x:p.x+aim.ax,z:p.z+aim.az},.66)
-      if(main?.lockTarget===e&&main.lock>0){
-        const sweep=Math.PI*2*main.lock
-        c.beginPath();c.arc(x,y,e.r*s*1.41,-Math.PI*.5,sweep-Math.PI*.5)
-        c.strokeStyle='#ffb967';c.lineWidth=2;c.stroke()
-      }
-      if(selected){
-        lock=true
-        const r=e.r*s*1.46+6
-        const t=Math.min(15,r*.31)
-        for(const side of [-1,1])for(const edge of [-1,1]){
-          const a=x+r*side,b=y+edge*r*.79
-          line(c,a,b,0,-t*edge,'#ff9283',1.55,.81)
-          line(c,a,b,-t*side,0,'#ff9283',1.55,.81)
-        }
-      }
-      c.fillStyle='#080b17ce'
-      c.fillRect(x-len/2-2,top-2,len+4,7)
-      c.fillStyle=e.kind==='heavy'?'#ff9059':'#ff435e'
-      c.fillRect(x-len/2,top,len*e.hp/e.max,3)
-      if(e.shield>0)line(c,x-len/2,top+6,len*e.shield/(e.kind==='heavy'?65:20),0,'#9ecaff',1.65)
-      c.shadowColor='#02020b';c.shadowBlur=5
-      c.textAlign='center'
-      c.fillStyle=selected?'#ffd6c5':'#ffada2'
-      c.font='500 11px "IBM Plex Mono"'
-      const label=e.disabled>0?'ЭМИ '+e.disabled.toFixed(1)+' С':e.kind==='heavy'?'ЭСМИНЕЦ':'ФРЕГАТ'
-      const text=label+'  '+Math.round(Math.hypot(p.x-e.x,p.z-e.z)*20)+' М'
-      c.strokeStyle='#04071dbb';c.lineWidth=2.7
-      c.strokeText(text,x,top-7)
-      c.fillText(text,x,top-7)
-      c.shadowBlur=0
-    }
+    const lock=drawContacts(c,this.view,game,cursor,aim,dial)
     const x=cursor.x,y=cursor.y
-    const col=lock?'#ff6675':'#c2fbff'
+    const col=lock?'#ffed99':'#c2fbff'
     c.shadowColor='#092244';c.shadowBlur=3
     if(aim.target?.hp>0&&!aim.target.shield){
       const part=partAt(aim.target,aim.local)
       if(part){
         const label={turret:'ТУРЕЛЬ',engine:'ДВИГАТЕЛЬ',rcs:'МАНЕВРОВЫЙ'}[part.type]
         const ratio=part.hp/part.max
-        c.font='500 11px "IBM Plex Mono"';c.textAlign='left'
+        c.font='500 11px "VR Shift"';c.textAlign='left'
         const text=label+' '+Math.ceil(ratio*100)+'%'
         const width=c.measureText(text).width
         const left=x+width+38<w?x+24:x-width-24

@@ -1,6 +1,6 @@
 import {Samples} from './samples.js'
 import {sounds} from './timbre.js'
-import {Reactor,Score} from './ambience.js'
+import {Reactor,Score,Surround,nearSources,musicState,tone} from './ambience.js'
 
 const steel=['impactMetal_heavy_000','impactMetal_heavy_002','impactMetal_heavy_004']
 const breakup=['explosionCrunch_002','explosionCrunch_004']
@@ -27,8 +27,10 @@ export class Sound {
       if(this.ctx.state==='suspended')this.ctx.resume()
       return
     }
-    const c=this.ctx=new AudioContext({latencyHint:'interactive'})
-    const compressor=c.createDynamicsCompressor()
+    try{this.ctx=new AudioContext({latencyHint:'interactive'})}
+    catch{return}
+    const c=this.ctx
+    const compressor=this.compressor=c.createDynamicsCompressor()
     compressor.threshold.value=-17
     compressor.knee.value=10
     compressor.ratio.value=5.5
@@ -36,6 +38,13 @@ export class Sound {
     compressor.release.value=.226
     this.effects=c.createGain()
     this.music=c.createGain()
+    this.ambience=c.createGain()
+    this.surround=c.createGain()
+    this.surround.connect(this.ambience)
+    this.instruments=c.createGain()
+    this.instruments.connect(this.effects)
+    this.transients=c.createGain()
+    this.transients.connect(this.effects)
     this.bed=c.createGain()
     this.background=c.createGain()
     this.bed.connect(this.effects)
@@ -54,12 +63,17 @@ export class Sound {
     trim.gain.value=1.48
     this.effects.connect(input)
     this.music.connect(input)
+    this.ambience.connect(input)
     input.connect(knee).connect(trim).connect(compressor).connect(c.destination)
-    this.samples=new Samples(c,this.effects)
+    this.samples=new Samples(c,this.transients,this.bed)
+    this.world=new Surround(c,this.surround,this.instruments)
     this.reactor=new Reactor(c,this.bed)
-    this.score=new Score(c,this.background)
+    this.score=new Score(c,this.background,this.samples.buffers)
     this.volume()
     this.lastHover=-1
+    document.addEventListener('visibilitychange',()=>{
+      if(document.hidden)this.samples.release()
+    })
   }
   volume(){
     if(!this.ctx)return
@@ -67,16 +81,28 @@ export class Sound {
     const k=this.options.enabled?.01:0
     this.effects.gain.setTargetAtTime(k*this.options.sfx,t,.017)
     this.music.gain.setTargetAtTime(k*this.options.music,t,.027)
+    this.ambience.gain.setTargetAtTime(k*(this.options.ambient??55),t,.027)
+    this.compressor.threshold.setTargetAtTime(this.options.compact?-26:-17,t,.048)
+    this.compressor.ratio.setTargetAtTime(this.options.compact?9:5.5,t,.048)
   }
   duck(strength){
     // Duck ambience only, never the next pair of shots.
     const t=this.ctx.currentTime
-    for(const bus of [this.bed,this.background]){
+    for(const bus of [this.bed,this.background,this.surround]){
       const g=bus.gain
       g.cancelScheduledValues(t)
       g.setTargetAtTime(Math.min(g.value,1-strength),t,.014)
       g.setTargetAtTime(1,t+.068+strength*.133,.108+strength*.211)
     }
+  }
+  // Reserve a short gap for the player's instrument panel, even if a
+  // rupture coincides with several overlapping reactor explosions.
+  warning(){
+    this.duck(.44)
+    const t=this.ctx.currentTime,g=this.transients.gain
+    g.cancelScheduledValues(t)
+    g.setTargetAtTime(.29,t+.024,.016)
+    g.setTargetAtTime(1,t+.451,.097)
   }
   // Game time advances in many substeps during a slow frame. Sounds queued
   // in one frame share the audio clock, so group overlaps on that clock.
@@ -88,6 +114,7 @@ export class Sound {
   }
   impact({target,broken,absorbed,shot,direct},pan,distance){
     if(!this.ctx||!this.options.enabled)return
+    this.score.attack()
     const now=this.ctx.currentTime
     // A blast already carries its pressure wave. Keep the first direct
     // impact and any shield rupture, never a separate crash per fragment.
@@ -156,7 +183,86 @@ export class Sound {
     if(!this.ctx||!this.options.enabled)return
     const b=this.samples
     const {level,pan:x,delay,lowpass}=perspective(distance,pan)
+    const ping=(hz,end,len,vol,dt=0,side=0)=>tone(this.ctx,this.instruments,hz,end,len,vol,dt,side,'triangle')
+    if(['shield','damage','hostile'].includes(name))this.score.attack()
     switch(name){
+      case 'dock':
+        ping(92,218,2.7,.19)
+        b.play('wash',.24,.64,-.19,0,2.6,2160)
+        break
+      case 'cancelDock':
+        ping(193,68,.71,.16)
+        b.play('relay',.19,.62,.21)
+        break
+      case 'rescue':
+        ping(74,131,2.1,.13)
+        b.play('wash',.28,.57,.23,0,2.73,1130)
+        break
+      case 'docked':
+        b.play(steel,.41,.48,-.17)
+        b.play('latch',.45,.63,.14,.116)
+        ping(220,220,.45,.12,.144)
+        ping(330,330,.65,.12,.25)
+        this.duck(.31)
+        break
+      case 'trade':
+        if(['insert','equip','remove','extract','restore'].includes(object)){
+          b.play(steel,.23,.86,-.25,0,.201)
+          b.play('latch',.29,1.02,.23,.087)
+        }else b.play('latch',.21,1.04)
+        ping(392,392,.17,.087)
+        ping(object==='sell'?659:523,object==='sell'?659:523,.26,.083,.07)
+        break
+      case 'contact':
+        if(!this.permit('contact',.47))return
+        ping(690,531,.23,.21)
+        ping(690,395,.34,.21,.19)
+        this.duck(.34)
+        break
+      case 'signal':
+        this.world.ping(object.id,this.panTo(object))
+        break
+      case 'inspect':case 'scan':
+        ping(391,785,.23,.106)
+        ping(587,784,.24,.089,.077)
+        break
+      case 'archive':
+        for(let i=0;i<3;i++)ping(392+i*71,621,.097,.078,i*.041)
+        break
+      case 'reward':
+        ping(523,523,.29,.094,.134)
+        ping(784,784,.41,.095,.239)
+        break
+      case 'drill':
+        ping(84,174,.32,.11)
+        b.play('wash',.164,.94,0,0,.44,2190)
+        break
+      case 'overheat':case 'denied':
+        if(!this.permit('denied',.48))return
+        for(const delay of [0,.214]){
+          ping(name==='overheat'?487:316,186,.286,.228,delay)
+          b.play('relay',.115,.89,0,delay,.162,2800)
+        }
+        this.duck(.27)
+        break
+      case 'extract':
+        b.play('impactMining_002',.49,vary(.68))
+        b.play('impactGlass_medium_000',.223,vary(.86),-.21,.063,.47,4200)
+        ping(1110,1093,.69,.106,.076)
+        this.duck(.32)
+        break
+      case 'capture':b.play('relay',.106,1.32);break
+      case 'pickup':
+        b.play('latch',.33,.82)
+        b.play(steel,.25,.89,.22,.069)
+        ping(392,523,.43,.182,.09)
+        ping(658,659,.39,.118,.235)
+        this.duck(.28)
+        break
+      case 'jettison':
+        b.play('latch',.23,.92)
+        b.play('wash',.213,1.38,0,.047,.66,2870)
+        break
       case 'hover':
         if(this.ctx.currentTime-this.lastHover<.12)return
         this.lastHover=this.ctx.currentTime
@@ -170,7 +276,8 @@ export class Sound {
       case 'module':
         if(!this.permit('module',.14)||object?.target?.hp<=0)return
         b.play('strain',.19,.82,0,.04,.69,4130)
-        b.play('impactMetal_003',.27,.84,0,0,.41)
+        b.play('impactMetal_003',.27,.84,Math.sign(object?.part?.x||0)*.6,0,.41)
+        if(object?.target?.kind==='player')this.duck(.37)
         break
       case 'hostile':
         b.play(sounds.arc,.198*level,vary(.729),x,delay,.477,lowpass)
@@ -215,6 +322,12 @@ export class Sound {
         this.duck(.611)
         break
       case 'shield':
+        if(object?.shield===0){
+          b.play('impactGlass_medium_000',.44,.64,0,.013)
+          ping(1035,955,.53,.33,.103)
+          ping(730,334,.76,.32,.332)
+          this.warning()
+        }
         b.play(sounds.arc,.318,.677,vary(.22),0,.713,5710,.71)
         b.play('impactGlass_heavy_002',.241,.61,-.17,.019,.718,5060)
         b.play('strain',.26,1.22,0,.012,.75,2510)
@@ -275,7 +388,12 @@ export class Sound {
         break
     }
   }
-  tick(flying,p){
+  panTo(o){
+    if(!this.listener)return 0
+    const dx=o.x-this.listener.x,dz=o.z-this.listener.z
+    return (dx*Math.cos(this.bearing)-dz*Math.sin(this.bearing))/Math.max(1,Math.hypot(dx,dz))
+  }
+  tick(flying,p,game,bearing=0,docked=false){
     if(this.ctx?.state!=='running')return
     const thrust=p?Math.abs(p.thrust)+Math.abs(p.lateral)*.28+Math.abs(p.torque)*.15:0
     const speed=p?Math.hypot(p.vx,p.vz):0
@@ -284,6 +402,19 @@ export class Sound {
     const steer=p?.torque||0
     this.reactor.update(drive,speed,thrust,boost,steer)
     this.samples.fly(drive,speed,thrust,boost,steer)
-    this.score.tick()
+    // Opening the hangar and engaging its lock happen on the same frame.
+    if(this.wasFlying&&!flying&&!docked)this.samples.release()
+    this.wasFlying=flying
+    this.listener=p
+    this.bearing=bearing
+    const near=drive||docked?nearSources(game,bearing):[]
+    this.world.update(drive,game,near,bearing)
+    this.score.tick(musicState(game,near,flying,docked))
+    if(this.options.enabled&&drive&&p.hp<.23*p.max&&this.permit('danger',4.4)){
+      tone(this.ctx,this.instruments,395,190,.59,.197,.07,0,'triangle')
+      this.warning()
+    }
+    if(drive&&this.boost&&!boost)this.samples.play('wash',.174,.678,.1,0,.72,1890)
+    this.boost=drive&&boost
   }
 }

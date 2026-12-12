@@ -6,6 +6,7 @@ import nebula from './nebula.png'
 import {ROCKS,RADIUS} from './battle.js'
 import {planet,satellite} from './celestial.js'
 import {sunlight,lighting,lightShader,primaryStar} from './lighting.js'
+import {BY_ID} from './sector.js'
 import {rockMaterial,rockMesh} from './geology.js'
 import {rayState} from './rays.js'
 
@@ -29,22 +30,39 @@ export class Orbit extends T.Group{
     const map=noiseMap()
     const sky=new T.TextureLoader().load(nebula)
     sky.colorSpace=T.SRGBColorSpace
+    sky.wrapS=T.RepeatWrapping
+    this.lens=new T.Vector4(0,0,0,0)
     this.sky=new T.Mesh(new T.SphereGeometry(1200,112,80),new T.ShaderMaterial({
-      side:T.BackSide,depthWrite:false,uniforms:{...lighting,sky:{value:sky},field:{value:map}},
+      side:T.BackSide,depthWrite:false,uniforms:{...lighting,lens:{value:this.lens},sky:{value:sky},field:{value:map}},
       vertexShader:`
-        varying vec2 tc;
+        varying vec2 uvSky;
         varying vec3 d;
         void main(){
-          tc=uv;
+          uvSky=uv;
           d=normal;
           gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
         }`,
       fragmentShader:lightShader+`
-        varying vec2 tc;
+        varying vec2 uvSky;
         varying vec3 d;
         uniform sampler2D sky,field;
+        uniform vec4 lens;
         void main(){
           vec3 q=normalize(d);
+          vec2 tc=uvSky;
+          float halo=0.;
+          if(lens.w>0.){
+            vec3 v=q-lens.xyz;
+            float r=length(v)/lens.w;
+            if(r<1.){
+              float strength=(1.-smoothstep(.26,1.,r))*.58;
+              vec3 bent=normalize(q-v*strength);
+              tc=vec2(.5-atan(bent.z,bent.x)/6.2831853,1.-acos(clamp(bent.y,-1.,1.))/3.14159265);
+              halo=exp(-abs(r-.33)*23.)*.34+pow(1.-r,3.)*.25;
+            }
+          }
+          // The source nebula is a flat painting. Blend both sides into
+          // the same longitude before reaching the UV seam.
           vec2 axis=vec2(.00125,.0025);
           vec3 left=textureLod(sky,tc-vec2(axis.x,0.),1.39).rgb;
           vec3 right=textureLod(sky,tc+vec2(axis.x,0.),1.39).rgb;
@@ -52,7 +70,10 @@ export class Orbit extends T.Group{
           vec3 down=textureLod(sky,tc-vec2(0.,axis.y),1.39).rgb;
           vec3 gas=min((left+right+up+down)*.33,textureLod(sky,tc,1.61).rgb);
           gas=mix(gas,min(left,right)+min(up,down),.19);
-          float n=texture2D(field,tc*.24).r*.58+texture2D(field,tc*.76).r*.28+texture2D(field,tc*3.).r*.14;
+          float edge=smoothstep(.0,.062,min(tc.x,1.-tc.x));
+          gas=mix(textureLod(sky,vec2(.5,tc.y),2.).rgb,gas,edge);
+          vec2 cell=vec2(q.x+q.z*.439,q.y+q.z*.55);
+          float n=texture2D(field,cell*.087).r*.58+texture2D(field,cell*.22).r*.28+texture2D(field,cell*.75).r*.14;
           float fade=1.-smoothstep(.75,.994,abs(q.y));
           vec3 chroma=pow(max(gas,vec3(.000001)),vec3(.49))*(.67+.54*n);
           float density=dot(chroma,vec3(.19,.59,.22));
@@ -62,8 +83,10 @@ export class Orbit extends T.Group{
           blue+=arm*vec3(.015,.104,.263)+wisp*vec3(.079,.018,.116);
           vec3 amber=density*vec3(.84,.381,.165)+chroma.brg*vec3(.032,.056,.096);
           amber+=arm*vec3(.244,.076,.027)+wisp*vec3(.126,.036,.052);
+          float band=exp(-abs(q.z*.33+q.y*.68-.094*sin(5.*q.x)-.21)*8.);
+          blue+=band*(.28+n)*chroma.b*vec3(.52,.068,.69);
           vec3 deep=mix(vec3(.005,.019,.076),vec3(.063,.019,.013),warmth);
-          gl_FragColor=vec4(deep+mix(blue,amber,warmth)*fade,1.);
+          gl_FragColor=vec4(deep+mix(blue,amber,warmth)*fade+halo*vec3(.49,.14,1.),1.);
         }`
     }))
     // Fine stars are geometry, independent of the angular resolution of the gas.
@@ -131,10 +154,48 @@ export class Orbit extends T.Group{
     const line=new T.LineLoop(new T.BufferGeometry().setFromPoints(border),new T.LineDashedMaterial({color:0x5bbcff,transparent:true,opacity:.58,dashSize:.72,gapSize:.57}))
     line.computeLineDistances()
     this.add(line)
+    this.border=line
+    this.space=[this.planet,this.sun,this.moon].map(o=>o.position.clone())
+    this.planet.children[1].material.uniforms.centre.value=this.planet.position
+  }
+  sector(active){
+    this.active=active
+    const b=BY_ID.B2
+    this.station.position.set(active?b.x:-20.4,active?-11:-18,active?b.z:1)
+    this.station.updateMatrix()
+    this.station.children[0].material.uniforms.inverseDock.value.copy(this.station.matrix).invert()
+    this.yard.position.set(active?b.x+32:30,active?-31:-57,active?b.z-55:-12.27)
+    this.border.visible=!active
+    this.rocks.forEach(m=>m.visible=!active)
+    if(!active)ROCKS.forEach(({x,z,r},i)=>rayState.bodies.value[i].set(x,0,z,r))
+    this.anchor(null)
+  }
+  anchor(camera){
+    const [planet,sun,moon]=this.space
+    this.planet.position.copy(planet)
+    this.sun.position.copy(sun)
+    this.moon.position.copy(moon)
+    if(camera&&this.active){
+      this.planet.position.set(486,-285,235).add(camera.position)
+      this.sun.position.copy(sun).add(camera.position)
+      this.moon.position.copy(moon).add(camera.position)
+    }
+    lighting.bounceSource.value=this.planet.position
+    lighting.starPosition.value=this.sun.position
+    rayState.planetCenter.value.copy(this.planet.position)
   }
   animate(time,camera,p){
     this.dust.userData.velocity.set(p?.vx||0,0,p?.vz||0)
     this.sky.position.copy(camera.position)
+    const {x,z}=BY_ID.P6,eye=camera.position
+    const d=Math.hypot(x-eye.x,z-eye.z,eye.y+2.6)
+    this.lens.w=0
+    if(this.active&&d<115){
+      const dir=this.pole??=new T.Vector3()
+      dir.set(x-eye.x,-2.6-eye.y,z-eye.z).normalize().applyMatrix3(rayState.worldToSky.value)
+      this.lens.set(dir.x,dir.y,dir.z,Math.min(.85,8/d)*(1-T.MathUtils.smoothstep(d,75,115)))
+    }
+    this.anchor(camera)
     this.station.userData.animate(time)
     this.yard.userData.animate(time)
     this.clock.value=time

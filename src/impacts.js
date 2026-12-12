@@ -50,6 +50,22 @@ export function plate(v,shot,direct=true){
 
 const random=Math.random
 const ice=[.035,.67,1.9],violet=[.67,.19,1.8],amber=[1.9,.47,.041],hot=[1.68,.95,.31]
+// Palette, density, speed, afterglow and ejecta scale. Responses use the
+// existing instanced particle pools and the ship-local surface light.
+const signature={
+  gatling:{color:hot,density:.43,speed:1.12,life:.54,jet:.53},
+  flak:{color:amber,density:.27,speed:.86,life:.64,jet:.48},
+  rail:{color:[.56,1.27,2.3],density:1.42,speed:1.68,life:.87,jet:1.35},
+  grenade:{color:[2.14,.21,.05],density:1.2,speed:.91,life:1.3,jet:1.55,ring:4.4},
+  pulse:{color:ice,density:.63,speed:.9,life:.76,jet:.85,ring:1.7},
+  beam:{color:[.07,1.24,1.65],density:.36,speed:.71,life:.83,jet:.57},
+  plasma:{color:[2.34,.17,.075],density:1.18,speed:.55,life:1.85,jet:1.86},
+  emp:{color:violet,density:.86,speed:1.42,life:1.1,jet:0,ring:2.7},
+  salvo:{color:[2.14,.37,.13],density:.52,speed:1.19,life:.87,jet:.85},
+  swarm:{color:[.09,1.1,1.6],density:.44,speed:.71,life:.7,jet:.66},
+  cutter:{color:[2.1,.18,.03],density:.43,speed:.38,life:1.41,jet:.37}
+}
+const standard={color:amber,density:1,speed:1,life:1,jet:1}
 const count=320
 // Spinning pieces of the shield lattice and incandescent flakes of plating.
 // Orientation is three-dimensional, so the fragments wink out edge on.
@@ -140,27 +156,30 @@ class Flakes extends T.Mesh{
 
 // Several dozen sparks share one instanced draw with muzzle flashes and debris.
 // A narrow fan tracks the incoming pulse, a grazing fan skips across the hull.
-function eject(flares,flakes,time,point,heading,hit,power){
+function eject(flares,flakes,time,point,heading,hit,power,style){
   const {target:v,broken,absorbed}=hit
-  const glass=absorbed>0,plasma=hit.shot.kind==='plasma'
+  const kind=hit.shot.kind,glass=absorbed>0,plasma=kind==='plasma'
   const energy=plasma?1.48:broken?1.25:1
   const size=energy*Math.sqrt(power)*.89
   const p={x:point.x,height:point.y,z:point.z}
-  const hue=glass?ice:amber
-  flares.put(4,time,p,hue,.215*energy,size)
-  if(!glass)flares.put(4,time,p,ice,.093,size*.57)
-  const count=Math.ceil((glass?27:62)*energy*power)
+  const hue=glass&&kind!=='emp'?ice:style.color
+  if(style.ring&&hit.direct&&power>.55)flares.put(2,time,p,style.color,.31*style.life,style.ring)
+  flares.put(4,time,p,hue,.215*energy*style.life,size)
+  if(!glass&&power>.56)flares.put(4,time,p,ice,.093,size*.57)
+  const count=Math.ceil((glass?27:62)*energy*power*style.density)
   const side=random()>.5?1:-1
   for(let i=0;i<count;i++){
     const jet=i%4===0,fast=jet||i%11===1
-    const phi=heading+(jet?side*1.38:0)+(random()-.5)*(jet?.49:3.24)
-    const lift=jet?.51+random()*.35:.07+(random()-.31)*1.89
-    const speed=(fast?11+random()*17:1.87+random()*10)*energy
+    const axial=kind==='rail'
+    const phi=axial?heading+Math.PI+(random()-.5)*.25:heading+(jet?side*1.38:0)+(random()-.5)*(jet?.49:3.24)
+    const lift=axial?(random()-.38)*.22:jet?.51+random()*.35:.07+(random()-.31)*1.89
+    const speed=(fast?11+random()*17:1.87+random()*10)*energy*style.speed
     const velocity=new T.Vector3(Math.sin(phi),lift,Math.cos(phi)).normalize().multiplyScalar(speed)
     velocity.x+=v.vx*.81;velocity.z+=v.vz*.81
-    const color=glass?(random()<.62?ice:violet):(random()<.31?hot:amber)
-    const duration=fast?.135+random()*.22:.19+random()*.59
-    flares.put(3,time+random()*(fast?.022:.081),p,color,duration,velocity.x,velocity.y,velocity.z)
+    const color=glass&&kind!=='emp'?(random()<.62?ice:violet):(random()<.31?hot:style.color)
+    const duration=(fast?.135+random()*.22:.19+random()*.59)*style.life
+    const type=kind==='cutter'||plasma&&jet?6:kind==='emp'?0:3
+    flares.put(type,time+random()*(fast?.022:.081),p,color,duration,velocity.x,velocity.y,velocity.z)
     if(i%5===0&&!glass){
       flakes.addChip(time+random()*.047,point,velocity.multiplyScalar(.48),false,(.037+random()*.102)*energy,.54+random()*.48)
     }
@@ -199,21 +218,28 @@ export class Impacts {
     if(!local)return
     const point=toWorld(v,local)
     // Treat near-simultaneous barrels as one large impact with two tails.
+    const kind=shot.kind,style=signature[kind]??standard
+    const continuous=kind==='beam'||kind==='cutter'
+    const ongoing=continuous&&this.active.find(b=>b.target===v&&b.kind===kind&&time-b.start<.16)
     const pair=this.active.find(b=>b.target===v&&time-b.start<.059)
     const paired=pair&&pair.point.distanceToSquared(point)<1.8
-    const power=!direct?.52:paired&&!broken?.31:pair?.66:1
+    const power=broken?1:continuous?.4+.6*(shot.power??1):!direct?.52:paired?.31:pair?.66:1
     const heading=direct?Math.atan2(-shot.vx,-shot.vz):Math.atan2(shot.x-v.x,shot.z-v.z)
-    eject(flares,this.flakes,time,point,heading,hit,power)
-    if(metal&&!paired&&v.hp>0){
+    eject(flares,this.flakes,time,point,heading,hit,power,style)
+    if(metal&&!paired&&!ongoing&&style.jet&&v.hp>0){
       const p=toWorld(v,metal)
       const yaw=heading+(random()-.5)*1.54
       const jet=new T.Vector3(Math.sin(yaw),shot.lane==='side'?.46:1.24,Math.cos(yaw)).normalize()
-      const size=(shot.kind==='plasma'?2.47:1.31+random()*.42)*Math.sqrt(power)
+      const size=(1.31+random()*.29)*style.jet*Math.sqrt(power)
       blasts.ignite({x:p.x,height:p.y,z:p.z,jet,vx:v.vx*2.85+jet.x*4.91,
-        vy:jet.y*1.51,vz:v.vz*2.85+jet.z*4.91},size,.46+random()*.13,.012)
+        vy:jet.y*1.51,vz:v.vz*2.85+jet.z*4.91},size,(.46+random()*.13)*style.life,.012)
+    }
+    if(ongoing){
+      Object.assign(ongoing,{start:time,local,point,power,glass,broken})
+      return
     }
     const tail=direct&&!['rail','beam','cutter'].includes(shot.kind)?{...shot,contact:new T.Vector3(shot.x,shot.height,shot.z)}:null
-    this.active.push({start:time,local,point,target:v,tail,power,glass,broken,
+    this.active.push({start:time,local,point,target:v,tail,power,glass,broken,kind,life:style.life,
       top:metal&&direct&&shot.lane!=='side'&&!!shot.lane})
   }
   advance(t,lamps,tails){
@@ -221,7 +247,7 @@ export class Impacts {
     let lights=0
     for(let i=this.active.length-1;i>=0;i--){
       const b=this.active[i],age=Math.max(0,t-b.start)
-      if(age>.24){this.active.splice(i,1);continue}
+      if(age>Math.max(.14,.24*b.life)){this.active.splice(i,1);continue}
       const p=b.point=toWorld(b.target,b.local)
       if(age<.134&&b.tail){
         const s=b.tail
@@ -231,7 +257,7 @@ export class Impacts {
         tails.push(s)
       }
       if(lights>=3)continue
-      const watts=(b.broken?3.6:2.1)*b.power*Math.exp(-age*15.)
+      const watts=(b.broken?3.6:2.1)*b.power*Math.exp(-age*15./b.life)
       lamps[lights++].set(p.x,p.y+.32,p.z,b.glass?Math.min(1,watts*.46):1.+watts)
     }
     return lights

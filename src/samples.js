@@ -21,14 +21,21 @@ const transients=new Promise(resolve=>{
   }catch{fallback()}
 })
 
-// Kenney CC0 samples, bundled as data URLs for the standalone build.
+// CC0 samples by Kenney and Synth-thetic. See docs/sound.md for sources.
 // Keep the synthesized layer available even on browsers without Vorbis.
 const sources=import.meta.glob(['./audio/*.ogg','!./audio/laser*.ogg','!./audio/forceField*.ogg'],{eager:true,query:'?url',import:'default'})
+const records=Object.entries(sources).map(([path,url])=>{
+  // Request each asset once, before a flight can visit its first landmark.
+  const bytes=fetch(url).then(res=>res.ok?res.arrayBuffer():null).catch(()=>null)
+  return [path,bytes]
+})
 export class Samples{
   buffers=new Map()
   engines=[]
   last=new Map()
-  constructor(ctx,bus){
+  active=new Set()
+  constructor(ctx,bus,engineBus=bus){
+    this.engineBus=engineBus
     this.ctx=ctx
     this.bus=bus
     const room=ctx.createConvolver(),level=ctx.createGain()
@@ -66,11 +73,10 @@ export class Samples{
         this.buffers.set(key,clip)
       }
     })
-    const recorded=Promise.all(Object.entries(sources).map(async([path,url])=>{
+    const recorded=Promise.all(records.map(async([path,bytes])=>{
       const key=path.split('/').at(-1).slice(0,-4)
       try{
-        const res=await fetch(url)
-        const clip=await ctx.decodeAudioData(await res.arrayBuffer())
+        const clip=await ctx.decodeAudioData((await bytes).slice(0))
         this.buffers.set(key,clip)
         if(key.startsWith('spaceEngine')||key.startsWith('thruster'))this.engine(clip,key.startsWith('thruster'))
       }catch{
@@ -93,7 +99,7 @@ export class Samples{
       amp.gain.value=0
       filter.type='lowpass'
       filter.frequency.value=220
-      source.connect(filter).connect(amp).connect(pos).connect(this.bus)
+      source.connect(filter).connect(amp).connect(pos).connect(this.engineBus)
       source.start(0,buffer.duration*(side>0?.49:.11))
       this.engines.push({source,amp,filter,burn,side})
     }
@@ -108,6 +114,15 @@ export class Samples{
       source.playbackRate.setTargetAtTime(rate*(1+side*.009),t,.23)
     }
   }
+  release(){
+    const t=this.ctx.currentTime
+    for(const v of this.active){
+      v.amp.gain.cancelScheduledValues(t)
+      v.amp.gain.setTargetAtTime(0,t,.01)
+      v.source.stop(t+.055)
+    }
+    this.active.clear()
+  }
   // Shape the transient and the tail independently. Long one-shots can be
   // shortened for salvos without a hard cut in the middle of a waveform.
   play(key,gain,rate,pan=0,delay=0,duration=Infinity,cutoff=10500,send=.27){
@@ -120,6 +135,17 @@ export class Samples{
     const clip=this.buffers.get(key)
     if(!clip)return
     const c=this.ctx,t=c.currentTime+delay
+    // Avoid dropping a nearby break-up for an older, quieter debris layer.
+    for(const v of this.active)if(v.end<=c.currentTime)this.active.delete(v)
+    if(this.active.size>=88){
+      let weakest
+      for(const v of this.active)if(!weakest||weakest.level>v.level)weakest=v
+      if(weakest.level>=gain)return
+      weakest.amp.gain.cancelScheduledValues(c.currentTime)
+      weakest.amp.gain.setTargetAtTime(0,c.currentTime,.008)
+      weakest.source.stop(c.currentTime+.04)
+      this.active.delete(weakest)
+    }
     const source=c.createBufferSource(),amp=c.createGain(),filter=c.createBiquadFilter(),pos=c.createStereoPanner()
     const wet=c.createGain()
     source.buffer=clip
@@ -136,6 +162,10 @@ export class Samples{
     source.connect(filter).connect(amp).connect(pos).connect(this.bus)
     if(send>0)pos.connect(wet).connect(this.room)
     source.start(t)
-    source.stop(t+len+.004)
+    const end=t+len+.004
+    source.stop(end)
+    const note={amp,source,level:gain,end}
+    this.active.add(note)
+    source.onended=()=>this.active.delete(note)
   }
 }

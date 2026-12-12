@@ -2,7 +2,7 @@ import * as T from 'three'
 import {bakeSurface,rayState} from './rays.js'
 import {MOUNTS,engineLayout,rcsLayout} from './systems.js'
 import {defaultLoadout} from './equipment.js'
-import {addTurret,addFittings,addBarrels,turretProfile} from './hardware.js'
+import {addTurret,addFittings,addBarrels,turretProfile,addDrillHead} from './hardware.js'
 
 // Local coordinates in the shipyard: +x starboard, +y dorsal, -z forward.
 // All armour, frame, engine, glass and luminous faces share a draw call per ship.
@@ -656,6 +656,11 @@ export function ship(kind,fit=standard) {
   if(kind==='player'){
     data.fittings=attachment(addFittings,fit)
     mesh.add(data.fittings)
+    if(fit.drill){
+      data.drill=attachment(addDrillHead,fit.drill)
+      data.drill.position.set(0,1.75,-2.8)
+      mesh.add(data.drill)
+    }
     mesh.material.uniforms.exhaustTint.value.setHex(fit.engine.color)
   }
   for(const [i,point] of MOUNTS[kind].entries()){
@@ -685,6 +690,11 @@ export function syncMounts(mesh){
   u.pivotCount.value=mesh.userData.mounts.length
   mesh.userData.mounts.forEach(({position:p,rotation:r,visible,userData},i)=>{
     const {profile,barrel}=userData
+    if(!profile.barrels.length){
+      u.pivots.value[i].set(p.x,-100,p.z,0)
+      u.bore.value[i].set(0,0,0,0)
+      return
+    }
     u.pivots.value[i].set(p.x,visible?p.y+profile.trunnion:-100,p.z,r.y)
     const first=profile.barrels[0],pitch=barrel.rotation.x
     const stroke=barrel.position.z/Math.cos(pitch)
@@ -697,7 +707,7 @@ export function syncMounts(mesh){
 export function syncDamage(mesh,body){
   const u=mesh.material.uniforms,damage=u.damaged.value
   const {engines,mounts,kind}=mesh.userData
-  const wear=part=>part?1-part.hp/part.max:0
+  const wear=part=>part?.max?1-part.hp/part.max:0
   const emp=body?.disabled>0
   u.disabled.value=Number(emp)
   for(const [i,m] of mounts.entries()){

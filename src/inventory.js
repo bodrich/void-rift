@@ -1,0 +1,263 @@
+import {CATALOG,SLOTS,fits} from './equipment.js'
+import {MODULES,compatible,modified} from './modifications.js'
+import {MINERALS,CARGO_CAPACITY} from './cargo.js'
+
+// The old demonstration catalogue has three colour entries per turret. The
+// campaign instead keys models by kind and issues as many copies as are owned.
+export const MODELS=[
+  ...CATALOG.filter(item=>!item.rarity).map(({id,...item})=>item.type==='turret'
+    ? {...item,name:item.name.replace(/ I$/,' турель')} : item),
+  {kind:'drill',type:'drill',name:'Буровой лазер',size:'3L',color:0xffbd67}
+]
+const models=new Map([...MODELS,...MODULES].map(m=>[m.kind,m]))
+export const modelFor=kind=>models.get(kind)
+const prices={
+  laser:[500,1400,3200],bullet:[450,1200,2800],missile:[700,1800,4000],
+  gun:[600,1600,3600],heavy:[1000,2500,5500],shield:[750,1900,4200],
+  engine:[900,2200,4800],repair:[600,1500,3400],drill:[300,1300,3100],
+  module:[150,450,1200]
+}
+const validNumber=n=>Number.isSafeInteger(n)&&n>=0
+const tier=n=>[1,2,3].includes(n)
+const keyFor=i=>'B2-'+String(i).padStart(4,'0')
+const mounts=['port','starboard','aft']
+const starter=['laser','laser','bullet','gatling','flux','quad','nano']
+const slotFor=key=>SLOTS.find(slot=>slot.key===key)
+
+export function quote(kind,mk=1,sockets=1){
+  const model=modelFor(kind)
+  if(!model||!tier(mk)||![1,2,3,4].includes(sockets))return
+  const {type,heavy}=model
+  const category=type==='turret'?kind:heavy?'heavy':type
+  // Multiply integer hundredths, so a half-credit always rounds up.
+  const factor=type==='module'?100:[100,145,210,300][sockets-1]
+  return Math.floor((prices[category][mk-1]*factor+50)/100)
+}
+
+function instance(id,kind,mk,sockets,origin,source){
+  const {type,size,name}=modelFor(kind)
+  const price=origin==='starter'?0:quote(kind,mk,sockets)
+  const volume=type==='engine'?5:type==='repair'?2:type==='module'?0:({S:2,M:3,L:4}[size]??0)
+  return {id,kind,mk,type,name,origin,price,volume,size,source,
+    sockets:Array(type==='module'?0:sockets).fill(null)}
+}
+export function trophy(id,kind,mk,sockets,source){
+  if(!quote(kind,mk,sockets)||['drill','module'].includes(modelFor(kind).type))return
+  return instance(id,kind,mk,sockets,'loot',source)
+}
+export const resale=item=>item.type==='mineral'?item.quantity*item.price:Math.floor(item.price*3/5)
+
+export function createCampaign(){
+  const items=starter.map((kind,i)=>instance(keyFor(i+1),kind,1,1,'starter','Стартовый комплект'))
+  return {credits:300,serial:items.length,items,cargo:[],minerals:[],previousTurrets:null,
+    installed:Object.fromEntries(SLOTS.map((slot,i)=>[slot.key,items[i].id])),
+    receipt:{id:0,action:'start',amount:300}}
+}
+export const findItem=(c,id)=>c.items.find(item=>item.id===id)
+export function location(c,id){
+  if(!id)return
+  const slot=SLOTS.find(s=>c.installed[s.key]===id)
+  if(slot)return slot.key
+  return c.items.find(item=>item.sockets.includes(id))?.id
+}
+export function warehouse(c){
+  const used=new Set([...Object.values(c.installed),...c.items.flatMap(i=>i.sockets)])
+  return c.items.filter(i=>!used.has(i.id))
+}
+export function stats(c,item,extra){
+  if(!item)return
+  const parts=item.sockets.map(id=>findItem(c,id))
+  if(extra)parts.push(extra)
+  return modified(modelFor(item.kind),item,parts)
+}
+
+function empty(slot){
+  return {kind:'empty',type:slot.type,empty:true,name:'Не установлено',level:0,
+    capacity:0,delay:0,regen:0,interval:1,cycle:1,nozzles:0,color:0x536077}
+}
+export function getLoadout(c){
+  const fit={turrets:[],drill:null}
+  for(const slot of SLOTS){
+    const item=findItem(c,c.installed[slot.key])
+    if(item?.type==='drill')fit.drill??=stats(c,item)
+    const part=item&&item.type!=='drill'?stats(c,item):empty(slot)
+    if(slot.type==='turret')fit.turrets.push(part)
+    else fit[slot.key]=part
+  }
+  return fit
+}
+
+function validItem(item){
+  const model=modelFor(item?.kind)
+  if(!model||!tier(item.mk)||!Array.isArray(item.sockets)||typeof item.source!=='string')return false
+  const module=model.type==='module',n=item.sockets.length
+  if(module?n!==0:n<1||n>4)return false
+  if(!['starter','shop','loot'].includes(item.origin))return false
+  if(item.origin==='loot'&&(module||model.type==='drill'||item.id.startsWith('B2-')))return false
+  const ref=instance(item.id,item.kind,item.mk,n||1,item.origin,item.source)
+  return ['name','type','price','size','volume'].every(key=>item[key]===ref[key])
+}
+function validMineral(item){
+  const mineral=Object.hasOwn(MINERALS,item.kind)&&MINERALS[item.kind]
+  return mineral&&mineral.name===item.name&&item.price===mineral.price&&typeof item.source==='string'&&
+    validNumber(item.quantity)&&item.quantity>0&&item.quantity===item.volume
+}
+
+// Check the complete ownership graph, not just the visible slots. Every
+// reference must point to a real compatible item exactly once. The drill's
+// three mount references are the sole exception.
+export function validInventory(c){
+  if(!validNumber(c?.credits)||!validNumber(c.serial)||c.serial<7||
+    !Array.isArray(c.cargo)||!Array.isArray(c.items)||!Array.isArray(c.minerals)||
+    !c.installed||Object.keys(c.installed).length!==SLOTS.length||
+    !validNumber(c.receipt?.id)||!Number.isSafeInteger(c.receipt.amount))return false
+  if(c.loot!==undefined&&!Array.isArray(c.loot))return false
+  const ids=new Set()
+  const unique=item=>{
+    if(typeof item?.id!=='string'||!item.id||ids.has(item.id))return false
+    if(item.id.startsWith('B2-')){
+      const number=Number(item.id.slice(3))
+      if(!validNumber(number)||!number||number>c.serial||keyFor(number)!==item.id)return false
+    }
+    ids.add(item.id)
+    return true
+  }
+  const items=new Map()
+  for(const item of c.items){
+    if(!unique(item)||!validItem(item))return false
+    if(item.origin!=='loot'&&!item.id.startsWith('B2-'))return false
+    if(item.origin==='starter'&&(item.mk!==1||item.sockets.length!==1||item.kind!==starter[Number(item.id.slice(3))-1]))return false
+    items.set(item.id,item)
+  }
+  if(starter.some((_,i)=>items.get(keyFor(i+1))?.origin!=='starter'))return false
+  const attached=new Set()
+  for(const item of c.items)for(const id of item.sockets){
+    if(id===null)continue
+    if(attached.has(id)||!compatible(item,items.get(id)))return false
+    attached.add(id)
+  }
+  for(const slot of SLOTS){
+    const id=c.installed[slot.key]
+    if(id===null)continue
+    const item=items.get(id)
+    if(item?.type==='drill'){
+      if(slot.type!=='turret'||mounts.some(key=>c.installed[key]!==id))return false
+    }else if(attached.has(id)||!fits(slot,item))return false
+    attached.add(id)
+  }
+  if(c.previousTurrets!==null){
+    if(!Array.isArray(c.previousTurrets)||c.previousTurrets.length!==3)return false
+    const previous=c.previousTurrets.filter(id=>id!==null)
+    if(new Set(previous).size!==previous.length||previous.some(id=>items.get(id)?.type!=='turret'))return false
+  }
+  for(const item of c.minerals){
+    if(!unique(item)||item.type!=='mineral'||!validMineral(item))return false
+  }
+  const loose=(c.loot??[]).map(drop=>drop?.item).filter(Boolean)
+  for(const item of [...c.cargo,...loose]){
+    if(!unique(item))return false
+    if(item.type==='mineral'){if(!validMineral(item))return false}
+    else if(item.origin!=='loot'||!validItem(item)||item.sockets.some(id=>id!==null))return false
+  }
+  return c.cargo.reduce((n,item)=>n+item.volume,0)<=CARGO_CAPACITY
+}
+
+// All operations commit synchronously after their checks. The UI keeps the
+// expected next receipt number, making a repeated confirmation a no-op.
+export function transact(c,operation,expected=c.receipt.id+1){
+  if(expected!==c.receipt.id+1||!validNumber(expected))return false
+  const {action,id,slot,kind,mk=1,sockets=1,quantity=1}=operation
+  const item=findItem(c,id)
+  let amount=0
+  switch(action){
+    case 'buy':{
+      const price=quote(kind,mk,sockets)
+      if(!price||!Number.isInteger(quantity)||quantity<1||quantity>99||c.credits<price*quantity||
+         !validNumber(c.serial+quantity))return false
+      amount=-price*quantity
+      for(let i=0;i<quantity;i++)c.items.push(instance(keyFor(++c.serial),kind,mk,sockets,'shop','Магазин B2'))
+      break
+    }
+    case 'sell':
+      if(!item||location(c,id)||item.origin==='starter')return false
+      amount=resale(item)
+      if(!validNumber(c.credits+amount))return false
+      // Removing the parent frees all its sockets in the derived warehouse.
+      c.items.splice(c.items.indexOf(item),1)
+      if(c.previousTurrets)c.previousTurrets=c.previousTurrets.map(old=>old===id?null:old)
+      break
+    case 'equip':{
+      if(!item||!slotFor(slot)||c.installed[slot]===id)return false
+      const current=findItem(c,c.installed[slot])
+      if(item.type==='drill'){
+        if(!mounts.includes(slot))return false
+        if(current?.type!=='drill')c.previousTurrets=mounts.map(key=>c.installed[key])
+        for(const key of mounts)c.installed[key]=id
+      }else{
+        if(!fits(slotFor(slot),item))return false
+        const from=location(c,id)
+        if(from)c.installed[from]=current?.id??null
+        if(current?.type==='drill')for(const key of mounts)c.installed[key]=null
+        c.installed[slot]=id
+      }
+      break
+    }
+    case 'remove':
+      if(!slotFor(slot)||!c.installed[slot])return false
+      if(findItem(c,c.installed[slot])?.type==='drill'){
+        for(const key of mounts)c.installed[key]=null
+      }else c.installed[slot]=null
+      break
+    case 'restore':
+      if(!c.previousTurrets)return false
+      mounts.forEach((key,i)=>c.installed[key]=c.previousTurrets[i])
+      c.previousTurrets=null
+      break
+    case 'insert':{
+      const mod=findItem(c,operation.module)
+      if(!mod||location(c,mod.id)||!compatible(item,mod)||!item.sockets.includes(null))return false
+      item.sockets[item.sockets.indexOf(null)]=mod.id
+      break
+    }
+    case 'extract':{
+      const index=item?.sockets.indexOf(operation.module)
+      if(!operation.module||!(index>=0))return false
+      item.sockets[index]=null
+      break
+    }
+    case 'transfer':case 'sellOre':{
+      // Select whole trophies or any integral part of a mineral stack.
+      const selections=operation.selections
+      if(!Array.isArray(selections)||!selections.length)return false
+      const ids=new Set(),moves=[]
+      for(const entry of selections){
+        if(!entry||ids.has(entry.id))return false
+        ids.add(entry.id)
+        const source=c.cargo.some(it=>it.id===entry.id)?c.cargo:c.minerals
+        const stack=source.find(it=>it.id===entry.id)
+        if(!stack||!validNumber(entry.quantity)||!entry.quantity)return false
+        const ore=stack.type==='mineral'
+        if(entry.quantity>(ore?stack.quantity:1))return false
+        if(action==='sellOre'){
+          if(!ore)return false
+          amount+=stack.price*entry.quantity
+        }else if(source!==c.cargo)return false
+        moves.push({source,stack,ore,n:entry.quantity})
+      }
+      if(!validNumber(c.credits+amount)||!validNumber(c.serial+moves.length))return false
+      for(const {source,stack,ore,n} of moves){
+        let moved=stack
+        if(ore&&n<stack.quantity){
+          stack.volume=stack.quantity-=n
+          if(action==='transfer')moved={...stack,id:keyFor(++c.serial),quantity:n,volume:n}
+        }else source.splice(source.indexOf(stack),1)
+        if(action==='transfer')(ore?c.minerals:c.items).push(moved)
+      }
+      break
+    }
+    default:return false
+  }
+  c.credits+=amount
+  c.receipt={id:expected,action,amount}
+  return true
+}

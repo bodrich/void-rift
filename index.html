@@ -10,8 +10,6 @@
 <body>
   <svg xmlns="http://www.w3.org/2000/svg" style="display:none">
     <symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M5 2.5a1 1 0 0 1 1.5-.86l15 9.5a1 1 0 0 1 0 1.72l-15 9.5A1 1 0 0 1 5 21.5Z"/></symbol>
-    <symbol id="keyboard" viewBox="0 0 24 24"><rect x="1" y="5" width="22" height="14" rx="2"/><path d="M4.6 9h.2m3.4 0h.2m3.5 0h.2m3.5 0h.2m3.4 0h.2M4.6 12.2h.2m3.4 0h.2m3.5 0h.2m3.5 0h.2m3.4 0h.2M8 15.6h8"/></symbol>
-    <symbol id="gear" viewBox="0 0 24 24"><path d="M10 2h4l.6 2.5 2.5 1.4 2.4-.7 2 3.5-1.9 1.9v2.8l1.9 1.9-2 3.5-2.4-.7-2.5 1.4L14 22h-4l-.6-2.5-2.5-1.4-2.4.7-2-3.5 1.9-1.9v-2.8L2.5 8.7l2-3.5 2.4.7 2.5-1.4Z"/><circle cx="12" cy="12" r="3.4"/></symbol>
     <symbol id="sound" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3ZM16 8.5a5 5 0 0 1 0 7M19 5a9.5 9.5 0 0 1 0 14"/></symbol>
     <symbol id="muted" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3Zm13.5.5 5 5m0-5-5 5"/></symbol>
     <symbol id="expand" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></symbol>
@@ -20,76 +18,58 @@
     <symbol id="arrow" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></symbol>
     <symbol id="retry" viewBox="0 0 24 24"><path d="M4 11a8 8 0 1 1 2 6M4 4v7h7"/></symbol>
     <symbol id="camera" viewBox="0 0 24 24"><path d="M2 6.5h5L9 4h6l2 2.5h5V20H2Z"/><circle cx="12" cy="13" r="4.2"/></symbol>
-    <symbol id="bars" viewBox="0 0 24 24"><path stroke-width="4" d="M8 5v14m8 0V5"/></symbol>
-    <symbol id="dock" viewBox="0 0 24 24"><path d="M2 20V8l10-5 10 5v12h-4v-9H6v9Zm7-6h6m-6 3h6m-6 3h6"/></symbol>
   </svg>
   <main id="universe"><div id="space"></div><div id="shade"></div></main>
   <div id="home">
     <section class="menu">
-      <h1 aria-label="Void Rift">
-        <svg viewBox="0 0 408 174" aria-hidden="true" class="title">
-          <defs>
-            <linearGradient id="chrome" x2="0" y2="1">
-              <stop stop-color="white"/><stop offset=".52" stop-color="#f5faff"/><stop offset="1" stop-color="#c7d9fa"/>
-            </linearGradient>
-            <linearGradient id="cyan" x2=".15" y2="1">
-              <stop stop-color="#8cffff"/><stop offset=".42" stop-color="#35eeff"/><stop offset="1" stop-color="#009ffa"/>
-            </linearGradient>
-          </defs>
-          <g transform="translate(33 2) skewX(-11)" fill-rule="evenodd">
-            <g fill="url(#chrome)">
-              <path d="M0 0h35l24 53L85 0h34L75 80H41Z"/>
-              <path d="M137 0h72l14 14v49l-17 17h-74l-14-14V18Zm16 21-5 5v29l4 4h36l5-5V25l-4-4Z"/>
-              <path d="M236 0h30v80h-30Z"/>
-              <path d="M280 0h75l19 19v43l-18 18h-76V30h30v28h28l6-6V27l-6-6h-58Z"/>
-            </g>
-            <g transform="translate(0 92)" fill="url(#cyan)">
-              <path d="M0 0h91l14 14v27L93 53H81l28 27H71L46 53H30v27H0V32h70l5-4v-5l-4-3H0Z"/>
-              <path d="M119 0h30v80h-30Z"/>
-              <path d="M164 0h94v21h-94Zm0 32h78v21h-48v27h-30Z"/>
-              <path d="M270 0h104v21h-37v59h-30V21h-37Z"/>
-            </g>
-          </g>
-        </svg>
+      <h1 aria-label="Void Rift" class="logo">
+        <span class="letters" data-word="VOID" aria-hidden="true"><span>VOID</span></span>
+        <span class="letters rift" data-word="RIFT" aria-hidden="true"><i class="ext"></i><span>RIFT</span></span>
+        <i class="split"></i><i class="spill"></i>
       </h1>
-      <nav aria-label="Главное меню">
-        <button class="wide primary" data-action="start">
-          <svg><use href="#play"/></svg>Начать игру
-          <svg class="arrows" viewBox="0 0 28 24"><path opacity=".32" d="m3 5 7 7-7 7"/><path opacity=".66" d="m10 5 7 7-7 7"/><path d="m17 5 7 7-7 7"/></svg>
-        </button>
-        <button class="wide" data-action="free"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/><ellipse cx="12" cy="12" rx="12" ry="3.5" transform="rotate(-35 12 12)"/></svg>Свободный полёт</button>
-        <button class="wide" data-action="hangar"><svg><use href="#dock"/></svg>Ангар</button>
-        <button class="wide" data-action="controls"><svg><use href="#keyboard"/></svg>Управление</button>
-        <button class="wide" data-action="settings"><svg><use href="#gear"/></svg>Настройки</button>
+      <nav aria-label="Главное меню" class="choices">
+        <button disabled data-action="continue" data-hint="Нет сохранённой кампании.">Продолжить</button>
+        <button class="on" data-action="new" data-hint="Начни путешествие по сектору «Атлас».">Новая игра</button>
+        <button data-action="free" data-hint="Исследуй орбиту без противников.">Свободный полёт</button>
+        <button data-action="start" data-hint="Отбей три волны атак на учебной арене.">Тренировка</button>
+        <button data-action="controls" data-hint="Клавиши полёта, боя и камеры.">Управление</button>
+        <button data-action="settings" data-hint="Звук, освещение и графика.">Настройки</button>
       </nav>
     </section>
-    <div class="build"><i></i>ДЕМО-ВЕРСИЯ <span>v.0.6.1</span></div>
-    <button id="ship-info" data-action="hangar" aria-label="Открыть ангар фрегата Вектор">
-      <svg class="leader" viewBox="0 0 130 68"><circle cx="6" cy="6" r="5"/><circle cx="6" cy="6" r="1.5" fill="currentColor"/><path d="M10 10 63 63h66"/></svg>
-      <span><small>ФРЕГАТ</small>VX-07 «Вектор»</span><b>+</b>
-    </button>
+    <p id="menu-hint">Начни путешествие по сектору «Атлас».</p>
+    <div id="ship-info">
+      <span><small>Фрегат</small>VX-07 «Вектор»</span>
+    </div>
   </div>
-  <section id="hangar" hidden aria-label="Ангар">
+  <section id="hangar" hidden aria-label="Ангар станции Атлас">
     <header>
-      <button data-action="undock" aria-label="В меню (Esc)" title="В меню (Esc)"><svg><use href="#arrow"/></svg>Меню</button>
-      <h2>Ангар</h2>
-      <span>Фрегат <strong>VX-07 «Вектор»</strong></span>
+      <h2>Атлас <small>B2 / Ангар</small></h2>
+      <nav aria-label="Раздел ангара">
+        <button data-tab="ship">Корабль</button>
+        <button data-tab="stock">Склад</button>
+        <button data-tab="shop">Магазин</button>
+        <button data-tab="mods">Модификации</button>
+      </nav>
+      <output id="wallet" aria-label="Баланс"></output>
+      <button data-action="home">В меню</button>
+      <button class="wide" data-action="undock" title="Вылет (Esc)">Вылет <svg><use href="#play"/></svg></button>
     </header>
     <div class="rack">
-      <h3>Оснащение <span>07 / 07</span></h3>
-      <div id="slots" aria-label="Установленные модули"></div>
-      <button class="wide primary" data-action="start"><svg><use href="#play"/></svg>Начать игру</button>
+      <h3>Оснащение <span id="slot-count"></span></h3>
+      <div id="slots" aria-label="Посадочные места"></div>
+      <button data-unload id="unload"></button>
     </div>
     <div class="inspection">
-      <div id="preview" aria-label="Осмотр фрегата"></div>
+      <div id="preview" aria-label="Осмотр фрегата"><i id="location" hidden></i></div>
       <div class="look-tip">ЛКМ · Поворот <span>Колесо · Масштаб</span> <button data-action="resetView" title="Сбросить ракурс (R)"><svg><use href="#retry"/></svg> Сброс</button></div>
     </div>
     <div class="stock">
-      <div id="detail"></div>
-      <h3>Трюм <span id="compatible"></span></h3>
-      <div id="cargo" aria-label="Совместимые модули в трюме"></div>
-      <div class="storage" role="status" id="stored"></div>
+      <div id="filters"></div>
+      <div id="cargo" aria-label="Выбор экземпляра"></div>
     </div>
+    <aside id="detail" aria-label="Характеристики"></aside>
+    <div role="status" id="stored"></div>
+    <div id="unloading" hidden></div>
   </section>
   <div class="tools">
     <button class="icon lighting" data-action="light" title="Сменить освещение (L)">
@@ -99,33 +79,50 @@
     <button class="icon" data-action="mute" aria-label="Выключить звук" title="Выключить звук"><svg><use href="#sound"/></svg></button>
     <button class="icon" data-action="screen" aria-label="На весь экран" title="На весь экран"><svg><use href="#expand"/></svg></button>
     <button class="icon" data-action="photo" aria-label="Фоторежим" title="Фоторежим (F)" hidden><svg><use href="#camera"/></svg></button>
-    <button class="icon" data-action="pause" aria-label="Пауза" title="Пауза (Esc)" hidden><svg><use href="#bars"/></svg></button>
+    <button class="icon" data-action="pause" aria-label="Пауза" title="Пауза (Esc)" hidden><kbd>Esc</kbd> Пауза</button>
   </div>
   <canvas id="effects"></canvas>
   <div id="instruments" hidden>
-    <div class="objective"><i></i><div><small id="wave"></small><strong id="task">Уничтожить противников</strong></div><span id="counter"></span></div>
-    <div id="notice"></div>
-    <div class="condition">
-      <svg id="scanner" viewBox="-48 -48 96 96" aria-label="Радар">
-        <defs>
-          <radialGradient id="phosphor"><stop stop-color="#187692" stop-opacity=".5"/><stop offset="1" stop-color="#041328" stop-opacity=".93"/></radialGradient>
-        </defs>
-        <circle r="41" fill="url(#phosphor)" stroke="#93d8f88f"/>
-        <g fill="none" stroke="#70c4ec" stroke-width=".75">
-          <path d="M-39 0h31M8 0h31M0 8v31M0 -8v-31" stroke-opacity=".36"/>
-          <circle r="21" opacity=".35" stroke-dasharray="1 3"/>
-          <circle r="44.5" stroke-width="3" stroke-dasharray=".8 6.19" opacity=".76"/>
-          <path d="M-45 -6v12M45 -6v12M-6 45h12M-6 -45h12" stroke-width="2.5" stroke="#50f2ff"/>
-        </g>
-        <g id="contacts"></g>
-        <path id="nose" d="M0 -8 5.2 5 0 3 -5.2 5Z" stroke="#001a37" stroke-width="1.25"/>
-      </svg>
-      <div class="stat"><label>Щит</label><span><b id="shield"></b></span><output id="shield-value"></output></div>
-      <div class="stat"><label>Корпус</label><span><b id="hull"></b></span><output id="hull-value"></output></div>
-      <output id="failures" hidden></output>
+    <div id="route" hidden><button data-action="chart"><kbd>M</kbd> Карта</button><span id="leg"></span></div>
+    <div id="prompt" hidden></div>
+    <div id="notice" role="status"></div>
+    <div id="dial">
+      <svg id="arcs" viewBox="-120 -120 240 240" fill="none" stroke="currentColor" aria-hidden="true"></svg>
+      <div class="count field">Щит<output aria-label="Щит" id="shield-value"></output></div>
+      <div class="count plating">Корпус<output aria-label="Корпус" id="hull-value"></output></div>
+      <div class="weapon">
+        <div><kbd id="bind"></kbd><span id="gun-name"></span><b id="primary"></b></div>
+        <output id="gun-state"></output>
+        <output id="failures" hidden></output>
+      </div>
     </div>
-    <div class="telemetry"><span><output id="velocity"></output> м/с</span><span>Курс <output id="azimuth"></output></span></div>
-    <div class="loadout">
+    <div id="readouts">
+      <div class="navigation">
+        <svg id="scanner" viewBox="-48 -48 96 96" aria-label="Радар">
+          <defs>
+            <radialGradient id="phosphor"><stop stop-color="#187692" stop-opacity=".5"/><stop offset="1" stop-color="#041328" stop-opacity=".93"/></radialGradient>
+          </defs>
+          <circle r="41" fill="url(#phosphor)" stroke="#93d8f88f"/>
+          <g fill="none" stroke="#70c4ec" stroke-width=".75">
+            <path d="M-39 0h31M8 0h31M0 8v31M0 -8v-31" stroke-opacity=".36"/>
+            <circle r="21" opacity=".35" stroke-dasharray="1 3"/>
+            <circle r="44.5" stroke-width="3" stroke-dasharray=".8 6.19" opacity=".76"/>
+            <path d="M-45 -6v12M45 -6v12M-6 45h12M-6 -45h12" stroke-width="2.5" stroke="#50f2ff"/>
+          </g>
+          <g id="contacts"></g>
+          <path id="nose" d="M0 -8 5.2 5 0 3 -5.2 5Z" stroke="#001a37" stroke-width="1.25"/>
+        </svg>
+        <div class="telemetry">
+          <span><output id="velocity"></output> м/с</span>
+          <span>Курс <output id="azimuth"></output></span>
+          <span class="boost">Shift · Форсаж<b id="drive"></b></span>
+        </div>
+      </div>
+      <div id="mission">
+        <div class="objective"><span>Атлас</span><span id="wave"></span><span id="counter"></span></div>
+        <div id="utilities"></div>
+      </div>
+      <div id="drilling" hidden></div>
       <div id="turrets">
         <kbd>ЛКМ · Все <span>ПКМ · Корма</span></kbd>
         <span id="turret-bars">
@@ -134,8 +131,6 @@
           <output>Корма<b id="aft"></b></output>
         </span>
       </div>
-      <div><svg viewBox="0 0 32 32"><path d="M3 29 16 4l13 25-13-8ZM16 25v5M4 16l5-9m19 9-5-9"/></svg><span><kbd><span id="bind"></span> <output id="gun-state"></output></kbd><span id="gun-name"></span></span><b id="primary"></b></div>
-      <div><svg viewBox="0 0 32 32"><path d="M4 22 16 9l12 13-12-6zM4 13 16 2l12 11-12-6z" stroke="none" fill="currentColor"/><path d="M16 20v10m-5-8v5m10-5v5"/></svg><span><kbd>Shift</kbd>Форсаж</span><b id="drive"></b></div>
     </div>
   </div>
   <aside id="photo" hidden aria-label="Фоторежим">
@@ -148,47 +143,91 @@
     </div>
     <div class="photo-tip">ЛКМ — поворот · Колесо — масштаб · T — смена цели · L — свет · H — скрыть панель</div>
   </aside>
-  <dialog id="panel">
+  <dialog id="panel" aria-labelledby="panel-title">
     <button class="icon" data-action="close" aria-label="Закрыть"><svg><use href="#cross"/></svg></button>
-    <small id="context"></small><h2></h2>
+    <small id="context"></small><h2 id="panel-title"></h2>
     <section data-panel="controls">
-      <div class="row">Тяга / реверс <span><kbd>W</kbd> <kbd>S</kbd></span></div>
-      <div class="row">Поворот корпуса <span><kbd>A</kbd> <kbd>D</kbd></span></div>
-      <div class="row">Боковые двигатели <span><kbd>Q</kbd> <kbd>E</kbd></span></div>
-      <div class="row">Форсаж / торможение <span><kbd>Shift</kbd> <kbd>X</kbd></span></div>
-      <div class="row">Наведение башен <kbd>Мышь</kbd></div>
-      <div class="row">Все турели / кормовая <span><kbd>ЛКМ</kbd> <kbd>ПКМ</kbd></span></div>
-      <div class="row">Курсовое, лёгкое / тяжёлое <span><kbd>Пробел</kbd> <kbd>1</kbd></span></div>
-      <div class="row">Вращение камеры <span><kbd>Зажать колесо</kbd></span></div>
-      <div class="row">Приближение <kbd>Колесо</kbd></div>
-      <div class="row">Сменить освещение <kbd>L</kbd></div>
-      <div class="row">Фоторежим / интерфейс <span><kbd>F</kbd> <kbd>H</kbd></span></div>
-      <div class="row">Сброс камеры / пауза <span><kbd>R</kbd> <kbd>Esc</kbd></span></div>
-      <p><span class="blocked-tip">Янтарный знак</span> — цель вне сектора или линия огня перекрыта. Доверни корабль, удерживая кнопку мыши. <span class="broken-tip">Красный крест</span> — башня разрушена. После пробоя щита целься в двигатели и турели. Курсовое бьёт вдоль носа. Обзор — Alt + ЛКМ или Z и C, масштаб — − и +.</p>
+      <div class="control-tabs" role="group" aria-label="Группы управления">
+        <button type="button" aria-pressed="true">Полёт</button>
+        <button type="button" aria-pressed="false">Огонь</button>
+        <button type="button" aria-pressed="false">Камера</button>
+        <button type="button" aria-pressed="false">Сектор</button>
+      </div>
+      <div class="bindings">
+        <div class="row">Тяга / реверс <span><kbd>W</kbd> <kbd>S</kbd></span></div>
+        <div class="row">Поворот корпуса <span><kbd>A</kbd> <kbd>D</kbd></span></div>
+        <div class="row">Боковые двигатели <span><kbd>Q</kbd> <kbd>E</kbd></span></div>
+        <div class="row">Форсаж / торможение <span><kbd>Shift</kbd> <kbd>X</kbd></span></div>
+        <div class="row">Пауза <kbd>Esc</kbd></div>
+      </div>
+      <div class="bindings" hidden>
+        <div class="row">Наведение башен <kbd>Мышь</kbd></div>
+        <div class="row">Все турели / кормовая <span><kbd>ЛКМ</kbd> <kbd>ПКМ</kbd></span></div>
+        <div class="row">Курсовое орудие <kbd>Пробел</kbd></div>
+      </div>
+      <div class="bindings" hidden>
+        <div class="row">Вращение камеры <span><kbd>Зажать колесо</kbd></span></div>
+        <div class="row">Приближение <kbd>Колесо</kbd></div>
+        <div class="row">Сменить освещение <kbd>L</kbd></div>
+        <div class="row">Фоторежим / интерфейс <span><kbd>F</kbd> <kbd>H</kbd></span></div>
+        <div class="row">Сброс камеры <kbd>R</kbd></div>
+      </div>
+      <div class="bindings" hidden>
+        <div class="row">Карта и выбор цели <kbd>M</kbd></div>
+        <div class="row">Осмотр, архив, стыковка <kbd>G</kbd></div>
+        <div class="row">Разведка с буром <kbd>ПКМ</kbd></div>
+        <div class="row">Бурение <kbd>ЛКМ</kbd></div>
+        <div class="row">Захват груза <kbd>Удерживать V</kbd></div>
+        <div class="row">Ведомость трюма <kbd>I</kbd></div>
+      </div>
+      <p class="fire-tip" hidden><span class="blocked-tip">Янтарный знак</span> — цель вне сектора или линия огня перекрыта. Доверни корабль, удерживая кнопку мыши. <span class="broken-tip">Красный крест</span> — башня разрушена. После пробоя щита целься в двигатели и турели. Курсовое бьёт вдоль носа.</p>
+      <p class="camera-tip" hidden>Для обзора используй также Alt + ЛКМ или Z и C. Масштаб меняется клавишами − и +.</p>
     </section>
     <section data-panel="settings">
-      <label class="row">Громкость эффектов <output id="sfxValue"></output></label>
+      <label class="row" for="sfx">Громкость эффектов <output id="sfxValue"></output></label>
       <input id="sfx" aria-label="Громкость эффектов" type="range" min="0" max="100">
-      <label class="row">Громкость музыки <output id="musicValue"></output></label>
+      <label class="row" for="music">Громкость музыки <output id="musicValue"></output></label>
       <input id="music" aria-label="Громкость музыки" type="range" min="0" max="100">
+      <label class="row" for="ambient">Окружение <output id="ambientValue"></output></label>
+      <input id="ambient" aria-label="Окружение" type="range" min="0" max="100">
+      <label class="row">Сжатый диапазон <input type="checkbox" id="compact"></label>
       <label class="row">Звук <input type="checkbox" id="enabled"></label>
       <label class="row">Освещение <select id="orbit" aria-label="Освещение"><option value="blue">Синяя орбита</option><option value="amber">Янтарный пояс</option></select></label>
       <label class="row">Трассировка лучей <input type="checkbox" id="tracing"></label>
       <label class="row">Тряска камеры <input type="checkbox" id="shake"></label>
+      <button data-action="defaults">Вернуть исходные настройки</button>
+      <small class="credits">Звук · Kenney и Synth-thetic · CC0 1.0</small>
     </section>
-    <section data-panel="pause">
-      <button class="wide primary" data-action="resume"><svg><use href="#play"/></svg>Продолжить</button>
-      <button class="wide" data-action="controls"><svg><use href="#keyboard"/></svg>Управление</button>
-      <button class="wide" data-action="settings"><svg><use href="#gear"/></svg>Настройки</button>
-      <button class="wide" data-action="home"><svg><use href="#arrow"/></svg>В меню</button>
+    <section data-panel="pause" class="choices">
+      <button class="on" data-action="resume">Продолжить</button>
+      <button data-action="controls">Управление</button>
+      <button data-action="settings">Настройки</button>
+      <button data-action="home">В главное меню</button>
+    </section>
+    <section data-panel="replace">
+      <p>Новая игра заменит сохранённую кампанию в этом браузере. Текущий корабль, груз и открытия будут потеряны.</p>
+      <div class="choices">
+        <button class="on" data-action="close">Отмена</button>
+        <button data-action="replace">Начать заново</button>
+      </div>
+    </section>
+    <section data-panel="recovery">
+      <p id="loss"></p>
+      <div class="choices">
+        <button class="on" data-action="rescue">Вызвать буксир</button>
+        <button data-action="home">В главное меню</button>
+      </div>
     </section>
     <section data-panel="result">
       <p id="summary"></p>
-      <button class="wide primary" data-action="start"><svg><use href="#retry"/></svg>Ещё раз</button>
-      <button class="wide" data-action="home"><svg><use href="#arrow"/></svg>В меню</button>
+      <div class="choices">
+        <button class="on" data-action="start">Ещё раз</button>
+        <button data-action="home">В главное меню</button>
+      </div>
     </section>
-    <button class="wide" id="back" data-action="close"><svg><use href="#arrow"/></svg>Назад</button>
+    <button id="back" data-action="close"><kbd>Esc</kbd> <span>Назад</span></button>
   </dialog>
+  <div id="disk" hidden role="alert"><span></span> <button data-action="retry">Повторить</button></div>
   <div id="error" hidden></div>
   <script type="module" src="/src/main.js"></script>
 </body>

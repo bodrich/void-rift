@@ -22,7 +22,15 @@ export class Photo {
       if(burst.visible&&burst.userData.scale>2)
         this.points.push({name:'Взрыв',position:burst.position.clone()})
     }
-    this.points.push({name:'Станция «Атлас»',position:view.orbit.station.position.clone()})
+    if(game.sector){
+      const p=game.player,d=o=>Math.hypot(o.x-p.x,o.z-p.z)
+      const all=game.points.filter(o=>o.type!=='patrol').sort((a,b)=>d(a)-d(b))
+      for(const o of all){
+        const station=o.type==='station'
+        const name=o.type==='ruin'&&!o.visited?'Неизвестный сигнал':o.name
+        this.points.push({name:o.id+' · '+name,position:new T.Vector3(o.x,station?-7:0,o.z),landmark:true,gate:o.id==='G1'})
+      }
+    }else this.points.push({name:'Станция «Атлас»',position:view.orbit.station.position.clone()})
     this.points.push({name:'Верфь «Кеплер»',position:view.orbit.yard.position.clone(),yard:true})
     this.bearing=view.bearing
     this.inclination=view.inclination
@@ -36,13 +44,13 @@ export class Photo {
     const point=this.points[this.index]
     select('subject').textContent=point.name
     this.center=point.position
-    this.station=this.index>=this.points.length-2
+    this.station=point.landmark||point.yard||(!this.game.sector&&this.index===this.points.length-2)
     this.dirty=true
   }
   next(){
     this.index=(this.index+1)%this.points.length
     this.refresh()
-    this.range=this.points[this.index].yard?57:this.station?36:this.index===0?12:8.7
+    this.range=this.points[this.index].gate?85:this.points[this.index].yard?57:this.station?36:this.index===0?12:8.7
   }
   turn(x,y){
     this.bearing-=x*.006
@@ -50,7 +58,7 @@ export class Photo {
     this.dirty=true
   }
   zoom(amount){
-    this.range=T.MathUtils.clamp(this.range*Math.exp(amount*.0012),this.station?12:5.7,68)
+    this.range=T.MathUtils.clamp(this.range*Math.exp(amount*.0012),this.station?8:5.7,this.station?136:68)
     this.dirty=true
   }
   render(){
@@ -63,6 +71,7 @@ export class Photo {
     c.lookAt(this.center)
     c.updateMatrixWorld()
     v.orbit.animate(g.time,c)
+    if(g.sector)v.atlas.update(g,c,g.time,true)
     o.update(v,g.player,g.time)
     o.angle.value=Math.max(.13,Math.abs(Math.sin(elevation)))
     o.focus.value=radius

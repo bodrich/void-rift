@@ -9,6 +9,7 @@ const titanium=[0x687586,3],clad=[0xb0ac9b,3],glass=[0x1c5076,2]
 const pair=(x,start,end,width,r=width)=>[-x,x].map(x=>({x,start,end,width,r}))
 const ports=(x,y,z)=>[-x,x].map(x=>({x,y,z}))
 const profiles={
+  empty:{trunnion:0,muzzle:0,recoil:0,barrels:[]},
   laser:{trunnion:.42,muzzle:1.339,ports:ports(.205,0,-1.339),
     barrels:[...pair(.205,.37,.87,.17,.205),...pair(.205,.87,1.339,.145)]},
   bullet:{trunnion:.426,muzzle:1.413,ports:[{x:0,y:0,z:-1.413}],
@@ -22,6 +23,7 @@ const profiles={
 const variants=new Map()
 export function turretProfile(kind,item){
   const style=kind==='player'?item.kind:'hostile'
+  if(style==='empty')return profiles.empty
   const power=item?.damageLevel||1,rate=item?.rateLevel||1
   const key=style+'-'+power+'-'+rate
   if(!variants.has(key)){
@@ -36,6 +38,15 @@ export function turretProfile(kind,item){
 }
 
 export function addTurret(b,item){
+  if(item.empty){
+    b.hub(0,-.065,0,.45,.115,iron,20)
+    b.hub(0,.045,0,.394,.025,black,20)
+    for(let i=0;i<8;i++){
+      const a=i*Math.PI/4
+      b.hub(.406*Math.sin(a),.05,.406*Math.cos(a),.023,.022,titanium,6)
+    }
+    return
+  }
   const {kind,damageLevel:power,rateLevel:rate,color}=item
   const lamp=[color,1]
   b.hub(0,-.08,0,.435,.192,black,32)
@@ -80,6 +91,12 @@ export function addTurret(b,item){
 // All vertices relative to the axis of elevation. Translating this group
 // along its tilted local Z gives the recoil stroke without sliding the ring.
 export function addBarrels(b,item){
+  if(item.empty){
+    // A flush service cap keeps the anchor visible for inspection.
+    b.hub(0,.07,0,.31,.028,steel,8)
+    for(const s of [-1,1])b.box(s*.089,.1,0,.044,.012,.267,black)
+    return
+  }
   const {kind,damageLevel:power,color}=item
   const lamp=[color,1]
   for(const s of [-1,1]){
@@ -199,9 +216,11 @@ function generator(b,{kind,color,level},z){
 // Kept outside the precomputed voxel grid, so browsing the hold does not
 // rebuild a 10 MiB texture on every change.
 export function addFittings(b,loadout){
-  addPrimary(b,loadout.gun)
-  generator(b,loadout.shield,-2.22)
-  generator(b,loadout.repair,-1.09)
+  if(!loadout.gun.empty)addPrimary(b,loadout.gun)
+  else b.shell(0,[[-6.85,.247,.15,.46],[-6.54,.349,.15,.54],[-5.5,.335,.15,.613]],steel)
+  if(!loadout.shield.empty)generator(b,loadout.shield,-2.22)
+  if(!loadout.repair.empty)generator(b,loadout.repair,-1.09)
+  if(loadout.drill)addDrillFrame(b)
   const {color,level,nozzles}=loadout.engine
   for(const side of [-1,1]){
     for(let i=1;i<level;i++){
@@ -220,4 +239,49 @@ export function addFittings(b,loadout){
       b.box(side*2.298,0,5.123,1.563,.89,.526,iron)
     }
   }
+}
+
+// The two forward sockets carry a raised turntable. Coolant pipes run aft
+// to a separate finned exchanger in the third socket.
+function addDrillFrame(b){
+  const amber=[0xffa535,1]
+  b.hub(0,1.22,-2.8,.653,.22,iron,24)
+  b.hub(0,1.41,-2.8,.607,.064,amber,24)
+  b.hub(0,1.47,-2.8,.611,.083,titanium,24)
+  for(const side of [-1,1]){
+    b.hub(side*1.22,1.06,-2.16,.445,.207,steel)
+    b.shell(0,[[-3.021,.31,1.13,1.457,side*.53],[-2.55,.394,1.13,1.42,side*.921],
+      [-2.05,.35,1.127,1.34,side*1.203]],ochre)
+    b.tube(side*1.353,1.122,-2.33,2.333,.108,.108,iron,10)
+    b.tube(side*1.353,1.18,-2.259,2.333,.066,.066,titanium,8)
+    for(let i=0;i<9;i++)b.tube(side*1.353,1.122,-2+i*.49,-1.929+i*.49,.143,.143,i%3?black:ochre,10)
+    b.box(side*.796,1.12,2.31,1.41,.216,.219,iron)
+    b.box(side*.791,1.231,2.31,1.33,.035,.043,amber)
+  }
+  b.box(0,1.22,2.774,1.165,.301,1.237,iron)
+  for(let i=0;i<10;i++){
+    b.box(0,1.44,2.239+i*.113,1.072,.242,.071,i%3?steel:titanium)
+    b.box(0,1.523,2.239+i*.113,.767,.074,.079,i%3?black:amber)
+  }
+}
+
+// Local origin is the bearing on the deck. The violet focusing core and its
+// animated beam share the same lens centre at (0,0,-1.68).
+export function addDrillHead(b){
+  const core=[0x89feff,1],rim=[0xb177ff,1]
+  b.tube(0,0,-1.51,.612,.277,.409,black,16)
+  b.tube(0,0,-.79,.437,.4,.431,ochre,12)
+  for(const side of [-1,1]){
+    b.box(.411*side,0,-.178,.222,.477,1.06,steel,.26)
+    b.box(.526*side,0,-.158,.052,.104,.727,core)
+    b.box(.29*side,.31,-.19,.17,.14,.689,titanium)
+  }
+  for(let i=0;i<8;i++){
+    const z=-.83-i*.086
+    b.tube(0,0,z-.061,z,.358,.358,i%3?steel:rim,16)
+  }
+  b.tube(0,0,-1.608,-1.462,.363,.418,titanium,16)
+  b.tube(0,0,-1.638,-1.605,.319,.319,black,16)
+  b.tube(0,0,-1.659,-1.637,.27,.27,rim,16)
+  b.tube(0,0,-1.68,-1.658,.17,.234,core,16)
 }

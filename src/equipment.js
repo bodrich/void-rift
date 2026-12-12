@@ -141,3 +141,11 @@ export function resolveLoadout(fit){
   return result
 }
 export const defaultLoadout=()=>resolveLoadout(createFit())
+
+// Waves and free flight can still use a saved 0.6.1 demonstration fit.
+// It is deliberately unrelated to ownership in a sector campaign.
+export function demoLoadout(){
+  let saved
+  try {saved=JSON.parse(localStorage.getItem('void-rift-equipment-v1'))} catch {}
+  return resolveLoadout(createFit(saved))
+}

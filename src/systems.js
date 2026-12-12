@@ -9,6 +9,7 @@ export const MOUNTS={
 export function engineLayout(kind,nozzles=4){
   if(kind==='scout')return [[0,0,2.66,.765],[-1.295,0,1.841,.312],[1.295,0,1.841,.312]]
   if(kind==='heavy')return [[0,0,2.66,.765],[-1.82,0,3.062,.53],[1.82,0,3.062,.53]]
+  if(nozzles===0)return []
   return [-1,1].flatMap(s=>{
     if(nozzles===2)return [[s*2.087,0,5.74,.846]]
     if(nozzles===8)return [[s*.47,0,5.43,.299],[s*1.17,0,5.44,.299],
@@ -33,14 +34,15 @@ export function systems(kind,scale,angle,loadout){
   }
   const turrets=MOUNTS[kind].map((position,i)=>{
     const [x,y,z]=position,yaw=i===2?Math.PI:0
-    return {...part('turret',i,position,30,.65),
-      yaw,elevation:0,angle:angle+yaw,kick:0,
+    const empty=!!loadout?.turrets[i].empty
+    return {...part('turret',i,position,empty?0:30,.65),
+      empty,yaw,elevation:0,angle:angle+yaw,kick:0,
       cooldown:0,cycle:loadout?.turrets[i].interval??0}
   })
   const engines=engineLayout(kind,loadout?.engine.nozzles).map((pos,i)=>
     part('engine',i,pos,24,Math.max(.52,pos[3]*1.65)))
   const rcs=rcsLayout(kind).map((pos,i)=>part('rcs',i,pos,14,.47))
-  return {turrets,engines,rcs,parts:[...turrets,...engines,...rcs],disabled:0}
+  return {turrets,engines,rcs,parts:[...turrets.filter(t=>!t.empty),...engines,...rcs],disabled:0}
 }
 
 // Use the same projected footprints for the reticle and damage. Test the
@@ -70,9 +72,10 @@ export function restore(p,dt){
   const {repair,shield}=p.loadout
   p.sinceHit+=dt
   if(p.sinceHit>=shield.delay)p.shield=Math.min(shield.capacity,p.shield+shield.regen*dt)
-  if(repair&&p.sinceHit>=repair.delay){
-    const amount=repair.regen*dt
-    p.hp=Math.min(p.max,p.hp+amount)
-    for(const part of p.parts)part.hp=Math.min(part.max,part.hp+amount)
+  if(repair&&!repair.empty&&p.sinceHit>=repair.delay){
+    const interval=dt*(p.hp<p.max*.3?(repair.emergency??1):1)
+    p.hp=Math.min(p.max,p.hp+repair.regen*interval)
+    const service=(repair.service??repair.regen)*interval
+    for(const part of p.parts)part.hp=Math.min(part.max,part.hp+service)
   }
 }

@@ -1,0 +1,283 @@
+import * as T from 'three'
+import {distance,clamp} from './flight.js'
+import {MINERALS} from './cargo.js'
+import {resale} from './inventory.js'
+import {Manifest,cargoName,sockets} from './manifest.js'
+import {veinOverlay,salvageKit,CuttingBeam} from './mining-fx.js'
+
+const tau=Math.PI*2
+const cyan='#78f8ff',warm='#ffdc8d',error='#ff906f'
+const oreTint=item=>MINERALS[item.kind]?.color??cyan
+const zHeight=(drop,lock)=>lock?.drop===drop ? .23-1.02*lock.progress**2 : .23
+const metres=d=>Math.round(d*20)+' м'
+const visible=(v,p,r=0)=>!p.behind&&p.x+r>0&&p.y+r>0&&p.x-r<v.w&&p.y-r<v.h
+
+function sweetSpot(p,r,time){
+  const size=clamp(r*.23,6,18)
+  return {x:p.x+r*.48*Math.cos(time*1.55),y:p.y+r*.39*Math.sin(time*2.04+.5),size}
+}
+
+function bracket(ctx,p,r,color,selected){
+  ctx.save()
+  ctx.translate(p.x,p.y)
+  ctx.strokeStyle=color
+  ctx.lineWidth=selected?2:1.2
+  ctx.beginPath()
+  for(let i=0;i<4;i++){
+    ctx.moveTo(r*.48,-r);ctx.lineTo(r,-r);ctx.lineTo(r,-r*.48)
+    ctx.rotate(Math.PI/2)
+  }
+  ctx.stroke()
+  ctx.restore()
+}
+
+function arc(ctx,p,r,k,color,width=2){
+  ctx.beginPath()
+  ctx.arc(p.x,p.y,r,-Math.PI/2,-Math.PI/2+tau*k)
+  ctx.lineWidth=width;ctx.strokeStyle=color;ctx.stroke()
+}
+
+function label(ctx,view,p,lines,tint,bars=[]){
+  ctx.font='500 12px "IBM Plex Mono",monospace'
+  const longest=Math.max(...lines.map(l=>ctx.measureText(l).width))
+  const w=Math.min(view.w-16,Math.ceil(longest)+22),h=lines.length*17+14+bars.length*6
+  // Keep the contact, laser path and central instruments visible.
+  const left=p.x<view.w/2
+  const room=left?p.x:view.w-p.x
+  const x=clamp(left?p.x-w-39:p.x+39,8,view.w-w-8)
+  const above=p.y>h+Math.max(115,view.h*.2)
+  const shift=room<w+68?Math.min(119,view.h*.145):0
+  const y=clamp(shift?(above?p.y-h-shift:p.y+shift):p.y-h/2,
+    44,Math.max(44,view.h-h-Math.min(128,.15*view.h)))
+  ctx.shadowBlur=0
+  ctx.fillStyle='rgba(2,8,23,.89)'
+  ctx.fillRect(x,y,w,h)
+  ctx.fillStyle=tint
+  ctx.fillRect(x,y,2,h)
+  ctx.textAlign='left'
+  for(let i=0;i<lines.length;i++){
+    ctx.fillStyle=i?'#edf7ff':tint
+    ctx.fillText(lines[i],x+11,y+18+17*i,w-21)
+  }
+  bars.forEach(([fraction,color],i)=>{
+    const top=y+h-(bars.length-i)*6-4
+    ctx.fillStyle='#354360'
+    ctx.fillRect(x+10,top,w-20,2)
+    ctx.fillStyle=color
+    ctx.fillRect(x+10,top,(w-20)*clamp(fraction,0,1),2)
+  })
+}
+
+export class MiningView {
+  sheet=new Manifest()
+  pickRay=new T.Raycaster()
+  kit=salvageKit()
+  debris=[]
+  surfaces=[]
+  root=new T.Group()
+  hover={}
+  constructor(view){
+    this.view=view
+    view.miningView=this
+    this.beam=new CuttingBeam(view.glow)
+    this.root.add(this.beam)
+    view.scene.add(this.root)
+  }
+  prepare(batch){
+    const first=this.surfaces[0]=veinOverlay('scheelite')
+    first.geometry=this.view.atlas.stones.get('Y1-1').geometry
+    const sample=new T.Mesh(this.kit.geometries.container,this.kit.material)
+    sample.frustumCulled=false
+    batch.add(first,sample)
+  }
+  get open(){return this.sheet.open}
+  toggle(game){this.sheet.toggle(game)}
+  clear(){
+    this.hover={}
+    this.root.visible=this.beam.visible=false
+    for(const shell of this.surfaces)shell?.removeFromParent()
+    if(this.open)this.sheet.dialog.close()
+  }
+  pick(game,cursor){
+    const g=game.mining,v=this.view
+    const hit=this.hover={}
+    if(!g)return hit
+    let nearest=Infinity
+    for(const drop of game.campaign.loot){
+      if(drop.expires<=game.time||distance(drop,game.player)>31)continue
+      const p=v.project(drop.x,drop.z,.23)
+      const d=Math.hypot(p.x-cursor.x,p.y-cursor.y)
+      if(visible(v,p)&&d<nearest&&d<clamp(p.px*.66,25,56)){
+        hit.lootId=drop.id
+        nearest=d
+      }
+    }
+    if(!game.player.loadout.drill||v.pick?.target)return hit
+    this.pickRay.setFromCamera({x:cursor.x/v.w*2-1,y:1-cursor.y/v.h*2},v.camera)
+    // Only solid meshes in the radar footprint participate in picking.
+    // Sparks, mineral overlays and translucent sprites cannot catch clicks.
+    let depth=Infinity
+    for(const rock of game.obstacles(game.player,game.player,31)){
+      if(!rock.field||distance(rock,game.player)>31)continue
+      const mesh=v.atlas?.stones.get(rock.id)
+      if(!mesh?.visible)continue
+      const p=v.project(rock.x,rock.z)
+      const r=p.px*rock.r
+      if(p.behind||Math.hypot(cursor.x-p.x,cursor.y-p.y)>r*1.65)continue
+      const first=this.pickRay.intersectObject(mesh,false)[0]
+      if(!first||first.distance>=depth)continue
+      depth=first.distance
+      hit.rockId=rock.id
+      hit.hit=first.point
+      const q=sweetSpot(p,r,game.time)
+      hit.precise=Math.hypot(cursor.x-q.x,cursor.y-q.y)<=q.size
+    }
+    return hit
+  }
+  update(game){
+    const v=this.view,g=game.mining,t=game.time
+    this.root.visible=!!g
+    if(!g)return
+    const {contact,lock}=g
+    const target=contact?.hit??this.hover.hit
+    const mount=v.hero.userData.drill
+    this.beam.visible=false
+    if(mount){
+      if(target){
+        const local=v.hero.worldToLocal(new T.Vector3(target.x,target.y??0,target.z)).sub(mount.position)
+        mount.rotation.set(Math.atan2(local.y,Math.hypot(local.x,local.z)),
+          Math.atan2(-local.x,-local.z),0,'YXZ')
+      }else mount.rotation.set(0,0,0)
+      if(contact&&v.hero.visible){
+        const start=mount.localToWorld(new T.Vector3(0,0,-1.68))
+        const end=new T.Vector3(target.x,target.y??0,target.z)
+        this.beam.aim(start,end,t,game.campaign.veins[contact.rock.id].progress,v.reducedMotion)
+      }
+    }
+    g.visible.clear()
+    for(const [i,vein] of g.veins.entries()){
+      const r=g.rocks.get(vein.id),stone=v.atlas?.stones.get(r.id)
+      const p=v.project(r.x,r.z)
+      if(stone?.visible&&visible(v,p,r.r*p.px*1.35))g.visible.add(r.id)
+      const fade=clamp((52-distance(r,game.player))/14,0,1)
+      const active=fade>0&&stone?.visible&&vein.sections>0
+      if(!active){
+        if(this.surfaces[i])this.surfaces[i].visible=false
+        continue
+      }
+      const shell=this.surfaces[i]??=veinOverlay(vein.kind)
+      shell.visible=true
+      shell.geometry=stone.geometry
+      if(shell.parent!==stone)stone.add(shell)
+      const u=shell.material.uniforms
+      u.strength.value=fade*(.66+.34*vein.sections/vein.total)
+      u.progress.value=vein.progress
+      if(contact?.rock.id===r.id)u.impact.value.set(target.x,target.y??0,target.z,1)
+      else u.impact.value.w=0
+    }
+    let n=0
+    for(const drop of game.campaign.loot){
+      const d=distance(drop,game.player)
+      if(d>60)continue
+      const key=drop.item.type==='mineral'?drop.item.kind:'container'
+      const geometry=this.kit.geometries[key]
+      if(!this.debris[n]){
+        const obj=new T.Mesh(geometry,this.kit.material)
+        this.root.add(obj)
+        this.debris.push(obj)
+      }
+      const obj=this.debris[n++]
+      obj.visible=true
+      obj.geometry=geometry
+      obj.scale.setScalar(clamp((60-d)/16,0,1))
+      obj.position.set(drop.x,zHeight(drop,lock),drop.z)
+      obj.rotation.set(.34+t*.21,t*.53+drop.expires,.57*Math.sin(.72*t))
+    }
+    while(n<this.debris.length)this.debris[n++].visible=false
+  }
+  hud(game,cursor,ctx){
+    const v=this.view,g=game.mining,p=game.player
+    const {lock,contact}=g
+    ctx.save()
+    ctx.shadowColor='#000619'
+    ctx.shadowBlur=3
+    let active
+    for(const drop of game.campaign.loot){
+      const d=distance(drop,p)
+      if(d>31)continue
+      const pos=v.project(drop.x,drop.z,zHeight(drop,lock))
+      if(!visible(v,pos))continue
+      const selected=lock?lock.drop===drop:drop.id===this.hover.lootId
+      const remaining=drop.expires-game.time
+      const color=remaining<60?error:oreTint(drop.item)
+      const r=clamp(pos.px*.52,8,46)
+      bracket(ctx,pos,r,color,selected)
+      if(!selected){
+        ctx.font='500 11px "IBM Plex Mono",monospace'
+        ctx.fillStyle=color;ctx.textAlign='center'
+        ctx.fillText(remaining<60?Math.ceil(remaining)+' с':'V',pos.x,pos.y-r-6)
+      }else{
+        active=drop
+        if(lock)arc(ctx,pos,r+5,lock.progress,cyan,2.8)
+      }
+    }
+    for(const vein of g.veins){
+      if(!vein.scanned||!vein.sections||!g.visible.has(vein.id))continue
+      const r=g.rocks.get(vein.id)
+      if(distance(r,p)>31)continue
+      const pos=v.project(r.x,r.z)
+      ctx.fillStyle=MINERALS[vein.kind].color
+      ctx.font='500 11px "IBM Plex Mono",monospace'
+      ctx.textAlign='center'
+      ctx.fillText('◇ '+vein.id,pos.x,pos.y-pos.px*r.r-7)
+    }
+    const feedback=g.until>game.time?g.message:''
+    if(active&&!contact){
+      const item=active.item
+      const d=distance(p,active)
+      const reason=lock?'Держите V · '+Math.floor(lock.progress*100)+'%':d>14?'Подойдите на 280 м':
+        game.blocked(p,active)?'Путь перекрыт':g.free<item.volume?'Не хватает места':'Удерживайте V'
+      const ore=item.type==='mineral'
+      const time=Math.max(0,Math.ceil(active.expires-game.time))
+      const lines=[cargoName(item)+(ore?' ×'+item.quantity:'')+' · '+metres(d),
+        (ore?'':sockets(item)+' · ')+'Объём '+item.volume+' · '+resale(item)+' CR',
+        reason+' · '+Math.floor(time/60)+':'+String(time%60).padStart(2,'0')]
+      if(feedback)lines.push(feedback)
+      label(ctx,v,cursor,lines,time<=60?error:oreTint(item))
+    }else if(p.loadout.drill&&this.hover.rockId){
+      const r=g.rocks.get(this.hover.rockId)
+      const vein=game.campaign.veins[r.id]
+      const pos=v.project(r.x,r.z)
+      const size=r.r*pos.px
+      const status=g.obstruction(r,this.hover.hit)
+      const color=status?error:MINERALS[vein.kind].color
+      const range=metres(distance(p,this.hover.hit))
+      bracket(ctx,pos,size*1.1,color,true)
+      const lines=[],bars=[]
+      if(vein){
+        const ore=MINERALS[vein.kind]
+        lines.push(ore.name+' · '+range)
+        if(vein.scanned)lines.push('Секций '+vein.sections+' · '+ore.price+' CR/ед. · Свободно '+g.free)
+        else lines.push('ПКМ · Осмотреть')
+        if(!status){
+          const q=sweetSpot(pos,size,game.time)
+          const accurate=this.hover.precise
+          ctx.fillStyle=accurate?'#99fff781':'#fffeb533'
+          ctx.beginPath();ctx.arc(q.x,q.y,q.size,0,tau);ctx.fill()
+          arc(ctx,q,q.size,1,accurate?cyan:warm,1.25)
+          const bonus=vein.progress?vein.precise>=vein.progress*.7:accurate
+          lines.push((contact?'Бурение '+Math.floor(vein.progress*100)+'%':'ЛКМ · Бурить')+
+            ' · Выход '+(bonus?'2 + 1':'2'))
+          if(g.free<(bonus?3:2))lines.push('Мало места · груз останется снаружи')
+          if(contact||vein.progress){
+            lines.push('Нагрев '+Math.round(g.heat*100)+'% · Точность '+Math.round(100*vein.precise/(vein.progress||1))+'%')
+            bars.push([vein.progress,cyan],[g.heat,g.heat>.8?error:warm])
+          }
+        }else lines.push(status)
+      }else lines.push((game.campaign.scanned[r.id]?'Ценной жилы нет':'Камень · ПКМ для осмотра')+' · '+range)
+      if(feedback&&!lines.some(s=>s.includes(feedback)))lines.push(feedback)
+      label(ctx,v,cursor,lines,color,bars)
+    }else if(feedback)label(ctx,v,cursor,[feedback],cyan)
+    ctx.restore()
+  }
+}

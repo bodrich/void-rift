@@ -1,0 +1,189 @@
+import * as T from 'three'
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
+import {MINERALS} from './cargo.js'
+import {lighting,lightShader} from './lighting.js'
+
+// Fold the luminous material over the actual triangulated rock. The pass
+// shares the current LOD's vertices, so the ore never floats off a facet.
+export function veinOverlay(kind){
+  const material=new T.ShaderMaterial({
+    transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,
+    polygonOffsetUnits:-1,blending:T.AdditiveBlending,
+    uniforms:{
+      tint:{value:new T.Color(MINERALS[kind].color)},species:{value:Object.keys(MINERALS).indexOf(kind)},
+      impact:{value:new T.Vector4()},progress:{value:0},strength:{value:1}
+    },
+    vertexShader:`
+      varying vec3 rock,world;
+      void main(){
+        rock=position;
+        world=(modelMatrix*vec4(position,1.)).xyz;
+        gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
+      }`,
+    fragmentShader:`
+      varying vec3 rock,world;
+      uniform vec3 tint;
+      uniform int species;
+      uniform vec4 impact;
+      uniform float progress,strength;
+      float seam(float x,float width){
+        float aa=clamp(fwidth(x),.004,.13);
+        return 1.-smoothstep(width,width+aa,abs(x));
+      }
+      void main(){
+        vec3 p=normalize(rock);
+        float grain=sin(p.y*27.+p.z*8.)*sin(p.x*37.-p.z*29.);
+        float fault=p.x+.16*sin(p.y*5.+p.z*3.)+.047*sin(p.z*17.)+.025*grain;
+        float band=1.-smoothstep(.13,.48,abs(fault));
+        float light;
+        if(species==0){
+          float transverse=abs(fract(p.z*3.6-p.y*2.+.43*p.x+.11*grain)-.5);
+          light=band*(.15+seam(transverse,.17)*.94)+.55*seam(fault,.024);
+        }else if(species==1){
+          float plates=fract(1.8*p.z-2.9*p.y-1.1*p.x+.03*grain);
+          light=band*(.04+seam(plates-.28,.075)*1.85)+1.25*seam(abs(fault)-.28,.024);
+        }else if(species==2){
+          vec3 grit=fract(p*5.+.12*grain)-.5;
+          light=band*(.12+seam(length(grit),.27)*1.9)+.68*seam(fault,.012);
+        }else{
+          float fork=abs(fault)-.056-.268*smoothstep(-.37,.44,p.z);
+          light=band*.26+seam(fork,.036)*1.68+.35*seam(fork,.089);
+        }
+        vec3 hot=world-impact.xyz;
+        float radial=length(hot);
+        float fracture=sin(dot(hot,vec3(17.,8.,-12.))+grain*.92)*.47;
+        float crack=seam(fracture,.023+progress*.047)*(1.-smoothstep(.03,.3+progress*.95,radial));
+        vec3 color=tint*light*strength;
+        color+=vec3(2.9,.63,.063)*impact.w*(crack+.9*exp(-6.7*radial));
+        gl_FragColor=vec4(color,1.);
+      }`
+  })
+  const shell=new T.Mesh(undefined,material)
+  shell.renderOrder=1
+  return shell
+}
+
+function salvageGeometry(kind){
+  const pieces=[]
+  function piece(geometry,color,x,y,z,rx=0,rz=0){
+    if(geometry.index)geometry=geometry.toNonIndexed()
+    geometry.deleteAttribute('uv')
+    geometry.rotateX(rx).rotateZ(rz).translate(x,y,z)
+    geometry.computeVertexNormals()
+    const count=geometry.attributes.position.count
+    const colors=new T.BufferAttribute(new Float32Array(count*3),3)
+    const c=new T.Color(color)
+    for(let i=0;i<count;i++)colors.setXYZ(i,c.r,c.g,c.b)
+    geometry.setAttribute('color',colors)
+    pieces.push(geometry)
+  }
+  const box=(x,y,z,w,h,d,color)=>piece(new T.BoxGeometry(w,h,d),color,x,y,z)
+  if(kind==='container'){
+    box(0,0,0,.72,.42,.42,0x485a74)
+    for(const side of [-1,1]){
+      box(.244*side,0,0,.066,.46,.46,0xa2adc0)
+      box(.33*side,0,0,.042,.44,.45,0x142334)
+      box(0,0,.21*side,.33,.085,.02,0x51f5ff)
+      box(0,.21*side,0,.12,.019,.3,0xffb749)
+    }
+  }else{
+    const color=MINERALS[kind].color
+    piece(new T.DodecahedronGeometry(.26),0x455269,0,-.062,0)
+    if(kind==='sperrylite'){
+      for(let i=0;i<9;i++){
+        const a=i*2.4
+        piece(new T.OctahedronGeometry(.147),color,.2*Math.cos(a),.12*Math.sin(2*a),.23*Math.sin(a),a,a)
+      }
+    }else{
+      const n=kind==='atlas'?2:4
+      for(let i=0;i<n;i++){
+        const side=i-(n-1)/2
+        const h=.56-.09*Math.abs(side)
+        const geometry=kind==='tantalite'?new T.BoxGeometry(.094,h,.34):
+          new T.CylinderGeometry(.035,.111,h,5)
+        piece(geometry,color,.132*side,.097,.087*Math.sin(i*4),.17*side,-.34*side)
+      }
+    }
+  }
+  return mergeGeometries(pieces)
+}
+
+export function salvageKit(){
+  const geometries=Object.fromEntries([...Object.keys(MINERALS),'container'].map(k=>[k,salvageGeometry(k)]))
+  const material=new T.ShaderMaterial({
+    vertexColors:true,uniforms:lighting,
+    vertexShader:`
+      varying vec3 c,n,w;
+      void main(){
+        w=(modelMatrix*vec4(position,1.)).xyz;
+        n=mat3(modelMatrix)*normal;
+        c=color;
+        gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);
+      }`,
+    fragmentShader:lightShader+`
+      varying vec3 c,n,w;
+      void main(){
+        vec3 N=normalize(n),V=normalize(cameraPosition-w),L=fromStar(w);
+        float rim=pow(1.-max(dot(N,V),0.),2.);
+        float glint=pow(max(dot(reflect(-L,N),V),0.),12.);
+        float emit=smoothstep(.48,.75,max(max(c.r,c.g),c.b));
+        vec3 col=c*(.34+.49*max(N.y,0.)+.38*rim+.66*emit);
+        col+=directSun()*(glint*.82+max(0.,dot(N,L))*.74*c);
+        col+=planetBounce()*rim*.37;
+        gl_FragColor=vec4(col,1.);
+      }`
+  })
+  return {material,geometries}
+}
+
+// This visible beam belongs exclusively to the cutting head. The unmodelled
+// pickup below the keel is communicated by the moving cargo and the HUD.
+export class CuttingBeam extends T.Group{
+  constructor(texture){
+    super()
+    const material={transparent:true,blending:T.AdditiveBlending,depthWrite:false}
+    const beam=new T.CylinderGeometry(1,1,1,10).rotateX(Math.PI/2)
+    const core=new T.Mesh(beam,new T.MeshBasicMaterial({...material,color:new T.Color(4.1,1.85,.62)}))
+    const sheath=new T.Mesh(beam,new T.MeshBasicMaterial({...material,color:0xff6612,opacity:.38}))
+    const flare=new T.Sprite(new T.SpriteMaterial({...material,map:texture,color:new T.Color(4.9,1.37,.34)}))
+    const lines=new T.BufferGeometry()
+    const pos=new T.BufferAttribute(new Float32Array(24*6),3).setUsage(T.DynamicDrawUsage)
+    const tint=new T.BufferAttribute(new Float32Array(24*6),3)
+    for(let i=0;i<24;i++){
+      tint.setXYZ(i*2,2.76,1.2,.39)
+      tint.setXYZ(i*2+1,.46,.082,.018)
+    }
+    lines.setAttribute('position',pos)
+    lines.setAttribute('color',tint)
+    const sparks=new T.LineSegments(lines,new T.LineBasicMaterial({...material,vertexColors:true}))
+    sparks.frustumCulled=false
+    this.add(core,sheath,flare,sparks)
+    this.visible=false
+  }
+  aim(start,point,time,progress,reduced){
+    const [core,sheath,flare,sparks]=this.children
+    const length=start.distanceTo(point)
+    const radius=.018+.007*progress
+    for(const obj of [core,sheath]){
+      const r=obj===core?radius:radius*3.8
+      obj.position.lerpVectors(start,point,.5)
+      obj.scale.set(r,r,length)
+      obj.lookAt(point)
+    }
+    flare.position.lerpVectors(point,start,Math.min(.2,.086/Math.max(.01,length)))
+    flare.scale.setScalar(1.42+.74*progress+(reduced?0:.1*Math.sin(41*time)))
+    sparks.position.copy(flare.position)
+    const attr=sparks.geometry.attributes.position
+    for(let i=0;i<24;i++){
+      const a=i*2.4
+      const t=(i*.72+time*(reduced?.84:2.47))%1
+      const r=(.43+.24*Math.sin(i))*(1+.45*progress)
+      for(let j=0;j<2;j++){
+        const k=Math.max(0,t-j*.21)*(1-t*.54)
+        attr.setXYZ(i*2+j,k*Math.cos(a)*r,k*(1.48+.67*Math.sin(i*3)),k*Math.sin(a)*r)
+      }
+    }
+    attr.needsUpdate=true
+    this.visible=true
+  }
+}

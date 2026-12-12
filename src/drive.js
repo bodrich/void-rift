@@ -87,13 +87,16 @@ const fragmentShader=`
       vec2 braid=vec2(cos(angle-clock),sin(angle-clock))*(spread*.81+.097*turbulence);
       float wire=exp(-min(length(q-braid),length(q+braid))*21.);
       vec3 col=white*((core*.97+diamond*2.37)*(.87+.47*thrust)*exp(-s*1.4)+wire*.58);
-      col+=plasma*(gas*.79+ring*.67+peak+.19*pinch);
+      // The compression front belongs to the hot gas. A constant pinch
+      // term used to illuminate the full width of the marching cylinder.
+      col+=plasma*(gas*.79+ring*.67+peak+.19*pinch*exp(-d*d*1.4));
       col+=corona*(shell+skirt+gas*.23)+fringe*filaments*(.73+.57*boost);
       float theta=mod(atan(q.y,q.x)+.523599,1.047198)-.523599;
       vec2 jet=r*vec2(cos(theta),sin(theta))-vec2(.385-.092*z,0.);
       float injector=exp(-dot(jet,jet)*123.-z*.91)*(.8+fine*.47);
       col=col*smoothstep(-.09,.97,z)+injector*mix(corona,white,.46);
-      light+=col*falloff*stride*(.89+turbulence*(.49+.79*s));
+      float envelope=1.-smoothstep(1.03,1.46,length(p.xy));
+      light+=col*envelope*falloff*stride*(.89+turbulence*(.49+.79*s));
       p+=ray*stride;
     }
     // Avoid turning the whole nozzle into white when looking down the jet.
@@ -137,7 +140,8 @@ const flareFS=`
     vec3 c=mix(tint,vec3(.193,.129,1.31),step(tint.r,.2)*.42);
     vec3 color=c*((1.23*blaze+.47*narrow+.47*star+ghost)*thru+.078*glow);
     color+=tint*(.08+.042*thru)*core;
-    gl_FragColor=vec4(color*energy*(.38+.62*thru),0.);
+    vec2 fade=1.-smoothstep(vec2(.67),vec2(.99),abs(coord)/vec2(7.9,3.6));
+    gl_FragColor=vec4(color*energy*(.38+.62*thru)*fade.x*fade.y,0.);
   }`
 export function exhaust(radius,tint,power=0){
   const uniforms={

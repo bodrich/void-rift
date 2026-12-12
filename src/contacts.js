@@ -1,0 +1,209 @@
+import {Vector3} from 'three'
+import {clamp,covers} from './flight.js'
+
+// Frame the visible model, including bank and pitch. The physics radius is
+// too short for the bow, and does not change when the camera is tilted.
+export function hullBounds(mesh,camera,w,h){
+  const geometry=mesh.geometry
+  if(!geometry.boundingBox)geometry.computeBoundingBox()
+  const {min,max}=geometry.boundingBox
+  let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity
+  const v=new Vector3()
+  for(let i=0;i<8;i++){
+    v.set(i&1?max.x:min.x,i&2?max.y:min.y,i&4?max.z:min.z)
+      .applyMatrix4(mesh.matrixWorld).project(camera)
+    const x=(1+v.x)*w*.5,y=(1-v.y)*h*.5
+    left=Math.min(left,x);right=Math.max(right,x)
+    top=Math.min(top,y);bottom=Math.max(bottom,y)
+  }
+  return {left,top,right,bottom,x:(left+right)*.5,y:(top+bottom)*.5}
+}
+
+// A real mesh hit wins. The forgiving planar fallback must not select two
+// ships just because the expanded collision areas overlap.
+export function hoveredShip(aim,player,enemies){
+  if(aim.target)return enemies.includes(aim.target)?aim.target:null
+  const point={x:player.x+aim.ax,z:player.z+aim.az}
+  let closest=null,range=Infinity
+  for(const e of enemies){
+    const d=Math.hypot(point.x-e.x,point.z-e.z)
+    if(d<range&&covers(e,point,.66)){range=d;closest=e}
+  }
+  return closest
+}
+export function overlaps(a,b){
+  return a.left<b.right&&b.left<a.right&&a.top<b.bottom&&b.top<a.bottom
+}
+export function box(x,y,width,height){
+  return {left:x-width/2,right:x+width/2,top:y-height/2,bottom:y+height/2,x,y}
+}
+
+// Labels move, anchors stay on the ship. Prefer the previous position while
+// it remains clear, so neighbouring labels don't swap every other frame.
+export function placeLabel(anchor,width,height,w,h,taken,avoid,previous){
+  const x=anchor.x,y=anchor.top-height/2-12
+  const side=width/2+9
+  const positions=[[x,y],[x,anchor.bottom+height/2+12],
+    [anchor.left-side,anchor.y],[anchor.right+side,anchor.y],
+    [x-side,y],[x+side,y],[x,y-height-5],[x,y-2*height-10]]
+  let best,score=Infinity
+  function tryAt(cx,cy,index){
+    const candidate=box(clamp(cx,6+width/2,w-6-width/2),clamp(cy,5+height/2,h-5-height/2),width,height)
+    if(taken.some(r=>overlaps(r,candidate)))return
+    const collision=avoid.reduce((n,r)=>n+Number(overlaps(r,candidate)),0)
+    const cost=collision*1000+Math.hypot(candidate.x-x,candidate.y-y)+index*2-(previous===index?17:0)
+    if(cost<score){best={...candidate,index};score=cost}
+  }
+  positions.forEach(([cx,cy],index)=>tryAt(cx,cy,index))
+  if(!best||score>=900){
+    // A ship can pass behind the bottom readouts. Try both ends of the
+    // obstructing text before drawing a leader across the player's hull.
+    for(const obstacle of [...avoid,...taken]){
+      if(obstacle.bottom<y-height||obstacle.top>anchor.bottom+height)continue
+      for(const cx of [obstacle.left-side,obstacle.right+side]){
+        tryAt(cx,y,8)
+        tryAt(cx,anchor.y,9)
+      }
+    }
+  }
+  if(!best||score>=900){
+    for(let cy=height/2+5;cy<h-height/2;cy+=height+2){
+      for(const cx of [x,x-width-6,x+width+6])tryAt(cx,cy,10)
+    }
+  }
+  return best
+}
+
+function edgeArrow(c,dx,dy,w,h,footer,occupied){
+  const angle=Math.atan2(dy,dx)
+  const ax=Math.cos(angle),ay=Math.sin(angle)
+  const bottom=h-footer-13
+  const d=Math.min((w/2-18)/Math.max(.001,Math.abs(ax)),(ay>0?bottom-h/2:h/2-18)/Math.max(.001,Math.abs(ay)))
+  const x=w/2+d*ax,y=h/2+d*ay
+  let spot
+  for(const offset of [0,21,-21,42,-42,63,-63]){
+    const b=box(clamp(x-offset*ay,14,w-14),clamp(y+offset*ax,14,bottom),19,19)
+    if(!occupied.some(r=>overlaps(r,b))){spot=b;break}
+  }
+  if(!spot)return
+  occupied.push(spot)
+  c.save();c.translate(spot.x,spot.y);c.rotate(angle)
+  c.beginPath();c.moveTo(-5,-6);c.lineTo(4,0);c.lineTo(-5,6)
+  c.strokeStyle='#160e20';c.lineWidth=5;c.stroke()
+  c.strokeStyle='#ffbd76';c.lineWidth=2.5;c.stroke()
+  c.restore()
+}
+
+function brackets(c,b,color){
+  c.beginPath()
+  const length=clamp((b.right-b.left)*.16,7,16)
+  for(const x of [-1,1])for(const y of [-1,1]){
+    const cx=(x<0?b.left:b.right)+x*4,cy=(y<0?b.top:b.bottom)+y*4
+    c.moveTo(cx-x*length,cy);c.lineTo(cx,cy);c.lineTo(cx,cy-y*length)
+  }
+  c.strokeStyle='#150c22cc';c.lineWidth=4;c.stroke()
+  c.strokeStyle=color;c.lineWidth=1.8;c.stroke()
+}
+
+const labelHistory=new WeakMap()
+export function drawContacts(c,view,game,cursor,aim,dial){
+  const {w,h}=view,p=game.player,main=p.primary
+  const selected=hoveredShip(aim,p,game.enemies)
+  const font=clamp(Math.round(h*.019),12,20)
+  const occupied=[],visible=[]
+  const obscured=[]
+  const sign=dial.above?-1:1
+  const avoid=[box(cursor.x,cursor.y,48,48),box(dial.x,dial.y,dial.size*.88,dial.size*.88),
+    box(dial.x,dial.y+sign*dial.size*.26,dial.size+font*11,font*3.6),
+    box(dial.x+dial.caption,dial.y+sign*(dial.size*.55+font*1.4),font*21,font*4)]
+  let banner
+  const notice=document.getElementById('notice')
+  if(notice.style.opacity==='1'){
+    const rect=notice.getBoundingClientRect()
+    banner=box(w/2,rect.top+rect.height/2,Math.min(w,Math.max(370,font*29)),rect.height+18)
+    avoid.push(banner)
+  }
+  if(game.sector&&game.enemies.length){
+    for(const id of ['route','prompt']){
+      const badge=document.getElementById(id)
+      if(!badge.hidden)avoid.push(badge.getBoundingClientRect())
+    }
+  }
+  for(const e of game.enemies){
+    const mesh=view.enemies.get(e)
+    if(!mesh)continue
+    const {x,y,behind}=view.project(e.x,e.z)
+    if(behind||x<6||x>w-6||y<6||y>h-6){
+      if(game.sector&&Math.hypot(e.x-p.x,e.z-p.z)>31&&
+         !['contact','chase'].includes(game.groupsById[e.group].state))continue
+      const k=behind?-1:1
+      edgeArrow(c,(x-dial.x)*k,(y-dial.y)*k,w,h,dial.footer,occupied)
+      continue
+    }
+    const b=hullBounds(mesh,view.camera,w,h)
+    if(b.bottom>h-dial.footer)obscured.push(b)
+    avoid.push(b)
+    const focus=e===selected,locking=main.lockTarget===e&&main.lock>0
+    visible.push({e,b,focus,locking})
+  }
+  // Let the actual ship show through the readouts as it crosses them.
+  // Keep unaffected controls at full contrast.
+  const footer=document.getElementById('readouts')
+  footer.style.maskImage=obscured.map(b=>
+    'radial-gradient(ellipse '+Math.ceil((b.right-b.left)*.85)+'px '+Math.ceil((b.bottom-b.top)*.92)+
+    'px at calc(50% + '+Math.round(b.x-w/2)+'px) '+Math.round(b.y-h+dial.footer)+'px,#0002 32%,#000)'
+  ).join(',')
+  visible.sort((a,b)=>Number(b.focus)-Number(a.focus))
+  c.save()
+  c.letterSpacing='.6px'
+  c.font='500 '+font+'px "VR Shift", sans-serif'
+  c.textAlign='center'
+  for(const {e,b,focus,locking} of visible){
+    const heavy=e.kind==='heavy'
+    const color=focus?'#ffed99':'#ffb875'
+    if(locking){
+      const radius=Math.max(b.right-b.left,b.bottom-b.top)*.57+7
+      c.beginPath();c.arc(b.x,b.y,radius,-Math.PI*.5,(main.lock*2-.5)*Math.PI)
+      c.strokeStyle='#ffb967';c.lineWidth=2;c.stroke()
+    }
+    if(focus)brackets(c,b,color)
+    const type=heavy?'ЭСМИНЕЦ':'ФРЕГАТ'
+    const label=e.disabled>0?'ЭМИ '+e.disabled.toFixed(1)+' С':focus||heavy?type:''
+    const text=(label?label+'  ':'')+Math.round(Math.hypot(p.x-e.x,p.z-e.z)*20)+' М'
+    const width=Math.ceil(c.measureText(text).width)+16,height=font+15
+    const tag=placeLabel(b,width,height,w,h-dial.footer-5,occupied,avoid,labelHistory.get(e))
+    if(!tag)continue
+    labelHistory.set(e,tag.index)
+    occupied.push(tag)
+    const {x,top,left}=tag
+    const dx=tag.x-b.x,dy=tag.y-b.y
+    const factor=Math.min(1,(b.right-b.left+8)/Math.max(.01,2*Math.abs(dx)),(b.bottom-b.top+8)/Math.max(.01,2*Math.abs(dy)))
+    const ax=b.x+dx*factor,ay=b.y+dy*factor
+    c.save()
+    if(banner){
+      c.beginPath()
+      c.rect(0,0,w,h)
+      c.rect(banner.left,banner.top,banner.right-banner.left,banner.bottom-banner.top)
+      c.clip('evenodd')
+    }
+    c.beginPath();c.moveTo(ax,ay);c.lineTo(tag.x,tag.y)
+    c.strokeStyle='#080717bb';c.lineWidth=3;c.stroke()
+    c.strokeStyle=color;c.lineWidth=1;c.stroke()
+    c.translate(ax,ay);c.rotate(Math.atan2(-dy,-dx))
+    c.beginPath();c.moveTo(2,0);c.lineTo(-4,-5);c.lineTo(-4,5);c.closePath()
+    c.strokeStyle='#0a0b1a';c.lineWidth=2;c.stroke()
+    c.fillStyle=color;c.fill()
+    c.restore()
+    c.fillStyle=focus?'#ffe998':'#080b20db'
+    c.beginPath();c.moveTo(left+4,top);c.lineTo(tag.right,top)
+    c.lineTo(tag.right-4,top+font+6);c.lineTo(left,top+font+6);c.fill()
+    c.fillStyle=focus?'#191020':'#fff2df'
+    c.fillText(text,Math.round(x),Math.round(top+font*.85+3))
+    const length=width-8
+    c.fillStyle='#08091ce6';c.fillRect(left+3,top+font+6,length+2,7)
+    c.fillStyle=color;c.fillRect(left+4,top+font+7,length*e.hp/e.max,2.5)
+    c.fillStyle='#96ddff';c.fillRect(left+4,top+font+10.5,length*e.shield/e.shieldMax,1.5)
+  }
+  c.restore()
+  return selected
+}

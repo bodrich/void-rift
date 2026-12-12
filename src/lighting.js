@@ -91,7 +91,7 @@ export function projectSun(camera,uv,disc){
     disc.set(0,0)
     return
   }
-  viewPoint.copy(sunlight).applyMatrix4(camera.matrixWorldInverse)
+  viewPoint.copy(lighting.starPosition.value).applyMatrix4(camera.matrixWorldInverse)
   const distance=-viewPoint.z
   if(distance<=camera.near){
     uv.set(0,0,0)

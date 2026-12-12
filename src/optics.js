@@ -31,6 +31,7 @@ const composite=`
   uniform sampler2D frame,diffused,iris,refraction;
   uniform bool refractShield;
   uniform bool perspectiveView;
+  uniform vec3 flightPlane;
   uniform vec4 pulse,wake,contact;
   uniform vec2 impact;
   uniform float angle,clock,arrival;
@@ -116,6 +117,15 @@ const composite=`
     float sensitivity=texture2D(iris,vec2(.5)).r;
     if(!perspectiveView||sensitivity<.3)sensitivity=1.;
     c=film(c*ev*sensitivity);
+    // Reconstruct world height from depth. Attenuate the planet and docks
+    // below the flight plane, never ships at the far end of the sector.
+    if(flightPlane.x>0.){
+      float z=depthAt(uv);
+      float height=flightPlane.x+z*(flightPlane.y+flightPlane.z*(uv.y-.5));
+      float backdrop=max(smoothstep(3.,14.,-height),smoothstep(130.,220.,z));
+      vec3 distant=mix(c,vec3(dot(c,vec3(.23,.66,.11))),.17);
+      c=mix(c,distant*vec3(.68,.70,.78)+vec3(.009,.008,.022),backdrop);
+    }
     // Subtle dither keeps low-contrast gradients from banding at 8 bits.
     float grain=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
     c+=(vec3(.002,.004,.011)+(grain-.5)*.005)*image.a;
@@ -141,6 +151,7 @@ export class Optics {
   viewProjection=new T.Matrix4()
   scale={value:1}
   focus={value:29}
+  flightPlane=new T.Vector3()
   aperture={value:0}
   ev={value:1}
   arrival={value:1}
@@ -165,7 +176,7 @@ export class Optics {
   }
   update(view,p,time){
     this.clock.value=time
-    const dt=time-this.elapsed
+    const dt=Math.max(0,time-this.elapsed)
     this.step=dt
     this.elapsed=time
     this.timer=Math.max(0,this.timer-dt)
@@ -224,7 +235,7 @@ export class Optics {
       zBuffer:{value:this.frame.depthTexture},clipRange:{value:this.clipRange},
       perspectiveView:this.perspective,scale:this.scale,star:{value:this.star},
       incident:{value:this.incident.texture},previousClip:{value:this.previousClip},
-      speed:this.speed,focus:this.focus,ev:this.ev,aperture:this.aperture,arrival:this.arrival,
+      speed:this.speed,focus:this.focus,ev:this.ev,aperture:this.aperture,arrival:this.arrival,flightPlane:{value:this.flightPlane},
       contact:{value:this.contact},impact:{value:this.impact},
       frame:{value:this.frame.texture},pixel:{value:this.pixel},pulse:{value:this.pulse},wake:{value:this.wake},tail:{value:this.tail},clock:this.clock,angle:this.angle}
     const pass=fragmentShader=>new T.ShaderMaterial({vertexShader,fragmentShader,uniforms,depthTest:false,depthWrite:false})
@@ -244,7 +255,7 @@ export class Optics {
     this.diffusion.resize(size.x,size.y)
     this.pixel.set(1/size.x,1/size.y)
   }
-  render(scene,cam){
+  render(scene,cam,combat=false){
     const r=this.renderer
     r.setRenderTarget(this.frame)
     r.render(scene,cam)
@@ -256,6 +267,10 @@ export class Optics {
       cam.layers.mask=mask
     }
     this.perspective.value=!!cam.isPerspectiveCamera
+    if(combat){
+      const world=cam.matrixWorld.elements
+      this.flightPlane.set(world[13],-world[9],2*world[5]/cam.projectionMatrix.elements[5])
+    }else this.flightPlane.set(0,0,0)
     this.clipRange.set(cam.near,cam.far)
     projectSun(cam,this.star,this.solarDisc)
     if(cam.isPerspectiveCamera){

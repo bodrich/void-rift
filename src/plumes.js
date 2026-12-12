@@ -46,7 +46,8 @@ export class Plumes extends T.Group {
             float light=max(0.,.67+n*.74+.24*m);
             float body=pow(max(0.,1.-age),1.81)*smoothstep(.038,.21,age);
             vec3 col=mix(tint*1.23,tint*.49+vec3(.26,.068,.39),smoothstep(.11,.61,age));
-            gl_FragColor=vec4(col,(rim*light+lines*.47)*body*force);
+            float edge=1.-smoothstep(.74,.99,abs(q.x));
+            gl_FragColor=vec4(col,(rim*light+lines*.47)*body*edge*force);
           }`
       }))
       m.userData.replaceable=true
