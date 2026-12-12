@@ -1,0 +1,247 @@
+import {defaultLoadout} from './equipment.js'
+import {systems,restore,partAt} from './systems.js'
+import {fitTurrets,stow} from './traverse.js'
+import {RADIUS,ROCKS,distance,heading,clamp,turn,intercept,resolve,integrate,toLocal} from './flight.js'
+import {primaryState,primary,aimAt,turrets,hostileFire,guide} from './arsenal.js'
+
+export {MOUNTS} from './systems.js'
+export {RADIUS,ROCKS,covers,resolve,turn,integrate} from './flight.js'
+export const BOOST=3.5, SHIELD=100, HULL=180
+export const WAVES=[
+  [['scout',-10,-6],['scout',9,-8]],
+  [['heavy',4,-12],['scout',-12,2],['scout',13,3]],
+  [['heavy',-12,-7],['heavy',12,4],['scout',8,-10],['scout',-8,10]]
+]
+
+function hull(kind,x,z,angle,loadout){
+  const [scale,r,mass,hp]=kind==='player'?[.505,1.33,3.2,HULL]:kind==='heavy'?[.619,1.49,4,360]:[.459,.94,1.2,148]
+  return fitTurrets({kind,scale,x,z,angle,r,mass,inertia:mass*(kind==='scout'?1.32:3.75),hp,max:hp,
+    vx:0,vz:0,omega:0,bank:0,pitch:0,gun:0,flash:0,thrust:0,lateral:0,torque:0,
+    shield:0,sinceHit:0,burns:[],...systems(kind,scale,angle,loadout)},loadout)
+}
+
+function scar(e,shot,direct,shielded,time){
+  let point=toLocal(e,shot)
+  if(direct&&!shielded&&shot.target===e&&shot.local){
+    // Per-shot error in the target's reference frame survives turns in flight.
+    const {x,y,z}=shot.local
+    const angle=Math.random()*Math.PI*2,radius=(shot.local.part?.11:.16)*Math.sqrt(Math.random())
+    point={x:x+radius*Math.sin(angle),y:y??.38,z:z+radius*Math.cos(angle)}
+  }else if(direct&&!shielded&&shot.r){
+    // At first contact the centre of an unguided projectile still lies one
+    // radius outside the plate. Use its leading edge for subsystem damage.
+    const speed=Math.hypot(shot.vx,shot.vz)
+    if(speed>0){
+      const advance=(shot.r+.025)/speed
+      point=toLocal(e,{x:shot.x+shot.vx*advance,z:shot.z+shot.vz*advance})
+    }
+  }
+  const mark={...point,radius:shot.kind==='plasma'?1.84:1.18,when:time}
+  e.burns.push(mark)
+  if(e.burns.length>6)e.burns.shift()
+  return mark
+}
+
+function fieldContact(shot){
+  // The shield disperses a pulse across the bubble. On the breaking hit
+  // the overflow scorches a random panel without targeting a subsystem.
+  const a=Math.random()*Math.PI*2
+  return {...shot,scatter:{x:Math.cos(a),y:Math.random()*1.2,z:Math.sin(a)},
+    lane:['side','deck','far'][Math.floor(Math.random()*3)],spread:Math.random()*2-1}
+}
+
+export class Battle {
+  enemies=[]
+  shots=[]
+  beams=[]
+  time=0
+  wave=0
+  between=0
+  kills=0
+  end=''
+  resultTime=0
+  constructor(emit=()=>{},free=false,loadout=defaultLoadout()){
+    this.emit=emit
+    this.free=free
+    this.player=Object.assign(hull('player',0,4,2.59,loadout),{
+      loadout,primary:primaryState(loadout.gun),boost:BOOST,overdrive:false,
+      shield:loadout.shield.capacity,shieldMax:loadout.shield.capacity
+    })
+    if(!free)this.nextWave()
+  }
+  nextWave() {
+    const p=this.player
+    this.wave++
+    this.between=0
+    for(const [i,[kind,dx,dz]] of WAVES[this.wave-1].entries()){
+      let x,z
+      for(let attempt=0;attempt<40;attempt++){
+        const a=attempt*.58
+        x=p.x+dx*Math.cos(a)-dz*Math.sin(a)
+        z=p.z+dz*Math.cos(a)+dx*Math.sin(a)
+        if(Math.hypot(x,z)<RADIUS-1 &&
+           this.enemies.every(e=>distance(e,{x,z})>5)&&
+           ROCKS.every(r=>distance(r,{x,z})>r.r+2.28))break
+      }
+      const e=hull(kind,x,z,heading({x,z},p))
+      const heavy=kind==='heavy'
+      Object.assign(e,{gun:2.74+i*.72,spin:i%2===0?1:-1,phase:i*2.17,burst:0,
+        shield:heavy?65:20,vx:Math.sin(e.angle)*1.7,vz:Math.cos(e.angle)*1.7})
+      this.enemies.push(e)
+      this.emit('spawn',e)
+    }
+    this.emit('wave',p,this.wave)
+  }
+  step(dt,input={}){
+    if(dt<=0)return
+    // Only a rail discharge leaves a short-lived ion trail between steps.
+    for(const beam of this.beams)beam.age+=dt
+    this.beams=this.beams.filter(beam=>beam.kind==='rail'&&beam.age<.16)
+    if(this.end){this.resultTime+=dt;return}
+    this.time+=dt
+    this.pilot(dt,input)
+    this.enemies=this.enemies.filter(e=>e.hp>0)
+    for(const e of this.enemies)this.attack(e,dt)
+    this.separate()
+    for(const b of this.shots)this.projectile(b,dt)
+    this.shots=this.shots.filter(b=>b.life>0)
+    this.enemies=this.enemies.filter(e=>e.hp>0)
+    if(this.player.hp<=0)this.end='lost'
+    else if(!this.free&&!this.enemies.length){
+      if(this.wave===WAVES.length)this.end='won'
+      else if(!this.between){
+        this.between=4.8
+        this.emit('clear',this.player)
+      }else if((this.between-=dt)<=0)this.nextWave()
+    }
+    if(this.end){this.shots=[];this.emit(this.end,this.player)}
+  }
+  pilot(dt,input){
+    const p=this.player
+    p.flash=Math.max(0,p.flash-dt)
+    restore(p,dt)
+    const boosting=input.boost&&!input.brake&&p.engines.some(t=>t.hp>0)
+    if(boosting&&p.boost>.1&&!p.overdrive)this.emit('boost',p)
+    p.overdrive=!!(boosting&&p.boost>(p.overdrive?0:.1))
+    if(p.overdrive)p.boost=Math.max(0,p.boost-dt)
+    else if(!input.boost)p.boost=Math.min(BOOST,p.boost+dt*.53)
+    integrate(p,dt,p.overdrive?1:input.throttle||0,input.steer||0,input.strafe||0,input.brake,p.overdrive)
+    const aim=aimAt(this,input)
+    turrets(this,dt,input,aim)
+    primary(this,dt,input,aim)
+  }
+  attack(e,dt){
+    const p=this.player
+    e.flash=Math.max(0,e.flash-dt)
+    if(e.disabled){
+      e.disabled=Math.max(0,e.disabled-dt)
+      integrate(e,dt,0,0,0,false,false)
+      for(const t of e.turrets)t.angle=e.angle+t.yaw
+      return
+    }
+    e.gun=Math.max(0,e.gun-dt)
+    const heavy=e.kind==='heavy',d=distance(p,e)
+    const a=heading(e,p)
+    const side=e.spin*clamp(1.45-(d-(heavy?12:9))*.16,.06,2.72)
+    let course=a+side+.24*Math.sin(this.time*.63+e.phase)
+    for(const r of ROCKS){
+      const gap=distance(e,r)-r.r-e.r
+      if(gap<3.6 && Math.cos(heading(e,r)-e.angle)>.35){
+        course=heading(e,r)+e.spin*1.83
+        break
+      }
+    }
+    if(Math.hypot(e.x,e.z)>RADIUS-5)course=Math.atan2(-e.x,-e.z)
+    const delta=turn(e.angle,course)
+    const power=clamp(d/17,.39,1)*Math.max(.29,Math.cos(delta))
+    integrate(e,dt,power,clamp(delta*1.3-e.omega*.24,-1,1),0,false,false)
+    const time=Math.max(0,d-1)/(heavy?13.1:14)
+    const goal={x:p.x+p.vx*.21-e.vx*time,z:p.z+p.vz*.21-e.vz*time}
+    hostileFire(this,e,dt,goal)
+  }
+  separate(){
+    const all=[this.player,...this.enemies]
+    const pair=(a,b)=>{
+      const point=resolve(a,b)
+      if(point)this.emit('collision',point)
+    }
+    for(const [i,a] of all.entries()){
+      for(let j=i+1;j<all.length;j++)pair(a,all[j])
+      for(const b of ROCKS)pair(a,b)
+    }
+  }
+  damage(e,b,direct=true){
+    if(e.hp<=0)return
+    const emp=b.kind==='emp',factor=b.shieldFactor??1
+    const absorbed=emp?e.shield:Math.min(e.shield,b.damage*factor)
+    const loss=emp?b.damage:Math.max(0,b.damage-absorbed/factor)
+    if(emp){
+      e.disabled=2.8
+      e.vx*=.28;e.vz*=.28;e.omega*=.24
+    }
+    e.shield-=absorbed
+    e.hp=Math.max(0,e.hp-loss)
+    e.sinceHit=0
+    e.flash=.19
+    e.impact=heading(e,b)
+    const shot=absorbed?fieldContact(b):b
+    let mark
+    if(loss>1e-7){
+      mark=scar(e,shot,direct,absorbed,this.time)
+      const fixture=shot.target===e&&shot.local?.part
+      const part=direct&&!absorbed&&partAt(e,fixture?shot.local:mark)
+      if(part){
+        part.hp=Math.max(0,part.hp-loss)
+        if(!part.hp){
+          this.emit('module',{target:e,part,time:this.time})
+          if(part.type==='turret')stow(e,part)
+        }
+      }
+    }
+    if(e===this.player)this.emit(absorbed?'shield':'damage',e)
+    else this.emit('impact',{shot,target:e,absorbed,broken:absorbed>0&&!e.shield,
+      direct,mark,time:this.time})
+    if(e.hp<=0){
+      if(e!==this.player)this.kills++
+      this.emit('explosion',e)
+    }
+  }
+  projectile(b,dt){
+    if(b.life<=0)return
+    if(b.kind==='missile'||b.kind==='swarm')guide(b,dt)
+    const speed=Math.hypot(b.vx,b.vz)
+    const dx=speed?b.vx/speed:0,dz=speed?b.vz/speed:1
+    const range=speed*Math.min(dt,b.life)
+    let first=Infinity,target
+    for(const rock of ROCKS){
+      first=Math.min(first,intercept(b,dx,dz,rock,b.r*.4,range))
+    }
+    const ships=b.friend?this.enemies:[this.player]
+    for(const e of ships){
+      if(e.hp<=0)continue
+      const hit=intercept(b,dx,dz,e,b.r,range)
+      if(hit<first){target=e;first=hit}
+    }
+    const travelled=Math.min(first,range)
+    b.x+=dx*travelled;b.z+=dz*travelled
+    if(b.departure!==undefined){
+      // Clear the deck along the bore, then settle onto the combat plane.
+      b.travel=(b.travel||0)+travelled
+      const t=clamp((b.travel-2.7)/3,0,1)
+      const h=b.departure+b.travel*b.slope
+      const height=h+(.41-h)*t*t*(3-2*t)
+      b.vy=(height-b.height)/dt
+      b.height=height
+    }
+    b.life-=dt;b.age+=dt
+    if(first===Infinity)return
+    b.life=0
+    const blast=b.blast??(b.kind==='plasma'?5.3:0)
+    if(blast)this.emit('blast',b)
+    else if(!target||!b.friend)this.emit('spark',b)
+    for(const e of ships){
+      if(e.hp<=0||(e!==target&&(!blast||distance(e,b)>blast)))continue
+      this.damage(e,b,e===target)
+    }
+  }
+}

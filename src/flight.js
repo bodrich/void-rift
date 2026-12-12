@@ -1,0 +1,153 @@
+// Dynamics live on the orbital XZ plane. One simulation unit represents 20 m.
+export const RADIUS=54
+export const ROCKS=[
+  [-15,-5,1.72],[14,-11,2.3],[6,15,1.38],[-11,17,2.1],
+  [-5,-18,1.18],[19,6,1.54],[-23,7,2.6],[5,-27,2.12],[-32,-15,2.3],
+  [-24,26,1.14],[22,20,2.48],[25,-25,2.6],[39,-7,2.16],[0,37,2.44],
+  [-11,-37,1.57],[30,32,2.22],[-40,16,1.9]
+].map(([x,z,r])=>({x,z,r,kind:'rock'}))
+export const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
+export const clamp=(x,lo,hi)=>Math.max(lo,Math.min(hi,x))
+const approach=(x,y,d)=>x+clamp(y-x,-d,d)
+const damp=(x,y,k,dt)=>x+(y-x)*(1-Math.exp(-k*dt))
+export const turn=(a,b)=>Math.atan2(Math.sin(b-a),Math.cos(b-a))
+export const heading=(a,b)=>Math.atan2(b.x-a.x,b.z-a.z)
+
+export function fromLocal(body,point){
+  const sin=Math.sin(body.angle),cos=Math.cos(body.angle)
+  return {
+    x:body.x-body.scale*(cos*point.x+sin*point.z),
+    z:body.z+body.scale*(sin*point.x-cos*point.z)
+  }
+}
+export function toLocal(body,point){
+  const dx=(point.x-body.x)/body.scale,dz=(point.z-body.z)/body.scale
+  const sin=Math.sin(body.angle),cos=Math.cos(body.angle)
+  return {x:-cos*dx+sin*dz,z:-sin*dx-cos*dz}
+}
+
+// Fore, midship and drive sections in world units. Contact velocities include
+// rotation about the mass centre. Shots query the same shapes as collisions.
+const SECTIONS={
+  player:[[-1.65,1.51],[-.32,1.17],[.79,1.01],[1.76,.81],[2.63,.56]],
+  heavy:[[-.97,1.62],[.19,1.82],[1.22,1.4]],
+  scout:[[-.53,1.01],[.35,1.08],[1.05,.72]]
+}
+function zones(body){
+  if(body.kind==='rock')return [body]
+  const dx=Math.sin(body.angle),dz=Math.cos(body.angle)
+  return SECTIONS[body.kind].map(([offset,r])=>({x:body.x+dx*offset,z:body.z+dz*offset,r}))
+}
+export function covers(body,point,extra=0){
+  if(distance(body,point)>extra+3.4)return false
+  return zones(body).some(o=>distance(o,point)<extra+o.r)
+}
+
+// Distance to first contact along a unit direction. Continuous collision
+// detection keeps fast pulses and hitscan beams on the same side of a rock.
+export function intercept(origin,dx,dz,body,radius=0,range=Infinity){
+  if(distance(origin,body)>range+4+radius)return Infinity
+  let hit=Infinity
+  const check=({x,z,r})=>{
+    x-=origin.x;z-=origin.z
+    const along=x*dx+z*dz,side=x*dz-z*dx
+    const disc=(r+radius)**2-side**2
+    if(disc<0)return
+    const half=Math.sqrt(disc)
+    if(along+half>=0)hit=Math.min(hit,Math.max(0,along-half))
+  }
+  for(const zone of zones(body))check(zone)
+  // Outboard pods can sit just beyond the collision hull.
+  if(body.parts){
+    for(const part of body.parts){
+      if(part.hp>0)check({...fromLocal(body,part),r:part.radius*body.scale})
+    }
+  }
+  return hit<=range?hit:Infinity
+}
+
+export function resolve(a,b){
+  if(distance(a,b)>7)return
+  let penetration=0,normal,point
+  const za=zones(a),zb=zones(b)
+  for(const x of za)for(const y of zb){
+    const d=distance(x,y),overlap=x.r+y.r-d
+    if(overlap<=penetration)continue
+    penetration=overlap
+    const nx=d?(y.x-x.x)/d:1,nz=d?(y.z-x.z)/d:0
+    normal={x:nx,z:nz}
+    point={x:x.x+nx*(x.r-overlap*.5),z:x.z+nz*(x.r-overlap*.5)}
+  }
+  if(!point)return
+  const {x:nx,z:nz}=normal
+  const arm=o=>(point.z-o.z)*nx-(point.x-o.x)*nz
+  const ra=arm(a),rb=arm(b),stat=b.kind==='rock'
+  const vn=(a.vx-(b.vx||0))*nx+(a.vz-(b.vz||0))*nz+ra*a.omega-rb*(b.omega||0)
+  const wa=1/a.mass,wb=stat?0:1/b.mass,ia=1/a.inertia,ib=stat?0:1/b.inertia
+  const impulse=1.22*Math.max(0,vn)/(wa+wb+ra*ra*ia+rb*rb*ib)
+  const push=(body,weight,dw)=>{
+    body.x+=nx*weight*penetration/(wa+wb);body.z+=nz*weight*penetration/(wa+wb)
+    body.vx+=nx*impulse*weight;body.vz+=nz*impulse*weight
+    body.omega+=impulse*dw
+  }
+  push(a,-wa,-ra*ia)
+  if(!stat)push(b,wb,rb*ib)
+  if(vn>1.6)return point
+}
+
+// The same pairs of side jets that light up during a manoeuvre supply the
+// impulse. A missing port jet weakens starboard strafing, not port strafing.
+function jetPower(body,yaw,lateral,reverse=false){
+  let live=0,count=0
+  for(const jet of body.rcs){
+    const active=jet.z< -6?reverse:(yaw*Math.sign(-jet.z)-lateral)*jet.x>0
+    if(!active)continue
+    count++
+    if(jet.hp>0)live++
+  }
+  return count?live/count:1
+}
+
+// Constant acceleration from each thruster pair, with a damped flight computer.
+// Turning the hull changes the thrust vector but never rotates its momentum.
+export function integrate(p,dt,throttle,steer,strafe,brake,boost) {
+  const pilot=p.kind==='player', fast=p.kind==='scout'
+  const spec=pilot?1:fast?1.57:.68
+  const drive=p.loadout?.engine
+  const handling=spec*(drive?.handling??1)*(p.disabled?.17:1)
+  const working=p.engines.reduce((n,port)=>n+Number(port.hp>0),0)/p.engines.length
+  const previous=p.omega
+  const turnPower=handling*jetPower(p,steer||-previous,0)
+  p.omega=approach(previous,steer*1.09*turnPower,dt*(steer?1.94:2.52)*turnPower)
+  p.angle+=.5*(previous+p.omega)*dt
+  p.torque=damp(p.torque,(p.omega-previous)/(dt*2.54*spec),9,dt)
+  const sin=Math.sin(p.angle),cos=Math.cos(p.angle)
+  const f=p.vx*sin+p.vz*cos,s=-p.vx*cos+p.vz*sin
+  const axial=(brake?f>0:throttle<0)?jetPower(p,0,0,true):working
+  const lateral=handling*jetPower(p,0,brake||!strafe?-s:strafe)
+  const engine=(boost?11.5:5.28*spec)*axial*(drive?.thrust??1)
+  const cap=(boost?12.2:pilot?7.55:fast?6.3:4.25)*(drive?.speed??1)
+  const a=brake?approach(f,0,dt*8.3*axial):throttle?
+    approach(f,throttle*cap,engine*dt*(throttle<0?.71:1)):
+    approach(f,0,dt*.58)
+  const b=approach(s,brake?0:strafe*cap*.62,dt*(brake?7.9:strafe?3.4:1.85)*lateral)
+  p.thrust=damp(p.thrust,clamp((a-f)/dt/5.28+(a/cap)*.24,-1,1.72),5,dt)
+  p.lateral=damp(p.lateral,clamp((b-s)/dt/3.4,-1,1),7,dt)
+  p.bank=damp(p.bank,clamp(p.omega*.176-p.lateral*.097,-.34,.34),3.6,dt)
+  p.pitch=damp(p.pitch,clamp((a-f)/dt*.009,-.08,.08),3.8,dt)
+  const vx=a*sin-b*cos,vz=a*cos+b*sin
+  p.x+=(p.vx+vx)*dt*.5;p.z+=(p.vz+vz)*dt*.5
+  p.vx=vx;p.vz=vz
+  const d=Math.hypot(p.x,p.z)
+  if(d>RADIUS-4){
+    const nx=p.x/d,nz=p.z/d
+    const push=(d-RADIUS+4)*dt*4
+    p.vx-=nx*push;p.vz-=nz*push
+    if(d>RADIUS){
+      const v=Math.max(0,nx*p.vx+nz*p.vz)
+      p.x=nx*RADIUS;p.z=nz*RADIUS
+      p.vx-=nx*v*1.17;p.vz-=nz*v*1.17
+    }
+  }
+}
+

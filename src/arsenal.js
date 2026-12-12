@@ -1,0 +1,254 @@
+import {track,ready,muzzle,discharge} from './traverse.js'
+import {clamp,covers,distance,fromLocal,heading,intercept,ROCKS,toLocal,turn} from './flight.js'
+
+// Damage is nominal hull damage. Shield multipliers convert the corresponding
+// fraction of the shot into field depletion before any armour takes damage.
+const PRIMARY={
+  gatling:{cycle:.052,damage:3.65,speed:28,r:.08,life:1.15,recoil:.021,shieldFactor:.56,color:0xffba62},
+  flak:{cycle:.78,damage:8,speed:26,r:.105,life:.31,recoil:.31,shieldFactor:.66,color:0xffa53e},
+  rail:{cycle:3.9,damage:188,range:47,r:.07,recoil:.92,shieldFactor:.68,color:0xc5eaff},
+  grenade:{cycle:1.85,damage:87,speed:14,r:.27,life:2.6,recoil:.55,blast:4.4,shieldFactor:.74,color:0xff8a37},
+  pulse:{cycle:.163,damage:8.5,speed:67,r:.12,life:.48,recoil:.042,shieldFactor:2.15,color:0x55faff},
+  beam:{cycle:.083,damage:39,range:26,r:.08,recoil:.09,shieldFactor:1.8,color:0x61eaff},
+  plasma:{cycle:3.6,damage:162,speed:17,r:.39,life:2.1,recoil:.71,blast:3.9,shieldFactor:1.4,color:0xff8431},
+  emp:{cycle:5.4,damage:4,speed:47,r:.25,life:.84,recoil:.32,color:0xa783ff},
+  salvo:{cycle:4.4,damage:33,speed:33,r:.18,life:1.24,recoil:.135,blast:2.6,color:0xff9c48},
+  swarm:{cycle:3.2,damage:22,speed:12,r:.14,life:3.1,recoil:.052,blast:1.35,color:0x72ecff},
+  cutter:{cycle:.083,damage:174,range:4.7,r:.3,recoil:.13,shieldFactor:1.26,color:0xff722f}
+}
+export function primaryState(gun){
+  return {...gun,...PRIMARY[gun.kind],cooldown:0,heat:0,overheated:false,
+    energy:1,charge:0,lock:0,burst:0,next:0,focus:0,duration:0}
+}
+const TURRET={
+  laser:{kind:'pulse',r:.106,recoil:.035,life:1.38,shieldFactor:1.6},
+  bullet:{kind:'bullet',r:.094,recoil:.029,life:1.48,shieldFactor:.6,color:0xffb253},
+  missile:{kind:'missile',r:.166,recoil:.16,life:3.6,blast:1.9,color:0xff9060}
+}
+const offset=(origin,a,d)=>({x:origin.x+Math.sin(a)*d,z:origin.z+Math.cos(a)*d})
+const random=()=>Math.random()*2-1
+const gimbal=Math.PI*7/180
+
+export function aimAt(game,input){
+  const p=game.player
+  const aim={x:p.x+(input.ax||0),z:p.z+(input.az??-12)}
+  const target=input.target?.hp>0?input.target:game.enemies.find(e=>covers(e,aim,.66))
+  if(!target)return aim
+  const local=target===input.target&&input.local?input.local:toLocal(target,aim)
+  return {...fromLocal(target,local),target,local}
+}
+
+function recoil(p,a,amount){
+  p.vx-=Math.sin(a)*amount
+  p.vz-=Math.cos(a)*amount
+}
+
+function launch(game,p,origin,angle,spec,aim){
+  const {kind,speed,damage,r,life,color,blast,shieldFactor}=spec
+  const shot={...origin,kind,damage,r,life,color,blast,shieldFactor,age:0,friend:p===game.player,
+    vx:Math.sin(angle)*speed+p.vx,vz:Math.cos(angle)*speed+p.vz,
+    target:aim?.target,local:aim?.local}
+  if(kind==='missile'||kind==='swarm')shot.angle=angle
+  recoil(p,angle,spec.recoil)
+  game.shots.push(shot)
+  game.emit('muzzle',shot)
+}
+
+// The burn adds acceleration to the launch platform's momentum. The motor
+// can turn faster than the velocity vector. A spent missile simply coasts.
+export function guide(shot,dt){
+  const fast=shot.kind==='swarm',target=shot.target
+  const burn=Math.min(dt,(fast?1.65:2.2)-shot.age)
+  if(burn<=0)return
+  if(target?.hp>0){
+    const goal=shot.local?fromLocal(target,shot.local):target
+    const t=clamp(distance(shot,goal)/(fast?36:30),.1,.75)
+    const desired=heading(shot,{x:goal.x+(target.vx-shot.vx)*t*.86,z:goal.z+(target.vz-shot.vz)*t*.86})
+    const limit=burn*(fast?6.4:4.1)
+    shot.angle+=clamp(turn(shot.angle,desired),-limit,limit)
+  }
+  const acceleration=fast?34:21
+  shot.vx+=Math.sin(shot.angle)*acceleration*burn
+  shot.vz+=Math.cos(shot.angle)*acceleration*burn
+}
+
+function launchTurret(game,body,t,spread,spec,aim){
+  const origin=muzzle(body,t)
+  const angle=origin.angle+spread
+  origin.vy=origin.slope*spec.speed
+  origin.departure=origin.height
+  launch(game,body,origin,angle,spec,aim)
+  discharge(t)
+}
+
+export function hostileFire(game,e,dt,goal){
+  const heavy=e.kind==='heavy'
+  const shot=heavy?{kind:'heavy',speed:13.1,damage:12,r:.24}:{kind:'hostile',speed:14,damage:6,r:.145}
+  const spread=heavy?0:((e.burst||3)-2)*.05
+  for(const t of e.turrets)track(e,t,dt,goal,heavy?1.36:2.3)
+  let fired=false
+  for(const t of e.turrets){
+    if(!ready(e,t,spread)||e.gun||distance(e,game.player)>24)continue
+    launchTurret(game,e,t,spread,{...shot,life:2.53,recoil:.035})
+    fired=true
+  }
+  if(!fired)return
+  if(heavy)e.gun=3.6
+  else{
+    e.burst=(e.burst||3)-1
+    e.gun=e.burst?.28:3.25
+  }
+  game.emit('hostile',e)
+}
+
+export function turrets(game,dt,input,aim){
+  const p=game.player
+  for(const t of p.turrets){
+    const item=p.loadout.turrets[t.index]
+    let point=aim
+    if(aim.target){
+      const range=distance(fromLocal(p,t),aim)-t.rig.muzzle*p.scale
+      const time=Math.max(0,range)/(item.kind==='missile'?23:item.speed)
+      point={x:aim.x+(aim.target.vx-p.vx)*time,z:aim.z+(aim.target.vz-p.vz)*time}
+    }
+    t.cooldown=Math.max(0,t.cooldown-dt)
+    track(p,t,dt,point,2.88)
+  }
+  // All poses must be current before checking the neighbouring turrets.
+  let fired
+  for(const t of p.turrets){
+    const item=p.loadout.turrets[t.index]
+    const requested=(input.fire||(input.alt&&t.index===2))&&!t.cooldown
+    const spread=requested?random()*(item.kind==='bullet'?.006:.0025):0
+    if(!ready(p,t,spread)||!requested)continue
+    launchTurret(game,p,t,spread,{...item,...TURRET[item.kind]},aim)
+    t.cooldown=t.cycle
+    fired??=item.kind
+  }
+  if(fired)game.emit('gun',{x:p.x,z:p.z,kind:fired})
+}
+
+function trace(game,g,origin,angle,aim,dt){
+  const rail=g.kind==='rail'
+  const dx=Math.sin(angle),dz=Math.cos(angle)
+  let range=g.range
+  for(const rock of ROCKS)range=Math.min(range,intercept(origin,dx,dz,rock,g.r,range))
+  const hits=[]
+  for(const e of game.enemies){
+    if(e.hp<=0)continue
+    const d=intercept(origin,dx,dz,e,g.r,range)
+    if(d<range)hits.push({e,d})
+  }
+  hits.sort((a,b)=>a.d-b.d)
+  const first=hits[0]
+  if(!rail){
+    if(first)range=first.d
+    if(first&&first.e===g.focusTarget)g.focus=Math.min(1,g.focus+dt/1.6)
+    else g.focus=0
+    g.focusTarget=first?.e
+  }
+  const power=g.kind==='beam'?.35+.65*g.focus:1
+  const beam={...origin,kind:g.kind,power,color:g.color,age:g.duration,friend:true,
+    endX:origin.x+dx*range,endZ:origin.z+dz*range,endHeight:origin.height,vx:dx*47,vz:dz*47}
+  game.beams.push(beam)
+  if(!g.duration)game.emit('muzzle',beam)
+  recoil(game.player,angle,g.recoil*(rail?1:dt))
+  if(!rail){
+    g.duration+=dt
+    if(g.cooldown)return
+    g.cooldown=g.cycle
+    game.emit('gun',beam)
+  }
+  const damage=rail?g.damage:g.damage*g.cycle*(g.kind==='beam'?1+1.8*g.focus:1)
+  for(const {e,d} of hits){
+    game.damage(e,{...beam,...offset(origin,angle,d),damage,shieldFactor:g.shieldFactor,
+      target:aim?.target,local:aim?.local})
+    if(!rail)break
+  }
+}
+
+function lockMissiles(game,g,dt,aim){
+  const p=game.player
+  const inCone=e=>e.hp>0&&distance(p,e)<36&&Math.abs(turn(p.angle,heading(p,e)))<.31
+  const target=aim.target&&inCone(aim.target)?aim.target:
+    g.lockTarget&&inCone(g.lockTarget)?g.lockTarget:game.enemies.find(inCone)
+  if(g.lockTarget!==target)g.lock=0
+  g.lockTarget=target
+  if(target)g.lock+=dt/2
+  return g.lock>=1-1e-8
+}
+
+export function primary(game,dt,input,aim){
+  const p=game.player,g=p.primary
+  const pressed=g.heavy?input.heavy:input.light
+  const firing=pressed&&!g.overheated
+  g.cooldown=Math.max(0,g.cooldown-dt)
+  const origin={...offset(p,p.angle,7.32*p.scale),height:.39*p.scale}
+  const delta=turn(p.angle,heading(origin,aim))
+  const angle=p.angle+clamp(delta,-gimbal,gimbal)
+  const onAxis=Math.abs(delta)<=gimbal?aim:undefined
+  if(g.kind==='beam'||g.kind==='cutter'){
+    if(firing){
+      trace(game,g,origin,angle,onAxis,dt)
+      g.energy=Math.max(0,g.energy-dt/(g.kind==='beam'?3.2:2.34))
+      if(!g.energy)g.overheated=true
+    }else{
+      g.energy=Math.min(1,g.energy+.44*dt)
+      if(g.energy>.38)g.overheated=false
+      g.duration=g.focus=0
+      g.focusTarget=null
+    }
+    return
+  }
+  if(g.kind==='gatling'&&!firing){
+    g.heat=Math.max(0,g.heat-.53*dt)
+    if(g.heat<.22)g.overheated=false
+  }
+  if(g.burst){
+    g.next-=dt
+    if(g.next>0)return
+    g.burst--
+    g.next=.062
+    launch(game,p,origin,p.angle,g,onAxis)
+    return
+  }
+  if(!pressed){g.lock=0;g.lockTarget=null}
+  if(g.cooldown||(!firing&&!g.charge))return
+  switch(g.kind){
+    case 'rail':
+      if(!g.charge)game.emit('charge',p)
+      g.charge+=dt/.45
+      if(g.charge<1-1e-8)return
+      g.charge=0
+      trace(game,g,origin,angle,onAxis,dt)
+      break
+    case 'swarm':
+      if(!lockMissiles(game,g,dt,aim))return
+      for(let i=0;i<8;i++){
+        launch(game,p,origin,p.angle+(i-3.5)*.105,g,{
+          target:g.lockTarget,local:g.lockTarget===aim.target?aim.local:undefined})
+      }
+      g.lock=0
+      g.lockTarget=null
+      break
+    case 'salvo':
+      g.burst=5
+      g.next=.062
+      launch(game,p,origin,p.angle,g,onAxis)
+      break
+    case 'flak':
+      for(let i=-5;i<=5;i++){
+        const spread=i*.069+random()*.018
+        launch(game,p,origin,angle+spread,{...g,recoil:g.recoil/11},i===0?onAxis:undefined)
+      }
+      break
+    case 'gatling':
+      g.heat=Math.min(1,g.heat+.024)
+      if(g.heat===1)g.overheated=true
+      launch(game,p,origin,angle+random()*(.009+.024*g.heat),g,onAxis)
+      break
+    default:launch(game,p,origin,angle,g,onAxis)
+  }
+  g.cooldown=g.cycle
+  game.emit(g.heavy?'plasma':'gun',{...origin,kind:g.kind})
+}

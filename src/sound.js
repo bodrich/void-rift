@@ -1,0 +1,289 @@
+import {Samples} from './samples.js'
+import {sounds} from './timbre.js'
+import {Reactor,Score} from './ambience.js'
+
+const steel=['impactMetal_heavy_000','impactMetal_heavy_002','impactMetal_heavy_004']
+const breakup=['explosionCrunch_002','explosionCrunch_004']
+const vary=(base,span=.061)=>base*(1+span*(Math.random()*2-1))
+
+// Flight is heard through the hull. Attenuate distant contacts and their
+// high end, preserve a small centred component of the pressure impulse.
+export function perspective(distance,pan){
+  return {
+    level:1.18/(1+.031*distance),
+    lowpass:Math.max(1750,13200/(1+distance*.061)),
+    pan:Math.max(-.87,Math.min(.87,pan*.96)),
+    delay:Math.min(.082,distance*.0018)
+  }
+}
+
+export class Sound {
+  nextCue=new Map()
+  contacts=new WeakMap()
+  constructor(options){this.options=options}
+  start(){
+    if(!window.AudioContext)return
+    if(this.ctx){
+      if(this.ctx.state==='suspended')this.ctx.resume()
+      return
+    }
+    const c=this.ctx=new AudioContext({latencyHint:'interactive'})
+    const compressor=c.createDynamicsCompressor()
+    compressor.threshold.value=-17
+    compressor.knee.value=10
+    compressor.ratio.value=5.5
+    compressor.attack.value=.002
+    compressor.release.value=.226
+    this.effects=c.createGain()
+    this.music=c.createGain()
+    this.bed=c.createGain()
+    this.background=c.createGain()
+    this.bed.connect(this.effects)
+    this.background.connect(this.music)
+    // A soft ceiling before the compressor catches simultaneous transients
+    // without flattening the low-level reactor or the tails of the room.
+    const input=c.createGain(),knee=c.createWaveShaper(),trim=c.createGain()
+    input.gain.value=.49
+    const curve=new Float32Array(2049)
+    for(let i=0;i<curve.length;i++){
+      const x=i/1024-1
+      const limit=.354+.263*Math.tanh((Math.abs(x)-.354)/.263)
+      curve[i]=Math.abs(x)<.354?x:Math.sign(x)*limit
+    }
+    knee.curve=curve
+    trim.gain.value=1.48
+    this.effects.connect(input)
+    this.music.connect(input)
+    input.connect(knee).connect(trim).connect(compressor).connect(c.destination)
+    this.samples=new Samples(c,this.effects)
+    this.reactor=new Reactor(c,this.bed)
+    this.score=new Score(c,this.background)
+    this.volume()
+    this.lastHover=-1
+  }
+  volume(){
+    if(!this.ctx)return
+    const t=this.ctx.currentTime
+    const k=this.options.enabled?.01:0
+    this.effects.gain.setTargetAtTime(k*this.options.sfx,t,.017)
+    this.music.gain.setTargetAtTime(k*this.options.music,t,.027)
+  }
+  duck(strength){
+    // Duck ambience only, never the next pair of shots.
+    const t=this.ctx.currentTime
+    for(const bus of [this.bed,this.background]){
+      const g=bus.gain
+      g.cancelScheduledValues(t)
+      g.setTargetAtTime(Math.min(g.value,1-strength),t,.014)
+      g.setTargetAtTime(1,t+.068+strength*.133,.108+strength*.211)
+    }
+  }
+  // Game time advances in many substeps during a slow frame. Sounds queued
+  // in one frame share the audio clock, so group overlaps on that clock.
+  permit(channel,interval){
+    const now=this.ctx.currentTime
+    if(this.nextCue.get(channel)>now)return false
+    this.nextCue.set(channel,now+interval)
+    return true
+  }
+  impact({target,broken,absorbed,shot,direct},pan,distance){
+    if(!this.ctx||!this.options.enabled)return
+    const now=this.ctx.currentTime
+    // A blast already carries its pressure wave. Keep the first direct
+    // impact and any shield rupture, never a separate crash per fragment.
+    if(!broken&&(!direct||target.hp<=0||this.contacts.get(target)>now))return
+    this.contacts.set(target,now+.098)
+    const {level,lowpass,pan:x,delay}=perspective(distance,pan)
+    const gain=(direct?1:.57)*level*(broken?1:shot.blast?.46:shot.kind==='rail'?1.15:.85)
+    const pitch=vary(.97,.098)
+    const layer=(key,vol,rate,at=0,side=x,length=Infinity,cut=lowpass,send=.39)=>
+      this.samples.play(key,gain*vol,pitch*rate,side,at+delay,length,cut,send)
+    if(broken){
+      layer(sounds.arc,.47,.84)
+      layer('impactGlass_heavy_002',.48,.493,.009,x,.77,6300)
+      layer('impactGlass_medium_000',.31,.72,.057,-x*.5,.59,5810,.86)
+      layer('lowFrequency_explosion_001',.33,.99,.029,x*.36)
+      layer(sounds.plate,.38,.69,.007,x*.68)
+      layer('strain',.106,1.27,.077,x*.47,.91)
+      this.duck(.36)
+    }else if(absorbed){
+      layer(sounds.arc,.324,1.22)
+      layer('impactGlass_heavy_002',.25,.54,.013,x,.26,5100)
+      layer('latch',.21,1.17,.022,x*.68)
+    }else{
+      layer(sounds.plate,.438,.811)
+      layer(steel,.46,.654,.003,x,.29,lowpass,.24)
+      if(!shot.blast&&shot.damage>6)layer('explosionCrunch_000',.205,1.16,.027,x*.74,.32,3390)
+    }
+  }
+  gun(kind){
+    const b=this.samples
+    switch(kind){
+      case 'gatling':case 'bullet':
+        if(!this.permit('rotary',.042))return
+        b.play(sounds.coil,.195,vary(1.43),-.12,0,.119,8200,.14)
+        b.play(steel,.16,vary(1.51),.24,.011,.089,6200,.1)
+        break
+      case 'beam':case 'cutter':
+        if(!this.permit('continuous',.192))return
+        b.play('wash',.24,vary(kind==='beam'?1.64:1.18),0,0,.48,4850,.32)
+        b.play(sounds.arc,.15,vary(kind==='beam'?1.52:.89),0,0,.32,6700)
+        break
+      case 'flak':
+        b.play(sounds.coil,.39,vary(.82))
+        b.play(steel,.23,vary(1.32),-.38,.021,.23)
+        b.play('explosionCrunch_000',.29,vary(1.25),.35,.035,.38,6220)
+        this.duck(.25)
+        break
+      case 'pulse':
+        b.play(sounds.arc,.26,vary(1.6),0,0,.21,10500,.43)
+        b.play(sounds.coil,.21,vary(1.35),0,0,.18)
+        break
+      case 'missile':
+        b.play('latch',.27,vary(.91))
+        b.play('wash',.29,vary(1.56),0,.009,.56,2940)
+        break
+      default:
+        if(!this.permit('turret',.065))return
+        b.play(sounds.coil,.32,vary(1.01),-.39,0,.337,9300,.418)
+        b.play(sounds.coil,.28,vary(.96),.39,.009,.323,8180,.486)
+        b.play(steel,.157,vary(.81),vary(.16),.036,.146,3700,.32)
+        b.play('latch',.128,vary(1.226),-.15,.093,.158,2750,.48)
+        this.duck(.186)
+    }
+  }
+  play(name,pan=0,distance=0,object){
+    if(!this.ctx||!this.options.enabled)return
+    const b=this.samples
+    const {level,pan:x,delay,lowpass}=perspective(distance,pan)
+    switch(name){
+      case 'hover':
+        if(this.ctx.currentTime-this.lastHover<.12)return
+        this.lastHover=this.ctx.currentTime
+        b.play('relay',.059,vary(1.18),0,0,.076,3220,.06)
+        break
+      case 'click':
+        b.play('relay',.158,.84,0,0,.12,4000,.05)
+        b.play('latch',.087,1.29,.087,.013,.217,2900,.19)
+        break
+      case 'gun':this.gun(object?.kind);break
+      case 'module':
+        if(!this.permit('module',.14)||object?.target?.hp<=0)return
+        b.play('strain',.19,.82,0,.04,.69,4130)
+        b.play('impactMetal_003',.27,.84,0,0,.41)
+        break
+      case 'hostile':
+        b.play(sounds.arc,.198*level,vary(.729),x,delay,.477,lowpass)
+        b.play(sounds.coil,.21*level,vary(.718),x,delay+.014,.331,2890,.59)
+        break
+      case 'charge':
+        b.play('tension',.38,.996)
+        b.play('latch',.154,.86,-.231,.024,.315)
+        break
+      case 'plasma':
+        if(object?.kind==='swarm'||object?.kind==='salvo'){
+          // One stereo sweep per rack, even for simultaneous ignitions.
+          const gap=object.kind==='swarm'?.036:.126
+          b.play('latch',.26,vary(.9),-.2)
+          for(const [i,side] of [-.46,.41,-.16].entries()){
+            b.play('wash',.25,vary(1.66),side,i*gap,.5,4280,.24)
+            b.play(sounds.coil,.16,vary(1.17),side,i*gap,.19,4080,.19)
+          }
+          this.duck(.34)
+          break
+        }
+        if(object?.kind==='emp'){
+          b.play(sounds.arc,.39,.69,-.41,0,.62,7020,.58)
+          b.play(sounds.arc,.34,1.24,.37,.049,.59,8420,.67)
+          b.play('strain',.28,.87,0,.061,1.04)
+          this.duck(.43)
+          break
+        }
+        if(object?.kind==='rail'||object?.kind==='grenade'){
+          const rail=object.kind==='rail'
+          b.play(sounds.coil,.44,rail?1.27:.66,0,0,.31)
+          b.play(sounds.detonation,.39,rail?1.19:1.62,0,.012,.94,4010,.37)
+          b.play(steel,.24,rail?1.48:.71,-.21,.048,.37)
+          this.duck(.49)
+          break
+        }
+        b.play(sounds.detonation,.511,1.45,0,.002,.95,5070,.344)
+        b.play('explosionCrunch_000',.49,.749,.23,.011,1.06)
+        b.play(sounds.arc,.383,.771,-.31,0,.794,6900,.587)
+        b.play('lowFrequency_explosion_001',.28,.873)
+        b.play('latch',.245,.71,-.45,.214)
+        this.duck(.611)
+        break
+      case 'shield':
+        b.play(sounds.arc,.318,.677,vary(.22),0,.713,5710,.71)
+        b.play('impactGlass_heavy_002',.241,.61,-.17,.019,.718,5060)
+        b.play('strain',.26,1.22,0,.012,.75,2510)
+        break
+      case 'damage':
+        b.play('impactMining_002',.482,vary(.68))
+        b.play(sounds.plate,.56,vary(.67),-.22)
+        b.play('strain',.289,.96,.261,.04,1.32,2800,.61)
+        this.duck(.48)
+        break
+      case 'launch':
+        b.play('wash',.416,.882,-.24,.027)
+        b.play('wash',.302,.72,.34,.138,1.81,3090)
+        b.play('strain',.213,.86,.14,.166,1.61)
+        break
+      case 'collision':
+        b.play(steel,.564,vary(.478),x)
+        b.play('strain',.367,vary(.858),x*.56,.019)
+        b.play(sounds.plate,.274,.539,x,.051,.837,3600)
+        break
+      case 'boost':
+        b.play('latch',.231,.81)
+        b.play('wash',.464,vary(1.04),.157,.013,1.53,4600,.51)
+        b.play('wash',.299,.81,-.33,.079,1.71,3200)
+        this.duck(.244)
+        break
+      case 'blast':
+        if(object?.blast<=2.6){
+          if(!this.permit('rocket',.16))return
+          b.play(breakup,.26*level,vary(1.36),x,delay,.44,lowpass)
+          b.play(sounds.detonation,.315*level,vary(1.57),x*.53,delay+.017,.72,4210,.31)
+          this.duck(.26)
+          break
+        }
+        if(!this.permit('blast',.11))return
+        b.play(breakup,.461*level,vary(1.17),x,delay,1.2,lowpass)
+        b.play(sounds.detonation,.614*level,vary(1.19),x*.52,delay+.023,1.39,4200,.55)
+        b.play(sounds.arc,.31*level,vary(.89),x,delay+.04,.94,4080,.56)
+        this.duck(.531)
+        break
+      case 'explosion':
+        // An initial breach, moving secondary ruptures, then the lower,
+        // broader reactor failure heard through the cockpit structure.
+        b.play('impactMining_002',.48*level,vary(.64),x,delay,.64,lowpass)
+        b.play(breakup,.548*level,vary(.837),x,delay+.035,1.88,lowpass,.47)
+        b.play(sounds.detonation,.813*level,vary(.86),x*.658,delay+.021,2.56,6020,.727)
+        b.play(sounds.plate,.336*level,.638,x*.4,delay+.138,1.49,3750)
+        b.play('lowFrequency_explosion_000',.472*level,.73,x*.24,delay+.237,1.764,1280,.27)
+        b.play('explosionCrunch_000',.316*level,.635,x*.71,delay+.278,1.375,3800,.52)
+        b.play('impactMetal_003',.175*level,vary(.539),-.41*x,delay+.38,1.027,3340,.72)
+        this.duck(.698)
+        break
+      case 'wave':b.play('latch',.186,.721,0,.055,.428,2850);break
+      case 'clear':b.play('relay',.111,.639,.1,.047);break
+      case 'won':case 'lost':
+        this.score.cadence(name==='won')
+        b.play('strain',.19,name==='won'?1.1:.631,0,.086)
+        break
+    }
+  }
+  tick(flying,p){
+    if(this.ctx?.state!=='running')return
+    const thrust=p?Math.abs(p.thrust)+Math.abs(p.lateral)*.28+Math.abs(p.torque)*.15:0
+    const speed=p?Math.hypot(p.vx,p.vz):0
+    const drive=!!(flying&&p?.hp>0)
+    const boost=Number(!!p?.overdrive)
+    const steer=p?.torque||0
+    this.reactor.update(drive,speed,thrust,boost,steer)
+    this.samples.fly(drive,speed,thrust,boost,steer)
+    this.score.tick()
+  }
+}

@@ -1,0 +1,223 @@
+// Equipment meshes use the same fabrication tools and brushed metal finish
+// as the pressure hull. Dimensions are in local (unscaled) ship coordinates.
+const steel=0x505b69,iron=0x2a3447,black=0x101623,white=0xe5dfd0,ochre=0xef8514
+const titanium=[0x687586,3],clad=[0xb0ac9b,3],glass=[0x1c5076,2]
+
+// Bounds are relative to the elevation axis. Each band encloses a section
+// of a barrel or pod. The simulation transforms the same profile for deck
+// clearance, neighbour checks and muzzle origins.
+const pair=(x,start,end,width,r=width)=>[-x,x].map(x=>({x,start,end,width,r}))
+const ports=(x,y,z)=>[-x,x].map(x=>({x,y,z}))
+const profiles={
+  laser:{trunnion:.42,muzzle:1.339,ports:ports(.205,0,-1.339),
+    barrels:[...pair(.205,.37,.87,.17,.205),...pair(.205,.87,1.339,.145)]},
+  bullet:{trunnion:.426,muzzle:1.413,ports:[{x:0,y:0,z:-1.413}],
+    barrels:[{x:0,start:.36,end:.894,width:.272,r:.272},{x:0,start:.894,end:1.413,width:.201,r:.201}]},
+  missile:{trunnion:.491,muzzle:.899,ports:[...ports(.184,.1,-.899),...ports(.372,-.1,-.899),
+    ...ports(.372,.1,-.899),...ports(.184,-.1,-.899)],
+    barrels:[...pair(.278,.33,.759,.26,.334),...pair(.278,.759,.899,.192,.213)]},
+  hostile:{trunnion:.29,muzzle:1.21,ports:ports(.178,0,-1.21),
+    barrels:[...pair(.178,.31,.74,.137,.15),...pair(.178,.74,1.21,.092,.092)]}
+}
+const variants=new Map()
+export function turretProfile(kind,item){
+  const style=kind==='player'?item.kind:'hostile'
+  const power=item?.damageLevel||1,rate=item?.rateLevel||1
+  const key=style+'-'+power+'-'+rate
+  if(!variants.has(key)){
+    const base=profiles[style],barrels=[...base.barrels]
+    for(let i=1;i<power;i++)barrels.push(...pair(.357+i*.069,.36,.668+i*.083,.105,.17))
+    const hostile=style==='hostile'
+    variants.set(key,{...base,barrels,recoil:.095,
+      radius:hostile?.48:Math.max(.58+(rate-1)*.026,power===3?.627:0),
+      height:hostile?.56:.737})
+  }
+  return variants.get(key)
+}
+
+export function addTurret(b,item){
+  const {kind,damageLevel:power,rateLevel:rate,color}=item
+  const lamp=[color,1]
+  b.hub(0,-.08,0,.435,.192,black,32)
+  b.hub(0,.039,0,.453,.07,titanium,32)
+  b.hub(0,.099,0,.393,.092,iron,32)
+  for(let i=0;i<16;i++){
+    const a=i*Math.PI/8
+    b.hub(.405*Math.cos(a),.103,.405*Math.sin(a),.024,.031,i%4?clad:lamp,6)
+  }
+  const start=b.pos.length
+  const launcher=kind==='missile'
+  const casing=kind==='bullet'?iron:launcher?steel:white
+  b.shell(0,[[-.418,.302,.106,.366],[-.124,.458,.096,.553],[.456,.37,.11,.404]],casing,.38)
+  b.box(0,.532,-.084,.236,.083,.312,iron)
+  b.box(0,.575,-.102,.172,.036,.182,glass)
+  b.box(0,.59,-.128,.138,.034,.059,lamp)
+  for(const s of [-1,1]){
+    b.box(s*.377,.332,.128,.165,.244,.429,titanium,.29)
+    b.box(s*.454,.356,.125,.04,.093,.295,ochre)
+    // A second and third bank of cooling fins follow trigger-rate upgrades.
+    for(let j=0;j<rate;j++){
+      b.box(s*.284,.446-j*.072,.288+j*.071,.194,.142,.133,black)
+      b.box(s*.284,.514-j*.072,.29+j*.071,.17,.044,.089,j?lamp:clad)
+    }
+    if(!launcher&&kind==='bullet'){
+      b.shell(s*.27,[[-.48,.096,.17,.402],[-.21,.182,.118,.564],[.209,.119,.146,.531]],steel,.32)
+      b.box(s*.298,.518,-.149,.149,.067,.247,ochre)
+    }
+    // The backs of the feed jackets remain fastened to the upper carriage.
+    for(let i=1;i<power;i++){
+      const x=s*(.357+i*.069)
+      b.tube(x,.328,-.231,.211,.093,.105,i===1?steel:ochre,8)
+      b.box(x,.435,-.054,.087,.125,.396,clad)
+    }
+  }
+  // Raise only the carriage, leaving the bolted bearing seated on the deck.
+  for(let i=start+1;i<b.pos.length;i+=3)b.pos[i]+=.13
+  b.hub(0,.165,0,.346,.135,titanium,32)
+  b.hub(0,.178,0,.361,.046,iron,32)
+}
+
+// All vertices relative to the axis of elevation. Translating this group
+// along its tilted local Z gives the recoil stroke without sliding the ring.
+export function addBarrels(b,item){
+  const {kind,damageLevel:power,color}=item
+  const lamp=[color,1]
+  for(const s of [-1,1]){
+    if(kind==='missile'){
+      const x=s*.278
+      b.shell(x,[[-.753,.205,-.242,.217],[-.543,.26,-.248,.309],[.072,.216,-.16,.226]],white,.34)
+      b.box(x,.288,-.362,.357,.063,.478,titanium)
+      b.box(x,.323,-.338,.297,.022,.143,ochre)
+      b.box(x,-.008,-.767,.376,.401,.06,black)
+      for(const dx of [-.094,.094])for(const dy of [-.1,.1]){
+        b.tube(x+dx,dy,-.827,-.788,.084,.089,titanium,8)
+        b.tube(x+dx,dy,-.839,-.829,.064,.066,black,8)
+        b.tube(x+dx,dy,-.899,-.839,.023,.049,lamp,8)
+      }
+    }else if(kind==='laser'){
+      const x=s*.205
+      b.tube(x,0,-1.24,-.27,.086,.123,black,14)
+      b.shell(x,[[-.866,.092,-.114,.128],[-.48,.167,-.138,.191],[-.212,.156,-.114,.204]],titanium,.34)
+      b.box(x,.162,-.56,.066,.023,.383,lamp)
+      b.tube(x,0,-1.313,-1.069,.108,.145,clad,12)
+      b.tube(x,0,-1.339,-1.31,.088,.099,lamp,12)
+      b.tube(x,0,-1.039,-.951,.107,.106,lamp,12)
+    }
+    for(let i=1;i<power;i++){
+      const x=s*(.357+i*.069)
+      b.tube(x,0,-.668-i*.083,-.136,.073,.102,i===1?steel:ochre,8)
+      b.tube(x,0,-.68,-.598,.086,.089,lamp,8)
+    }
+  }
+  if(kind==='bullet')rotor(b,0,-1.4,1.21,.169,6,lamp)
+}
+
+// Rotating barrel cluster with separate bores, forward bearing and feed drum.
+function rotor(b,y,z,length,r,n,lamp){
+  b.tube(0,y,z+.42*length,z+length,r*1.32,r*1.61,titanium,18)
+  for(let i=0;i<n;i++){
+    const theta=i*2*Math.PI/n
+    const x=Math.sin(theta)*r*.72,h=y+Math.cos(theta)*r*.72
+    b.tube(x,h,z,z+.61*length,r*.237,r*.31,clad,8)
+    b.tube(x,h,z-.013,z,r*.177,r*.182,black,8)
+  }
+  for(const t of [.108,.351,.436,.501,.661]){
+    const front=z+length*t
+    b.tube(0,y,front,front+length*.052,r*(t>.42?1.56:1.19),r*(t>.42?1.56:1.19),t===.501?lamp:iron,18)
+  }
+}
+
+function addPrimary(b,{kind,color,heavy}){
+  const y=.39,z=-7.32,lamp=[color,1]
+  b.box(0,y,-6.14,.637,.471,1.21,iron,.32)
+  b.box(0,.656,-5.897,.408,.145,.764,titanium)
+  for(let i=0;i<4;i++)b.box(0,.744,-5.711-i*.122,.368,.042,.064,i===0?lamp:black)
+  if(kind==='gatling'){
+    rotor(b,y,z,1.54,.188,7,lamp)
+  }else if(kind==='rail'){
+    for(const s of [-1,1]){
+      const x=.229*s
+      b.shell(x,[[-7.546,.079,.24,.56],[-6.85,.14,.163,.618],[-5.122,.164,.335,.833]],clad)
+      b.box(.116*s,.401,-6.964,.044,.098,1.109,[0x67eaff,1])
+      for(let i=0;i<6;i++)b.box(x,.61+.021*i,-6.884+.187*i,.212,.12,.101,i%2?iron:titanium)
+    }
+  }else if(kind==='salvo'||kind==='swarm'){
+    const micro=kind==='swarm',n=micro?5:3,r=micro?.077:.133
+    b.box(0,y,-6.429,.99,.69,1.392,steel,.22)
+    b.box(0,y,-7.148,.937,.594,.07,black)
+    for(let i=0;i<n;i++)for(let j=-1;j<=1;j+=micro?1:2){
+      const x=(i-(n-1)/2)*.886/n,h=y+j*(micro?.176:.147)
+      b.tube(x,h,-7.244,-7.181,r,r,clad,8)
+      b.tube(x,h,z,-7.245,r*.33,r*.76,lamp,8)
+    }
+  }else if(kind==='flak'||kind==='grenade'){
+    const r=heavy?.327:.272
+    b.tube(0,y,z,-5.827,r,r*1.19,titanium,16)
+    b.tube(0,y,z-.014,z,r*.84,r*.84,black,16)
+    for(const step of [.083,.44,.81])b.tube(0,y,z+step,z+step+.108,r*1.12,r*1.16,step===.81?ochre:iron,16)
+    if(!heavy)for(let j=-1;j<=1;j++)b.box(0,y+j*.146,z-.018,.304,.055,.04,steel)
+  }else{
+    const r=kind==='plasma'?.299:kind==='emp'?.26:kind==='beam'?.216:.178
+    const tint=[({plasma:0xff711e,cutter:0xffad3a,emp:0xbe8aff,beam:0x58ffff})[kind]||color,1]
+    b.tube(0,y,z,-5.891,r,r*1.34,black,16)
+    b.tube(0,y,z-.01,z,r*.76,r*.83,tint,16)
+    const n=kind==='emp'?6:kind==='cutter'?2:4
+    for(let i=0;i<n;i++){
+      const a=i*2*Math.PI/n,x=r*Math.cos(a),h=y+r*Math.sin(a)
+      b.tube(x,h,z-.039,-6.105,.057,.108,titanium,8)
+      b.tube(x,h,z-.046,z-.029,.049,.054,tint,8)
+    }
+    for(let i=0;i<n;i++){
+      const p=z+.22+i*.151
+      b.tube(0,y,p,p+.071,r*1.32,r*1.32,i%2?tint:clad,16)
+    }
+  }
+}
+
+function generator(b,{kind,color,level},z){
+  const repair=z>-2
+  const emit=[color,1]
+  const n=({aegis:6,prism:3,flux:12,nano:8,field:4})[kind]
+  const r=repair?.336:.42
+  b.hub(0,1.007,z,r,.116,titanium,n*2)
+  b.hub(0,1.094,z,r*.82,.073,black,n*2)
+  b.hub(0,1.132,z,r*.61,.051,emit,n)
+  b.hub(0,1.167,z,r*.419,.041,glass,n)
+  for(let i=0;i<n;i++){
+    const a=i*Math.PI*2/n,x=r*.946*Math.cos(a),dz=r*.946*Math.sin(a)
+    const h=1.117+.054*level
+    b.hub(x,1.041,z+dz,r*.214,h-1.041,iron,6)
+    b.hub(x,h,z+dz,r*.193,.035,i%2?clad:emit,6)
+  }
+  for(const s of [-1,1])for(let i=1;i<level;i++){
+    const x=s*(r+.086+.115*i)
+    b.box(x,.979,z,.051,.273,r*1.42,titanium)
+    b.box(x,1.118,z,.033,.024,r*1.25,emit)
+  }
+}
+
+// Kept outside the precomputed voxel grid, so browsing the hold does not
+// rebuild a 10 MiB texture on every change.
+export function addFittings(b,loadout){
+  addPrimary(b,loadout.gun)
+  generator(b,loadout.shield,-2.22)
+  generator(b,loadout.repair,-1.09)
+  const {color,level,nozzles}=loadout.engine
+  for(const side of [-1,1]){
+    for(let i=1;i<level;i++){
+      const x=side*(1.492+.208*i)
+      b.shell(x,[[3.216,.077,.92,1.054],[3.813,.093,.83,1.214],[4.777,.081,.56,1.098]],titanium)
+      b.box(x,1.096,4.331,.093,.163,.625,[color,1])
+    }
+    if(nozzles===2){
+      const x=.724*side
+      b.tube(x,0,4.806,5.079,.698,.659,steel,16)
+      b.tube(x,0,5.079,5.139,.582,.584,black,16)
+      for(let i=-3;i<=3;i++)b.box(x,i*.146,5.153,1.057-Math.abs(i)*.083,.069,.109,i===0?ochre:titanium)
+    }
+    if(nozzles===8){
+      b.box(side*.823,0,4.978,1.411,.855,.312,titanium)
+      b.box(side*2.298,0,5.123,1.563,.89,.526,iron)
+    }
+  }
+}
