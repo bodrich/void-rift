@@ -75,6 +75,7 @@ function menuStatus(){
 }
 function notice(text,detail='',duration=3){
   const n=$('#notice')
+  n.dataset.kind=''
   n.textContent=text
   if(detail){
     const sub=document.createElement('small')
@@ -147,8 +148,11 @@ function navigation(p,layout){
     line=o.id+' · '+title(o)+' · '+lengthText(d)+(here?'':' · '+time)
   }
   if(game.departing&&Math.hypot(p.vx,p.vz)>2)game.departing=false
+  const site=game.archive
+  const interaction=site?'Архив '+site.id+' · '+lengthText(distance(p,site.cache))+' · '+
+    (site.opened?'Прочитан':site.cache.seconds?'Удерживайте G':'Читать · G'):game.prompt
   const hint=move?{in:'Стыковка · G отменить',out:'Выход из дока',rescue:'Эвакуация · Атлас'}[move.mode]:
-    boundary(p)||berth?.text||game.prompt||(game.departing?'W · Тяга   /   A D · Поворот   /   X · Тормоз':game.safe?'Зона станции · Огонь запрещён':'')
+    boundary(p)||berth?.text||interaction||(game.departing?'W · Тяга   /   A D · Поворот   /   X · Тормоз':game.safe?'Зона станции · Огонь запрещён':'')
   const prompt=$('#prompt')
   prompt.hidden=!hint
   if(prompt.textContent!==hint)prompt.textContent=hint
@@ -391,7 +395,10 @@ function event(name,object,value){
     }
     if(name==='inspect')notice(object.name,object.hint,6)
     if(name==='contact')notice('Обнаружен патруль',object.id+' · '+object.members.length+(object.members.length===1?' корабль':object.members.length<5?' корабля':' кораблей'),2)
-    if(name==='signal')notice(object.id+' · Неизвестный сигнал','До 180 м · G для осмотра')
+    if(name==='signal'){
+      notice(object.id+' · Неизвестный сигнал','До 180 м · G для осмотра')
+      $('#notice').dataset.kind='signal'
+    }
   }
   if(name==='explosion')view.fire.explode(object)
   if(name==='blast'){
@@ -460,7 +467,7 @@ function drawHud(){
   $('#counter').hidden=game.free
   const count=WAVES[game.wave-1]?.length||0
   set('counter',game.sector?'I · Трюм '+cargoUsed(game.campaign)+'/'+CARGO_CAPACITY:'Сбито '+(count-game.enemies.length)+'/'+count)
-  if(game.time>noticeUntil || (game.wave===1 && !game.between &&
+  if(game.time>noticeUntil || (game.prompt&&$('#notice').dataset.kind==='signal') || (game.wave===1 && !game.between &&
     game.enemies.some(e=>Math.abs(e.x-p.x)<9 && e.z-p.z< -9))) {
     $('#notice').style.opacity=0
   }

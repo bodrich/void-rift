@@ -1,6 +1,6 @@
 import {Battle,hull,pilotHull} from './battle.js'
 import {distance,heading,clamp,turn,intercept,integrate} from './flight.js'
-import {POINTS,STATIONS,BOUNDS,START,DOCK,Obstacles,createRocks} from './sector.js'
+import {POINTS,STATIONS,BOUNDS,START,DOCK,Obstacles,createRocks,encounterRandom} from './sector.js'
 
 const homes=POINTS.filter(p=>p.type==='patrol')
 const sites=POINTS.filter(p=>p.type==='ruin')
@@ -283,7 +283,8 @@ export class SectorBattle extends Battle{
       e.last=!g.members.length
       if(e.last){
         g.state='cleared'
-        g.respawnAt=this.time+900+Math.floor(Math.random()*601)
+        const random=encounterRandom(this.campaign.seed,g.id+'-'+g.generation+'-respawn')
+        g.respawnAt=this.time+900+Math.floor(random()*601)
       }
       this.emit('defeat',e)
     }
@@ -294,6 +295,7 @@ export class SectorBattle extends Battle{
     const p=this.player,start=held&&!this.held
     this.held=held
     this.prompt=''
+    this.archive=null
     const site=this.ruins.find(o=>distance(o,p)<=22.5)
     if(!site){this.progress=0;return}
     if(!site.seen){
@@ -302,6 +304,7 @@ export class SectorBattle extends Battle{
     }
     const cache=site.cache
     if(distance(p,cache)<=4&&!this.blocked(p,cache)){
+      this.archive=site
       this.prompt=site.opened?'Архив прочитан':cache.seconds?'G · Удерживайте для чтения':'G · Прочитать архив'
       if(!site.opened&&held&&(start||this.progress)){
         this.progress=cache.seconds?this.progress+dt/cache.seconds:1

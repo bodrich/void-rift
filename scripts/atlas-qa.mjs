@@ -113,7 +113,7 @@ async function end(){
   execFileSync(ffmpeg,['-v','error','-y','-f','concat','-safe','0','-i',list,'-i',audio,
     '-c:v','libx264','-pix_fmt','yuv420p','-fps_mode','vfr','-enc_time_base','1:1000',
     '-preset','veryfast','-crf','18','-c:a','aac','-b:a','160k','-movflags','+faststart',video])
-  execFileSync(ffmpeg,['-v','error','-xerror','-i',video,'-fps_mode','passthrough','-f','null','-'])
+  execFileSync(ffmpeg,['-v','error','-xerror','-i',video,'-fps_mode','passthrough','-enc_time_base:v','1:1000000','-f','null','-'])
   const clip={name,span,fps:actual.length/span,captureMs:stats(durations.map(x=>x*1000)),
     renderMs:stats(times.slice(1).map((t,i)=>t-times[i]))}
   console.log(clip)
@@ -144,6 +144,9 @@ async function dock(){
   await end()
   await pair('V02-launch')
   assert.equal(await page.evaluate(()=>qa.game.campaign.docked),false)
+  await pose('P2',6,-7,48,Math.PI+.28,35)
+  await shot('V05-P2-back')
+  assert.match(await page.locator('#prompt').innerText(),/АРХИВ P2/i)
 }
 
 async function story(){
@@ -272,7 +275,7 @@ async function gate(){
     await begin(tag)
     await down('w')
     await page.waitForFunction(s=>s*(qa.game.player.z-qa.game.target.z)<1,sign)
-    await shot(tag+'-mid',0)
+    if(!process.env.CLIPS_ONLY)await shot(tag+'-mid',0)
     await page.waitForFunction(s=>s*(qa.game.player.z-qa.game.target.z)<-27,sign)
     await up('w');await down('x');await wait(1260);await up('x')
     await end()
@@ -281,6 +284,34 @@ async function gate(){
   }
 }
 
+async function reel(){
+  await start()
+  await key('h')
+  await pose('G1',0,-51,15,Math.PI+.19,27,0)
+  await begin('ring')
+  await down('w')
+  await wait(2600);await down('Shift')
+  await wait(3270);await up('Shift')
+  await wait(1650);await up('w')
+  await end()
+  await pose('B2',-41,6,21,-1.45,19,Math.PI/2+.15)
+  await key('l');await wait(1220)
+  await begin('amber')
+  await down('w')
+  await wait(5000);await up('w');await down('x')
+  await wait(810);await up('x')
+  await end()
+  await key('l')
+  await pose('P6',-7,-2,38,1.63,19,Math.PI*1.38)
+  await wait(1160)
+  await begin('anomaly')
+  await down('c');await wait(4650);await up('c')
+  await end()
+  await pose('Y5',0,0,46,.63,19,Math.PI-.31)
+  await begin('vein')
+  await down('z');await wait(3800);await up('z')
+  await end()
+}
 
 async function overview(){
   await start()
@@ -306,12 +337,106 @@ async function overview(){
     await shot('V04-edge-'+x+'-'+z)
   }
 }
+async function pass(){
+  await start()
+  const b=Math.atan2(23,26.5)
+  await pose('B4',0,0,45,b+Math.PI+.26,32,b)
+  await page.evaluate(()=>{qa.game.target=qa.game.points.find(o=>o.id==='Y9')})
+  await begin('V04-Meridian')
+  await wait(1570);await down('w')
+  await until(()=>qa.game.player.x>174)
+  await up('w');await down('x');await wait(1360);await up('x')
+  await down('z');await wait(2090);await up('z')
+  await wait(960);await end()
+  await pair('V04-corridor')
+  assert.equal(await page.evaluate(()=>qa.game.player.hp),180)
+  assert.ok(await page.evaluate(()=>Math.hypot(qa.game.target.x-qa.game.player.x,qa.game.target.z-qa.game.player.z)<9))
+  // Mouse and keyboard must stay released when the UI takes focus.
+  await down('Space');await page.mouse.down();await wait(300)
+  await key('m');await up('Space');await page.mouse.up()
+  const t=await page.evaluate(()=>qa.game.time)
+  await wait(450)
+  assert.equal(await page.evaluate(()=>qa.game.time),t)
+  await key('m')
+  assert.ok(await page.evaluate(()=>!qa.keys.size&&!qa.held.size&&!qa.taps.size))
+  await key('f')
+  await key('t');await shot('V12-field')
+  const pending=page.waitForEvent('download')
+  await key('Enter')
+  const file=await pending
+  await file.saveAs(join(out,'V12-export.png'))
+  await key('Escape')
+  assert.equal(await page.evaluate(()=>!!qa.game.end),false)
+}
+async function journey(){
+  await start()
+  await page.context().setOffline(true)
+  await page.evaluate(()=>{
+    const g=qa.game
+    window.identity=qa.view.scene
+    window.since=performance.now()
+    const step=g.step.bind(g)
+    // Supply controls only. Physics, scene, interactions and time are live.
+    g.step=(dt,input)=>{
+      const next=window.waypoint,p=g.player
+      if(next){
+        const dx=next.x-p.x,dz=next.z-p.z
+        const diff=Math.atan2(dx,dz)-p.angle
+        const delta=Math.atan2(Math.sin(diff),Math.cos(diff))
+        const speed=Math.hypot(p.vx,p.vz)
+        if(next.stage===0&&Math.abs(delta)<.002&&Math.abs(p.omega)<.01)next.stage=1
+        if(next.stage===1&&Math.hypot(dx,dz)<next.stop+speed**2/16.6)next.stage=2
+        if(next.stage===2&&speed<=.001)window.waypoint=null
+        input={...input,brake:next.stage!==1,throttle:Number(next.stage===1),
+          steer:next.stage===0&&Math.abs(delta)>p.omega**2/5.04?Math.sign(delta):0}
+      }
+      return step(dt,input)
+    }
+  })
+  log.route=[]
+  const go=async(id,stop=0)=>{
+    await page.evaluate(([id,stop])=>{
+      const o=qa.game.points.find(o=>o.id===id)
+      qa.game.target=o||null
+      const {x,z}=o?.approach||o||{x:-146.25,z:-92.5}
+      window.waypoint={x,z,stop,stage:0}
+    },[id,stop])
+    await page.waitForFunction(()=>!window.waypoint||qa.game.end,null,{timeout:65000})
+    const report=await page.evaluate(()=>{
+      const g=qa.game
+      return {x:g.player.x,z:g.player.z,hp:g.player.hp,time:g.time,storage:qa.profiles.message,
+        end:g.end,same:identity===qa.view.scene}
+    })
+    console.log(id,report)
+    assert.ok(!report.end&&report.same&&!report.storage)
+    log.route.push({id,...report})
+  }
+  await go('B2',8)
+  await key('g');await until(()=>qa.hangar.open)
+  await click('[data-action=undock]');await until(()=>!qa.move)
+  await go('S1');await go('Y5')
+  await shot('trip-Y5')
+  for(let i=0;i<10;i++){
+    await key('Escape');await until(()=>document.querySelector('#panel').open);await key('Escape')
+    await until(()=>!document.querySelector('#panel').open)
+    if(i%4===0){await key('m');await wait(150);await key('m')}
+  }
+  await go('G1');await shot('trip-G1')
+  await go('P4')
+  await key('g');await shot('trip-P4')
+  await go('G1');await go('B2',8)
+  await key('g');await until(()=>qa.hangar.open)
+  await shot('trip-end')
+  log.requests=await page.evaluate(()=>performance.getEntriesByType('resource').filter(r=>r.startTime>=since).map(r=>r.name.slice(0,100)))
+  assert.deepEqual(log.requests,[])
+}
 
 async function flight(){
   await shot('V01-menu')
   await click('nav [data-action=settings]');await shot('V01-settings')
   await key('Escape')
   await begin('V01-launch')
+  await page.locator('nav [data-action=new]').hover()
   await wait(1100);await start();await wait(1300);await key('m')
   const points=page.locator('#plot [data-id]')
   assert.equal(await points.count(),32)
@@ -364,8 +489,10 @@ async function perf(){
     window.scene=v.scene
     window.since=performance.now()
     window.spikes=[]
+    window.intervals=[]
     let prev
     requestAnimationFrame(function check(t){
+      if(prev!==undefined)intervals.push(Math.round((t-prev)*1000)/1000)
       if(t-prev>34)spikes.push({time:t-since,id:qa.game.target?.id,ms:t-prev,programs:v.renderer.info.programs.length})
       prev=t
       requestAnimationFrame(check)
@@ -405,6 +532,8 @@ async function perf(){
     await bench('launch',lap)
     await report()
   }
+  const intervals=await page.evaluate(()=>window.intervals)
+  log.timeline={...stats(intervals),within33ms3:intervals.filter(ms=>ms<=33.3).length,intervals}
   log.spikes=await page.evaluate(()=>spikes)
   log.requests=await page.evaluate(()=>performance.getEntriesByType('resource').filter(r=>r.startTime>=since).map(r=>r.name.slice(0,100)))
   console.log('Requests after start',log.requests)
@@ -419,7 +548,7 @@ async function file(){
   }
   await click('nav [data-action=new]')
   await wait(2100);await down('w');await wait(1500);await up('w')
-  await shot('offline-start')
+  await shot('offline-campaign')
   await key('m');await shot('offline-chart')
   assert.equal(await page.locator('#plot [data-id]').count(),32)
   await click('#plot [data-id=P3] circle');await click('#set-course')
@@ -448,7 +577,7 @@ try{
     await page.routeWebSocket('**/*',ws=>ws.send(JSON.stringify({type:'connected'})))
     await page.route('**/src/main.js*',async r=>{
       const response=await r.fetch()
-      const bridge='\nwindow.qa={get game(){return game},get move(){return move},get phase(){return phase},view,fx,opts,profiles,hangar,audio,cursor,chart,action,options}'
+      const bridge='\nwindow.qa={get game(){return game},get move(){return move},get phase(){return phase},keys,held,taps,view,fx,opts,profiles,hangar,audio,cursor,chart,action,options}'
       await r.fulfill({response,body:await response.text()+bridge})
     })
   }else{
@@ -462,7 +591,7 @@ try{
     return g.getParameter(g.getExtension('WEBGL_debug_renderer_info').UNMASKED_RENDERER_WEBGL)
   })
   console.log(log.browser,log.gpu)
-  const scenarios={dock,story,gate,overview,flight,perf,file}
+  const scenarios={dock,story,gate,pass,reel,journey,overview,flight,perf,file}
   await scenarios[mode]()
   assert.deepEqual(log.errors,[])
 }finally{

@@ -27,7 +27,7 @@ function render(dt=0){
   view.fight(game,{x:0,z:0},dt)
   drawHud()
 }
-function setup({kind='gatling',engine='quad',group,shield='guard',light='blue',ray=true,scale=1,duel=false,axis=0,el=33,range=21}={}){
+function setup({kind='gatling',engine='quad',group,hull,shield='guard',light='blue',ray=true,scale=1,duel=false,axis=0,el=33,range=21}={}){
   if(photo)togglePhoto()
   opts.enabled=false
   opts.orbit=light
@@ -39,6 +39,7 @@ function setup({kind='gatling',engine='quad',group,shield='guard',light='blue',r
   changeScreen('flight','new')
   phase=1
   game.target=null
+  game.departing=false
   const c=game.campaign
   c.credits=20000
   for(const [slot,type] of [['gun',kind],['engine',engine]]){
@@ -70,7 +71,7 @@ function setup({kind='gatling',engine='quad',group,shield='guard',light='blue',r
       patrol.state='contact';patrol.reaction=5
       patrol.members.slice(0,-1).forEach((m,i)=>Object.assign(m,{x:patrol.x+(i%2?1:-1)*(7+5*Math.floor(i/2)),z:patrol.z+2*i,vx:0,vz:0}))
       const value=shield==='guard'?450:shield==='break'?.5:0
-      Object.assign(target,{x:p.x,z:p.z-(kind==='cutter'?7.32:9.64),angle:0,vx:0,vz:0,shield:value,shieldMax:Math.max(65,value),hp:group==='R6'?20:360})
+      Object.assign(target,{x:p.x,z:p.z-(kind==='cutter'?7.32:9.64),angle:0,vx:0,vz:0,shield:value,shieldMax:Math.max(65,value),hp:hull??(group==='R6'?20:360)})
     }
   }else p.angle=Math.PI
   for(const t of p.turrets)t.angle=p.angle+t.yaw
@@ -221,6 +222,22 @@ try{
       await snap('V06-'+label+'-'+code)
     }
   }
+  if(stages.includes('glare')){
+    for(const light of ['blue','amber']){
+      await prepare({engine:'twin',light,range:18,el:35,axis:-1.76})
+      await page.evaluate(()=>{
+        const p=qa.game.player
+        p.angle=Math.PI-1.03
+        for(const t of p.turrets)t.angle=p.angle+t.yaw
+      })
+      await fly(30,['KeyW'])
+      await fly(18,['KeyW','ShiftLeft'])
+      await fly(14)
+      await pair('V06-glare-'+light)
+      await page.evaluate(()=>qa.angle(-2.02,29,18))
+      await pair('V06-transit-'+light)
+    }
+  }
   if(stages.includes('clips')){
     const record=async (name,scene,time,config)=>{
       await prepare(config)
@@ -276,16 +293,17 @@ try{
     }
   }
   if(stages.includes('07')){
+    const group=stages.includes('07r6')?'R6':'R10'
     for(const kind of models){
       for(const light of ['blue','amber'])for(const shield of ['guard','break','hull']){
         const ray=light==='blue'
-        await prepare({kind,group:'R10',duel:true,shield,axis:1.1,el:34,range:22,light,ray,scale:ray?1:.7})
+        await prepare({kind,group,hull:360,duel:true,shield,axis:1.1,el:34,range:22,light,ray,scale:ray?1:.7})
         await fly(120,['Space'],true)
         const hits=await fly(2,['Space'])
-        const name='V07-'+kind+'-'+light+'-'+shield
+        const name=(group==='R6'?'V07-R6-':'V07-')+kind+'-'+light+'-'+shield
         log.hits.push({name,hits})
         const [event]=hits
-        const direct=event?.direct&&event.kind===kind&&event.victim==='R10-1-5'
+        const direct=event?.direct&&event.kind===kind&&event.victim===(group==='R6'?'R6-1-2':'R10-1-5')
         const absorbs=shield==='guard'&&kind!=='emp'
         const expected=direct&&(absorbs
           ?event.shield>0&&!event.broken&&event.hp===360

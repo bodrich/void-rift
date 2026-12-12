@@ -71,7 +71,10 @@ export class Photo {
     c.lookAt(this.center)
     c.updateMatrixWorld()
     v.orbit.animate(g.time,c)
-    if(g.sector)v.atlas.update(g,c,g.time,true)
+    if(g.sector){
+      v.atlas.update(g,c,g.time,true)
+      v.miningView?.update(g,this.center)
+    }
     o.update(v,g.player,g.time)
     o.angle.value=Math.max(.13,Math.abs(Math.sin(elevation)))
     o.focus.value=radius

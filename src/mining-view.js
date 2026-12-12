@@ -73,7 +73,7 @@ export class MiningView {
   pickRay=new T.Raycaster()
   kit=salvageKit()
   debris=[]
-  surfaces=[]
+  surfaces=new Map()
   root=new T.Group()
   hover={}
   constructor(view){
@@ -84,7 +84,7 @@ export class MiningView {
     view.scene.add(this.root)
   }
   prepare(batch){
-    const first=this.surfaces[0]=veinOverlay('scheelite')
+    const first=this.overlay('Y1-1','scheelite')
     first.geometry=this.view.atlas.stones.get('Y1-1').geometry
     const sample=new T.Mesh(this.kit.geometries.container,this.kit.material)
     sample.frustumCulled=false
@@ -95,7 +95,7 @@ export class MiningView {
   clear(){
     this.hover={}
     this.root.visible=this.beam.visible=false
-    for(const shell of this.surfaces)shell?.removeFromParent()
+    for(const shell of this.surfaces.values())shell.removeFromParent()
     if(this.open)this.sheet.dialog.close()
   }
   pick(game,cursor){
@@ -134,7 +134,11 @@ export class MiningView {
     }
     return hit
   }
-  update(game){
+  overlay(id,kind){
+    if(!this.surfaces.has(id))this.surfaces.set(id,veinOverlay(kind))
+    return this.surfaces.get(id)
+  }
+  update(game,photoCenter=null){
     const v=this.view,g=game.mining,t=game.time
     this.root.visible=!!g
     if(!g)return
@@ -154,18 +158,24 @@ export class MiningView {
         this.beam.aim(start,end,t,game.campaign.veins[contact.rock.id].progress,v.reducedMotion)
       }
     }
-    g.visible.clear()
-    for(const [i,vein] of g.veins.entries()){
+    // A photo can frame another part of the sector. Do not let the lens
+    // affect the renewal rules checked against the pilot's actual view.
+    const focus=photoCenter??game.player
+    if(!photoCenter)g.visible.clear()
+    for(const vein of g.veins){
       const r=g.rocks.get(vein.id),stone=v.atlas?.stones.get(r.id)
-      const p=v.project(r.x,r.z)
-      if(stone?.visible&&visible(v,p,r.r*p.px*1.35))g.visible.add(r.id)
-      const fade=clamp((52-distance(r,game.player))/14,0,1)
+      if(!photoCenter&&stone?.visible){
+        const p=v.project(r.x,r.z)
+        if(visible(v,p,r.r*p.px*1.35))g.visible.add(r.id)
+      }
+      const fade=clamp((52-distance(r,focus))/14,0,1)
       const active=fade>0&&stone?.visible&&vein.sections>0
       if(!active){
-        if(this.surfaces[i])this.surfaces[i].visible=false
+        const shell=this.surfaces.get(vein.id)
+        if(shell)shell.visible=false
         continue
       }
-      const shell=this.surfaces[i]??=veinOverlay(vein.kind)
+      const shell=this.overlay(vein.id,vein.kind)
       shell.visible=true
       shell.geometry=stone.geometry
       if(shell.parent!==stone)stone.add(shell)
@@ -177,7 +187,7 @@ export class MiningView {
     }
     let n=0
     for(const drop of game.campaign.loot){
-      const d=distance(drop,game.player)
+      const d=distance(drop,focus)
       if(d>60)continue
       const key=drop.item.type==='mineral'?drop.item.kind:'container'
       const geometry=this.kit.geometries[key]

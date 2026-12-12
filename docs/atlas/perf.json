@@ -1,0 +1,961 @@
+{
+  "mode": "perf",
+  "browser": "159.0.8154.59",
+  "errors": [],
+  "frames": [],
+  "clips": [],
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)",
+  "rows": [
+    {
+      "lap": 1,
+      "id": "B2",
+      "objects": 195,
+      "materials": 112,
+      "buffer": [
+        1280,
+        720
+      ],
+      "same": true,
+      "geometries": 105,
+      "textures": 40,
+      "programs": 41,
+      "calls": 88,
+      "triangles": 205990,
+      "shots": 0,
+      "enemies": 0,
+      "heap": 132578009,
+      "ms": {
+        "count": 43,
+        "mean": 16.665116279069764,
+        "median": 16.699999999999818,
+        "p95": 16.700000000000728,
+        "max": 16.700000000000728
+      }
+    },
+    {
+      "lap": 1,
+      "id": "Y5",
+      "objects": 146,
+      "materials": 105,
+      "buffer": [
+        1280,
+        720
+      ],
+      "same": true,
+      "geometries": 105,
+      "textures": 40,
+      "programs": 41,
+      "calls": 82,
+      "triangles": 454600,
+      "shots": 0,
+      "enemies": 0,
+      "heap": 118600218,
+      "ms": {
+        "count": 43,
+        "mean": 16.66744186046511,
+        "median": 16.699999999999818,
+        "p95": 16.699999999999818,
+        "max": 16.800000000000182
+      }
+    },
+    {
+      "lap": 1,
+      "id": "Y4",
+      "objects": 194,
+      "materials": 115,
+      "buffer": [
+        1280,
+        720
+      ],
+      "same": true,
+      "geometries": 105,
+      "textures": 40,
+      "programs": 41,
+      "calls": 90,
+      "triangles": 544424,
+      "shots": 0,
+      "enemies": 0,
+      "heap": 129151155,
+      "ms": {
+        "count": 43,
+        "mean": 16.66744186046511,
+        "median": 16.699999999999818,
+        "p95": 16.700000000000728,
+        "max": 16.799999999999272
+      }
+    },
+    {
+      "lap": 1,
+      "id": "G1",
+      "objects": 211,
+      "materials": 108,
+      "buffer": [
+        1280,
+        720
+      ],
+      "same": true,
+      "geometries": 105,
+      "textures": 40,
+      "programs": 41,
+      "calls": 106,
+      "triangles": 294612,
+      "shots": 0,
+      "enemies": 0,
+      "heap": 136940874,
+      "ms": {
+        "count": 43,
+        "mean": 19.379069767441845,
+        "median": 16.699999999999818,
+        "p95": 33.399999999999636,
+        "max": 33.399999999999636
+      }
+    },
+    {
+      "lap": 1,
+      "id": "R8",
+      "objects": 291,
+      "materials": 207,
+      "buffer": [
+        1280,
+        720
+      ],
+      "same": true,
+      "geometries": 105,
+      "textures": 40,
+      "programs": 41,
+      "calls": 160,
+      "triangles": 223330,
+      "shots": 0,
+      "enemies": 4,
+      "heap": 129523424,
+      "ms": {
+        "count": 43,
+        "mean": 19.767441860465116,
+        "median": 16.699999999999818,
+        "p95": 33.399999999999636,
+        "max": 33.400000000000546
+      }
+    },
+    {
+      "lap": 1,
+      "id": "Y7",
+      "objects": 297,
+      "materials": 214,
+      "buffer": [
+        1280,
+        720
+      ],
+      "same": true,
+      "geometries": 105,
+      "textures": 40,
+      "programs": 41,
+      "calls": 127,
+      "triangles": 551044,
+      "shots": 0,
+      "enemies": 4,
+      "heap": 118399049,
+      "ms": {
+        "count": 43,
+        "mean": 16.665116279069775,
+        "median": 16.69999999999891,
+        "p95": 16.700000000000728,
+        "max": 16.799999999999272
+      }
+    },
+    {
+      "lap": 1,
+      "id": "R10",
+      "objects": 280,
+      "materials": 228,
+      "buffer": [
+        1280,
+        720
+      ],
+      "same": true,
+      "geometries": 106,
+      "textures": 40,
+      "programs": 42,
+      "calls": 181,
+      "triangles": 328420,
+      "shots": 0,
+      "enemies": 5,
+      "heap": 137705417,
+      "ms": {
+        "count": 43,
+        "mean": 20.544186046511662,
+        "median": 16.700000000000728,
+        "p95": 33.399999999999636,
+        "max": 33.400000000001455
+      }
+    },
+    {
+      "lap": 1,
+      "id": "P6",
+      "objects": 331,
+      "materials": 230,
+      "buffer": [
+        1280,
+        720
+      ],
+      "same": true,
+      "geometries": 106,
+      "textures": 40,
+      "programs": 42,
+      "calls": 99,
+      "triangles": 277382,
+      "shots": 0,
+      "enemies": 5,
+      "heap": 120811755,
+      "ms": {
+        "count": 43,
+        "mean": 16.665116279069775,
+        "median": 16.69999999999891,
+        "p95": 16.700000000000728,
+        "max": 16.799999999999272
+      }
+    },
+    {
+      "lap": 1,
+      "id": "B4",
+      "objects": 180,
+      "materials": 104,
+      "buffer": [
+        1280,
+        720
+      ],
+      "same": true,
+      "geometries": 106,
+      "textures": 40,
+      "programs": 42,
+      "calls": 57,
+      "triangles": 263594,
+      "shots": 0,
+      "enemies": 0,
+      "heap": 131431420,
+      "ms": {
+        "count": 43,
+        "mean": 16.665116279069775,
+        "median": 16.69999999999891,
+        "p95": 16.799999999999272,
+        "max": 16.799999999999272
+      }
+    },
+    {
+      "lap": 1,
+      "id": "Y9",
+      "objects": 178,
+      "materials": 104,
+      "buffer": [
+        1280,
+        720
+      ],
+      "same": true,
+      "geometries": 106,
+      "textures": 40,
+      "programs": 42,
+      "calls": 74,
+      "triangles": 386334,
+      "shots": 0,
+      "enemies": 0,
+      "heap": 139866041,
+      "ms": {
+        "count": 43,
+        "mean": 16.66744186046509,
+        "median": 16.69999999999891,
+        "p95": 16.700000000000728,
+        "max": 16.80000000000109
+      }
+    },
+    {
+      "lap": 1,
+      "id": "shop",
+      "objects": 206,
+      "materials": 112,
+      "buffer": [
+        1280,
+        720
+      ],
+      "same": true,
+      "geometries": 110,
+      "textures": 40,
+      "programs": 43,
+      "calls": 90,
+      "triangles": 206766,
+      "shots": 0,
+      "enemies": 0,
+      "heap": 115482376,
+      "ms": {
+        "count": 43,
+        "mean": 16.667441860465132,
+        "median": 16.700000000000728,
+        "p95": 16.700000000000728,
+        "max": 16.700000000000728
+      }
+    },
+    {
+      "lap": 1,
+      "id": "launch",
+      "objects": 200,
+      "materials": 110,
+      "buffer": [
+        1280,
+        720
+      ],
+      "same": true,
+      "geometries": 110,
+      "textures": 40,
+      "programs": 43,
+      "calls": 91,
+      "triangles": 206768,
+      "shots": 0,
+      "enemies": 0,
+      "heap": 134496416,
+      "ms": {
+        "count": 43,
+        "mean": 16.665116279069732,
+        "median": 16.69999999999709,
+        "p95": 16.799999999999272,
+        "max": 16.799999999999272
+      }
+    },
+    {
+      "lap": 2,
+      "id": "B2",
+      "objects": 195,
+      "materials": 112,
+      "buffer": [
+        1280,
+        720
+      ],
+      "same": true,
+      "geometries": 110,
+      "textures": 40,
+      "programs": 43,
+      "calls": 93,
+      "triangles": 206772,
+      "shots": 0,
+      "enemies": 0,
+      "heap": 115149784,
+      "ms": {
+        "count": 43,
+        "mean": 16.667441860465132,
+        "median": 16.700000000000728,
+        "p95": 16.700000000000728,
+        "max": 16.80000000000291
+      }
+    },
+    {
+      "lap": 2,
+      "id": "Y5",
+      "objects": 146,
+      "materials": 105,
+      "buffer": [
+        1280,
+        720
+      ],
+      "same": true,
+      "geometries": 110,
+      "textures": 40,
+      "programs": 43,
+      "calls": 82,
+      "triangles": 454600,
+      "shots": 0,
+      "enemies": 0,
+      "heap": 124284465,
+      "ms": {
+        "count": 43,
+        "mean": 16.667441860465132,
+        "median": 16.700000000000728,
+        "p95": 16.700000000000728,
+        "max": 16.799999999999272
+      }
+    },
+    {
+      "lap": 2,
+      "id": "Y4",
+      "objects": 194,
+      "materials": 115,
+      "buffer": [
+        1280,
+        720
+      ],
+      "same": true,
+      "geometries": 110,
+      "textures": 40,
+      "programs": 43,
+      "calls": 90,
+      "triangles": 544424,
+      "shots": 0,
+      "enemies": 0,
+      "heap": 110234744,
+      "ms": {
+        "count": 43,
+        "mean": 16.667441860465132,
+        "median": 16.69999999999709,
+        "p95": 16.700000000000728,
+        "max": 16.799999999999272
+      }
+    },
+    {
+      "lap": 2,
+      "id": "G1",
+      "objects": 211,
+      "materials": 108,
+      "buffer": [
+        1280,
+        720
+      ],
+      "same": true,
+      "geometries": 110,
+      "textures": 40,
+      "programs": 43,
+      "calls": 106,
+      "triangles": 294612,
+      "shots": 0,
+      "enemies": 0,
+      "heap": 117788586,
+      "ms": {
+        "count": 43,
+        "mean": 16.665116279069732,
+        "median": 16.69999999999709,
+        "p95": 16.799999999999272,
+        "max": 16.799999999999272
+      }
+    },
+    {
+      "lap": 2,
+      "id": "R8",
+      "objects": 291,
+      "materials": 207,
+      "buffer": [
+        1280,
+        720
+      ],
+      "same": true,
+      "geometries": 110,
+      "textures": 40,
+      "programs": 43,
+      "calls": 160,
+      "triangles": 223330,
+      "shots": 0,
+      "enemies": 4,
+      "heap": 130440634,
+      "ms": {
+        "count": 43,
+        "mean": 20.53953488372086,
+        "median": 16.700000000000728,
+        "p95": 33.400000000001455,
+        "max": 33.400000000001455
+      }
+    },
+    {
+      "lap": 2,
+      "id": "Y7",
+      "objects": 297,
+      "materials": 214,
+      "buffer": [
+        1280,
+        720
+      ],
+      "same": true,
+      "geometries": 110,
+      "textures": 40,
+      "programs": 43,
+      "calls": 127,
+      "triangles": 551044,
+      "shots": 0,
+      "enemies": 4,
+      "heap": 115706389,
+      "ms": {
+        "count": 43,
+        "mean": 16.665116279069817,
+        "median": 16.700000000000728,
+        "p95": 16.799999999999272,
+        "max": 16.799999999999272
+      }
+    },
+    {
+      "lap": 2,
+      "id": "R10",
+      "objects": 281,
+      "materials": 229,
+      "buffer": [
+        1280,
+        720
+      ],
+      "same": true,
+      "geometries": 110,
+      "textures": 40,
+      "programs": 43,
+      "calls": 182,
+      "triangles": 328548,
+      "shots": 0,
+      "enemies": 5,
+      "heap": 135614341,
+      "ms": {
+        "count": 43,
+        "mean": 20.930232558139537,
+        "median": 16.700000000000728,
+        "p95": 33.39999999999782,
+        "max": 33.400000000001455
+      }
+    },
+    {
+      "lap": 2,
+      "id": "P6",
+      "objects": 332,
+      "materials": 231,
+      "buffer": [
+        1280,
+        720
+      ],
+      "same": true,
+      "geometries": 110,
+      "textures": 40,
+      "programs": 43,
+      "calls": 100,
+      "triangles": 277510,
+      "shots": 0,
+      "enemies": 5,
+      "heap": 117871328,
+      "ms": {
+        "count": 43,
+        "mean": 16.665116279069732,
+        "median": 16.69999999999709,
+        "p95": 16.700000000000728,
+        "max": 16.799999999999272
+      }
+    },
+    {
+      "lap": 2,
+      "id": "B4",
+      "objects": 180,
+      "materials": 104,
+      "buffer": [
+        1280,
+        720
+      ],
+      "same": true,
+      "geometries": 110,
+      "textures": 40,
+      "programs": 43,
+      "calls": 57,
+      "triangles": 263594,
+      "shots": 0,
+      "enemies": 0,
+      "heap": 127315330,
+      "ms": {
+        "count": 43,
+        "mean": 16.665116279069732,
+        "median": 16.700000000000728,
+        "p95": 16.700000000000728,
+        "max": 16.799999999999272
+      }
+    },
+    {
+      "lap": 2,
+      "id": "Y9",
+      "objects": 178,
+      "materials": 104,
+      "buffer": [
+        1280,
+        720
+      ],
+      "same": true,
+      "geometries": 110,
+      "textures": 40,
+      "programs": 43,
+      "calls": 74,
+      "triangles": 386334,
+      "shots": 0,
+      "enemies": 0,
+      "heap": 135130145,
+      "ms": {
+        "count": 43,
+        "mean": 16.665116279069732,
+        "median": 16.700000000000728,
+        "p95": 16.700000000000728,
+        "max": 16.80000000000291
+      }
+    },
+    {
+      "lap": 2,
+      "id": "shop",
+      "objects": 206,
+      "materials": 112,
+      "buffer": [
+        1280,
+        720
+      ],
+      "same": true,
+      "geometries": 110,
+      "textures": 40,
+      "programs": 43,
+      "calls": 90,
+      "triangles": 206384,
+      "shots": 0,
+      "enemies": 0,
+      "heap": 113432464,
+      "ms": {
+        "count": 43,
+        "mean": 17.053488372093092,
+        "median": 16.69999999999709,
+        "p95": 16.700000000004366,
+        "max": 33.299999999995634
+      }
+    },
+    {
+      "lap": 2,
+      "id": "launch",
+      "objects": 200,
+      "materials": 110,
+      "buffer": [
+        1280,
+        720
+      ],
+      "same": true,
+      "geometries": 110,
+      "textures": 40,
+      "programs": 43,
+      "calls": 81,
+      "triangles": 205228,
+      "shots": 0,
+      "enemies": 0,
+      "heap": 120292703,
+      "ms": {
+        "count": 43,
+        "mean": 16.665116279069732,
+        "median": 16.69999999999709,
+        "p95": 16.799999999995634,
+        "max": 16.799999999995634
+      }
+    },
+    {
+      "lap": 3,
+      "id": "B2",
+      "objects": 195,
+      "materials": 112,
+      "buffer": [
+        1280,
+        720
+      ],
+      "same": true,
+      "geometries": 110,
+      "textures": 40,
+      "programs": 43,
+      "calls": 85,
+      "triangles": 205594,
+      "shots": 0,
+      "enemies": 0,
+      "heap": 126845153,
+      "ms": {
+        "count": 43,
+        "mean": 16.665116279069732,
+        "median": 16.69999999999709,
+        "p95": 16.700000000004366,
+        "max": 16.80000000000291
+      }
+    },
+    {
+      "lap": 3,
+      "id": "Y5",
+      "objects": 146,
+      "materials": 105,
+      "buffer": [
+        1280,
+        720
+      ],
+      "same": true,
+      "geometries": 110,
+      "textures": 40,
+      "programs": 43,
+      "calls": 82,
+      "triangles": 454600,
+      "shots": 0,
+      "enemies": 0,
+      "heap": 135551802,
+      "ms": {
+        "count": 43,
+        "mean": 16.667441860465217,
+        "median": 16.69999999999709,
+        "p95": 16.80000000000291,
+        "max": 16.80000000000291
+      }
+    },
+    {
+      "lap": 3,
+      "id": "Y4",
+      "objects": 194,
+      "materials": 115,
+      "buffer": [
+        1280,
+        720
+      ],
+      "same": true,
+      "geometries": 110,
+      "textures": 40,
+      "programs": 43,
+      "calls": 87,
+      "triangles": 544028,
+      "shots": 0,
+      "enemies": 0,
+      "heap": 117644997,
+      "ms": {
+        "count": 43,
+        "mean": 16.665116279069732,
+        "median": 16.69999999999709,
+        "p95": 16.700000000004366,
+        "max": 16.80000000000291
+      }
+    },
+    {
+      "lap": 3,
+      "id": "G1",
+      "objects": 211,
+      "materials": 108,
+      "buffer": [
+        1280,
+        720
+      ],
+      "same": true,
+      "geometries": 110,
+      "textures": 40,
+      "programs": 43,
+      "calls": 106,
+      "triangles": 294612,
+      "shots": 0,
+      "enemies": 0,
+      "heap": 124899508,
+      "ms": {
+        "count": 43,
+        "mean": 17.827906976744153,
+        "median": 16.69999999999709,
+        "p95": 33.30000000000291,
+        "max": 33.30000000000291
+      }
+    },
+    {
+      "lap": 3,
+      "id": "R8",
+      "objects": 291,
+      "materials": 207,
+      "buffer": [
+        1280,
+        720
+      ],
+      "same": true,
+      "geometries": 110,
+      "textures": 40,
+      "programs": 43,
+      "calls": 160,
+      "triangles": 223330,
+      "shots": 0,
+      "enemies": 4,
+      "heap": 136395731,
+      "ms": {
+        "count": 43,
+        "mean": 19.767441860465116,
+        "median": 16.69999999999709,
+        "p95": 33.400000000001455,
+        "max": 33.400000000001455
+      }
+    },
+    {
+      "lap": 3,
+      "id": "Y7",
+      "objects": 297,
+      "materials": 214,
+      "buffer": [
+        1280,
+        720
+      ],
+      "same": true,
+      "geometries": 110,
+      "textures": 40,
+      "programs": 43,
+      "calls": 127,
+      "triangles": 551044,
+      "shots": 0,
+      "enemies": 4,
+      "heap": 122171922,
+      "ms": {
+        "count": 43,
+        "mean": 16.662790697674417,
+        "median": 16.69999999999709,
+        "p95": 16.700000000004366,
+        "max": 16.80000000000291
+      }
+    },
+    {
+      "lap": 3,
+      "id": "R10",
+      "objects": 279,
+      "materials": 227,
+      "buffer": [
+        1280,
+        720
+      ],
+      "same": true,
+      "geometries": 110,
+      "textures": 40,
+      "programs": 43,
+      "calls": 180,
+      "triangles": 328292,
+      "shots": 0,
+      "enemies": 5,
+      "heap": 111628570,
+      "ms": {
+        "count": 43,
+        "mean": 21.704651162790597,
+        "median": 16.69999999999709,
+        "p95": 33.400000000001455,
+        "max": 33.400000000001455
+      }
+    },
+    {
+      "lap": 3,
+      "id": "P6",
+      "objects": 330,
+      "materials": 229,
+      "buffer": [
+        1280,
+        720
+      ],
+      "same": true,
+      "geometries": 110,
+      "textures": 40,
+      "programs": 43,
+      "calls": 98,
+      "triangles": 277254,
+      "shots": 0,
+      "enemies": 5,
+      "heap": 120652080,
+      "ms": {
+        "count": 43,
+        "mean": 16.665116279069732,
+        "median": 16.69999999999709,
+        "p95": 16.700000000004366,
+        "max": 16.700000000004366
+      }
+    },
+    {
+      "lap": 3,
+      "id": "B4",
+      "objects": 180,
+      "materials": 104,
+      "buffer": [
+        1280,
+        720
+      ],
+      "same": true,
+      "geometries": 110,
+      "textures": 40,
+      "programs": 43,
+      "calls": 57,
+      "triangles": 263594,
+      "shots": 0,
+      "enemies": 0,
+      "heap": 129718626,
+      "ms": {
+        "count": 43,
+        "mean": 16.665116279069903,
+        "median": 16.69999999999709,
+        "p95": 16.700000000004366,
+        "max": 16.799999999995634
+      }
+    },
+    {
+      "lap": 3,
+      "id": "Y9",
+      "objects": 178,
+      "materials": 104,
+      "buffer": [
+        1280,
+        720
+      ],
+      "same": true,
+      "geometries": 110,
+      "textures": 40,
+      "programs": 43,
+      "calls": 74,
+      "triangles": 386334,
+      "shots": 0,
+      "enemies": 0,
+      "heap": 113898827,
+      "ms": {
+        "count": 43,
+        "mean": 16.662790697674417,
+        "median": 16.69999999999709,
+        "p95": 16.700000000004366,
+        "max": 16.80000000000291
+      }
+    },
+    {
+      "lap": 3,
+      "id": "shop",
+      "objects": 206,
+      "materials": 112,
+      "buffer": [
+        1280,
+        720
+      ],
+      "same": true,
+      "geometries": 110,
+      "textures": 40,
+      "programs": 43,
+      "calls": 90,
+      "triangles": 206376,
+      "shots": 0,
+      "enemies": 0,
+      "heap": 131230383,
+      "ms": {
+        "count": 43,
+        "mean": 17.053488372093092,
+        "median": 16.69999999999709,
+        "p95": 16.80000000000291,
+        "max": 33.30000000000291
+      }
+    },
+    {
+      "lap": 3,
+      "id": "launch",
+      "objects": 200,
+      "materials": 110,
+      "buffer": [
+        1280,
+        720
+      ],
+      "same": true,
+      "geometries": 110,
+      "textures": 40,
+      "programs": 43,
+      "calls": 89,
+      "triangles": 206374,
+      "shots": 0,
+      "enemies": 0,
+      "heap": 127965252,
+      "ms": {
+        "count": 43,
+        "mean": 16.665116279069732,
+        "median": 16.69999999999709,
+        "p95": 16.700000000004366,
+        "max": 16.80000000000291
+      }
+    }
+  ],
+  "spikes": [
+    {
+      "time": 59.59999990463257,
+      "id": "B2",
+      "ms": 50.09999999999991,
+      "programs": 41
+    },
+    {
+      "time": 13542.299999904633,
+      "id": "B2",
+      "ms": 66.60000000000218,
+      "programs": 43
+    }
+  ],
+  "requests": []
+}

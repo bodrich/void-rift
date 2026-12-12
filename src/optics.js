@@ -113,6 +113,11 @@ const composite=`
     vec2 screen=(coord-.5)*size;
     vec3 c=defocus(uv,cameraBlur(uv,image.rgb));
     c*=1.-light.r*vec3(.57,.53,.42)*(1.-smoothstep(.32,.91,max(max(c.r,c.g),c.b)));
+    if(perspectiveView){
+      float nearSurface=1.-smoothstep(58.,116.,depthAt(uv));
+      float bright=smoothstep(.28,1.8,max(image.r,max(image.g,image.b)));
+      glow*=1.-nearSurface*(1.-bright)*.32;
+    }
     c+=glow+scatter+sunGlare(screen,size,light.gb);
     float sensitivity=texture2D(iris,vec2(.5)).r;
     if(!perspectiveView||sensitivity<.3)sensitivity=1.;

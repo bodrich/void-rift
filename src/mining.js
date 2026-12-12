@@ -1,5 +1,5 @@
 import {covers,distance} from './flight.js'
-import {BOUNDS,BY_ID} from './sector.js'
+import {BOUNDS,BY_ID,encounterRandom} from './sector.js'
 import {MODELS,trophy} from './inventory.js'
 import {claimReward} from './economy.js'
 import {CARGO_CAPACITY,MINERALS,cargoUsed,mineral,recordTransfer,removeCargo} from './cargo.js'
@@ -176,7 +176,7 @@ export class Mining {
   message=''
   until=0
   visible=new Set()
-  constructor(game,rng=Math.random){
+  constructor(game,rng){
     this.game=game
     this.rng=rng
     const c=this.campaign=game.campaign
@@ -225,9 +225,10 @@ export class Mining {
   }
   reward(name,source){
     return claimReward(this.campaign,name,source,enemy=>{
-      const item=rollTrophy(enemy,this.rng)
+      const random=this.rng??encounterRandom(this.campaign.seed,enemy.id)
+      const item=rollTrophy(enemy,random)
       if(!item)return null
-      const a=this.rng()*2*Math.PI
+      const a=random()*2*Math.PI
       const q=this.freePoint(enemy,a)
       if(!q)return null
       return this.spawn(item,q,a)

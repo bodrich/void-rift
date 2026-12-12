@@ -73,6 +73,10 @@ void main(){
   color+=vec3(.326,.106,.043)*dawn*(.29+clouds)*(.46+.54*edge);
   color+=planetBounce()*(twilight+.17)*pow(edge,2.04)*.49;
   color+=vec3(1.3,.43,.09)*pow(edge,4.)*dawn;
+  // Roll cloud highlights off before bloom. The rim is still allowed to
+  // flare, but a sunlit hemisphere no longer washes out foreground ships.
+  float peak=max(max(color.r,color.g),color.b);
+  color*=.89/(1.+.53*max(0.,peak-.37));
   gl_FragColor=vec4(color,1.);
 }`
 

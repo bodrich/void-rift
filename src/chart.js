@@ -131,7 +131,12 @@ export class Chart {
   }
   get open(){return this.root.open}
   show(g){
-    if(g!==this.game){this.scale=1;this.cx=this.cz=0}
+    if(g!==this.game){
+      this.scale=1;this.cx=this.cz=0
+      this.filters=new Set(Object.keys(legend))
+      this.review=false
+      for(const b of this.$('#layers').children)b.setAttribute('aria-pressed',b!==this.$('#layers').lastElementChild)
+    }
     this.game=g
     this.root.showModal()
     this.card(g.target)

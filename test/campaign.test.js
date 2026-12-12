@@ -4,7 +4,7 @@ import {Profiles,SAVE_KEY,PREVIOUS,validProfile} from '../src/profile.js'
 import {getLoadout,createCampaign,transact} from '../src/inventory.js'
 import {SectorBattle} from '../src/simulation.js'
 import {Mining} from '../src/mining.js'
-import {DOCK,BY_ID,START,BOUNDS} from '../src/sector.js'
+import {DOCK,BY_ID,START,BOUNDS,encounterRandom} from '../src/sector.js'
 import {beginRecovery,completeRecovery} from '../src/economy.js'
 import {approach,Manoeuvre} from '../src/docking.js'
 import {boundary,eta,waypoint,risks,title} from '../src/course.js'
@@ -132,4 +132,14 @@ test('berth approach advances patrols, and a loss with cargo cannot shorten the 
   const loaded=new Manoeuvre(game,'rescue',view)
   assert.ok(loaded.duration>empty.duration)
   assert.ok(loaded.duration>=eta(p,DOCK))
+})
+
+test('replaying a saved encounter keeps the trophy roll and respawn clock independent',()=>{
+  const g=sector(),seed=g.campaign.seed
+  const sample=id=>Array.from({length:6},encounterRandom(seed,id))
+  const first=sample('R6-1-1')
+  assert.notDeepEqual(first,sample('R6-1-2'))
+  assert.notDeepEqual(first,sample('R6-2-1'))
+  assert.deepEqual(first,sample('R6-1-1'))
+  assert.ok(first.every(value=>value>=0&&value<1))
 })
