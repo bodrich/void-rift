@@ -6,7 +6,7 @@ import {Mining,surveyed,validMining,rollTrophy} from '../src/mining.js'
 import {beginRecovery,completeRecovery,deathPenalty} from '../src/economy.js'
 import {createCampaign,getLoadout,resale,trophy,transact,validInventory} from '../src/inventory.js'
 import {cargoUsed,mineral,manifest} from '../src/cargo.js'
-import {BY_ID,START} from '../src/sector.js'
+import {BY_ID,START,DOCK} from '../src/sector.js'
 import {distance,covers} from '../src/flight.js'
 import {validProfile} from '../src/profile.js'
 
@@ -92,6 +92,8 @@ test('Y5 scan and interrupted extraction persist. A rock gives one item only, un
   assert.equal(c.loot.length,0)
   assert.equal(c.cargo[0],drop.item)
   const payment={action:'sellOre',selections:[{id:drop.id,quantity:2}]}
+  Object.assign(g.player,DOCK,{vx:0,vz:0})
+  c.docked=true
   assert.ok(transact(c,payment))
   assert.equal(transact(c,payment),false)
   assert.equal(c.credits,70)
@@ -252,6 +254,8 @@ test('R6 split encounter, R10, archive and drops pay once per identity even afte
   assert.equal(cargoUsed(c),0)
   advance(g,2,{capture:true,lootId:drop.id})
   assert.equal(c.cargo[0],drop.item)
+  Object.assign(g.player,DOCK,{vx:0,vz:0})
+  c.docked=true
   assert.ok(transact(c,{action:'transfer',selections:[{id:drop.id,quantity:1}]}))
   assert.equal(c.items.at(-1),drop.item)
   assert.ok(transact(c,{action:'sell',id:drop.id}))

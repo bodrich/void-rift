@@ -74,8 +74,9 @@ const groups={E:'engine',S:'shield',R:'repair'}
 const round=n=>Math.round(n*100)/100
 const adjust=(n,percent)=>n*(100+percent)/100
 
+export const capitalFrame=({key,classId=key})=>classId==='cruiser'||classId==='dreadnought'
 export function designs(base){
-  const heavy=base.scale>=4
+  const heavy=capitalFrame(base)
   const maxWidth=base.key==='dreadnought'?2.91:3.39
   const keel={scout:1.15,frigate:1.62,corvette:1.81,cruiser:2.16,dreadnought:2.23}[base.key]
   return projects.flatMap((project,i)=>yards.map((yard,j)=>{
@@ -86,14 +87,14 @@ export function designs(base){
     const width=project.shape.map(v=>round(keel+(maxWidth-keel)*v/1.31))
     // Leave room for the socket behind each lip. On a tapered stern
     // the nacelle (2.77) can project beyond the last wing station.
-    const rim=x=>Math.min(base.scale===10?2.96:3.55,x+.14)
+    const rim=x=>Math.min(base.key==='dreadnought'?2.96:3.55,x+.14)
     const ports=[[rim(Math.max(width[0],heavy?2.25:1.68)),.18,-2.27,.18],
       [rim(Math.max(width[2],2.77)),.19,2.34,.21]]
     const guns=project.guns===1?[0]:base.guns.length===2?base.guns:[-.81,.81]
     let mounts=base.mounts
     if(heavy){
       const n=Math.min(4,(mounts.length-1)/2+project.pairs)
-      const first=base.scale===4?-2.97:-4.16
+      const first=base.key==='cruiser'?-2.97:-4.16
       const rows=Array.from({length:n},(_,k)=>n===1?-2.48:first+(3.16-first)*k/(n-1))
       const pair=z=>[[-1.91,1.1,z],[1.91,1.1,z]]
       mounts=[...pair(rows[0]),[0,1.13,3.62],...rows.slice(1).flatMap(pair)]

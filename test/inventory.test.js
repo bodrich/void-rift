@@ -198,7 +198,7 @@ test('one drill replaces three mounts, shared references cannot be split and a s
 })
 
 test('mixed cargo sale, partial transfer and trophy appraisal are atomic',()=>{
-  const c=createCampaign()
+  const c={...createCampaign(),docked:true}
   apply(c,'buy',{kind:'drill'})
   const prize=trophy('R6-prize','laser',1,3,'R6')
   c.cargo.push(mineral('s','scheelite',8,'Y5'),mineral('t','tantalite',4,'Y5'),prize)

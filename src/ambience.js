@@ -1,3 +1,4 @@
+import {harbourRoute} from './port-routes.js'
 import {Score as Music} from './score.js'
 // A bank of partials with fixed random phases avoids the mechanical reset
 // of a sawtooth. Slightly different spectra for steel-string pads and rotors.
@@ -202,13 +203,12 @@ export class Surround{
       const x=gate.x+(i-.5)*(gate.r+gate.inner)-pilot.x,z=gate.z-pilot.z,d=Math.hypot(x,z)
       set((i?81:54)+Math.sin(t*.62+i),.082*Math.max(0,1-d/44)**2,side(x,z,d),.22)
     })
-    // The tug follows the same small ellipse as the model in landmarks.js.
     const station=near.find(s=>s.o.type==='station')?.o
     if(station){
-      const a=game.time*.21
-      const x=station.x+10*Math.sin(a)-pilot.x,z=station.z+7.3*Math.cos(a)-pilot.z,d=Math.hypot(x,z)
+      const route=harbourRoute(station.id,game.time)
+      const x=station.x+route.x-pilot.x,z=station.z+route.z-pilot.z,d=Math.hypot(x,z)
       const base={B1:177,B2:113,B3:68,B4:150,SB1:169,SB2:142,KB1:84,KB2:66}[station.id]??115
-      this.tug(base*(1+.057*Math.cos(a)),.051*Math.max(0,1-d/21)**2,side(x,z,d),.18)
+      this.tug(base*(1+.057*Math.cos(route.a)),.051*Math.max(0,1-d/21)**2,side(x,z,d),.18)
     }else this.tug(86,0,0,.32)
     const m=active&&game?.mining,heat=m?.heat||0
     const locked=m?.lock,progress=locked?.progress??0

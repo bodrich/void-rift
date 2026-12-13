@@ -1,3 +1,5 @@
+import {capitalFrame} from './hull-catalog.js'
+
 // Plate, shell and fixture dimensions are in the same local frame as the
 // canonical frigate. The yard bakes all fixed details into one mesh.
 const charcoal=0x101626,under=0x252e43,titanium=[0x69798d,3],alloy=[0x424e67,3]
@@ -225,7 +227,7 @@ export function buildFrame(b,spec){
 // top of each bow below the gun beds and retain the full-length reference.
 function foredeck(b,spec,light,paint){
   const id=spec.yard.id
-  const breadth=spec.scale>=4?1.94:1.36
+  const breadth=capitalFrame(spec)?1.94:1.36
   const nose={ray:.16,forge:.74,delta:.25,arc:.42,pole:1.79}[id]
   b.shell(0,[[-6.914,nose,-.21,.17],[-5.72,id==='pole'?1.5:.81,-.49,.31],
     [-4.6,breadth*.84,-.61,.49],[-2.24,breadth,-.73,.72]],alloy,.4)
@@ -261,9 +263,9 @@ function foredeck(b,spec,light,paint){
 // The shoulder, waist and stern all change with the project. Stepped
 // outboard plates break up the silhouette without moving the mount centres.
 function seriesFrame(b,spec){
-  const {project,width:[front,waist,rear],scale}=spec
+  const {project,width:[front,waist,rear],classId}=spec
   const light=[spec.yard.paint,1],paint=spec.yard.paint
-  const capital=scale>=4,scout=scale<1,flag=scale===10
+  const capital=capitalFrame(spec),scout=classId==='scout',flag=classId==='dreadnought'
   const deck=capital?2.12:scout?.94:1.51
   const bow=flag?-4.97:capital?-3.89:-3.07
   foredeck(b,spec,light,paint)
@@ -290,7 +292,7 @@ function seriesFrame(b,spec){
       b.shell(0,[[.29,.063,.23,.467,s*1.329],[2.571,.167,.32,1.528,s*2.023],
         [3.719,.091,.54,1.192,s*2.288]],ceramic)
       b.lamp(s*2.02,1.498,2.6,.078,spec.yard.paint)
-    }else if(scale===2||project==='freight'){
+    }else if(classId==='corvette'||project==='freight'){
       // Independent cargo hatches, recessed between the fore and aft beds.
       for(let i=0;i<3;i++){
         const x=s*(capital?1.29:1.43),z=-.81+i*.86

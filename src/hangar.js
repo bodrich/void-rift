@@ -1,5 +1,5 @@
 import './hangar.css'
-import {shipSpec,HULLS} from './fleet.js'
+import {shipSpec,forSale,HULLS} from './fleet.js'
 import {FleetPanel} from './fleet-panel.js'
 import {parkedOn,warehouse,findItem,getLoadout,modelFor,transact,resale,location,validInventory} from './inventory.js'
 import {compatible} from './modifications.js'
@@ -96,8 +96,8 @@ export class Hangar {
       click()
       const keyboard=e.detail===0
       this.select(b.dataset)
-      if(keyboard&&!this.fleet&&!root.contains(b)){
-        const focus=this.unloading?get('unloading'):get('detail')
+      if(keyboard&&!this.fleet&&!this.unloading&&!root.contains(b)){
+        const focus=get('detail')
         focus.querySelector('.wide:enabled, button:enabled')?.focus()
       }
     }
@@ -169,9 +169,16 @@ export class Hangar {
     for(const child of get('hangar').children){
       if(child!==box&&child.id!=='stored')child.inert=open
     }
-    this.unloading=open?new Unloading(box,this.c):null
+    this.unloading=open?new Unloading(box,this.c,{
+      current:this.current,storage:this.storage,
+      changed:op=>{
+        const saved=this.onChange(this.c,this.loadout,op)
+        this.render()
+        return saved
+      }
+    }):null
     if(open)box.querySelector('button').focus()
-    else box.replaceChildren()
+    else{box.replaceChildren();box.oninput=null;box.classList.remove('confirming')}
   }
   setFleet(open,shop=false){
     const box=get('fleet')
@@ -199,6 +206,10 @@ export class Hangar {
     if(!('buyHull' in d||'board' in d))return
     if(!this.current())return this.message('Профиль изменён в другом окне. Откройте свежую запись.')
     const op='buyHull' in d?{action:'buyHull',kind:panel.key}:panel.operation()
+    if(op.action==='buyHull'&&!forSale(HULLS[op.kind])){
+      panel.refresh()
+      return this.message(HULLS[op.kind]?.classId==='dreadnought'?'Дредноуты сняты с продажи':'Проект недоступен для покупки')
+    }
     if(!transact(this.c,op,panel.expected)){
       this.message('Проверьте груз, оснащение и баланс.')
       return
@@ -215,7 +226,7 @@ export class Hangar {
     this.message(op.action==='board'?status[op.action]+' · '+HULLS[op.kind].name:'')
   }
   cancel(){
-    if(this.fleet?.cancel())return true
+    if(this.fleet?.cancel()||this.unloading?.cancel())return true
     if(this.fleet)this.setFleet(false)
     else if(this.unloading)this.setUnloading(false)
     else if(this.confirm)this.confirm=null
@@ -297,9 +308,10 @@ export class Hangar {
     this.render()
   }
   apply(d){
+    if(this.unloading)return this.unloading.act(d.op)
     if(!this.current())return this.message('Профиль изменён в другом окне. Откройте свежую запись.')
     const item=this.shown
-    const op=this.unloading?this.unloading.operation(d.op):{
+    const op={
       action:d.op,id:item?.id,slot:this.slot.key,module:d.op==='extract'?item.sockets[d.index]:this.mod,
       kind:item?.kind,mk:item?.mk,sockets:this.filters.sockets,quantity:this.qty
     }
@@ -331,7 +343,6 @@ export class Hangar {
       this.item=null
       this.tab='ship'
     }
-    if(this.unloading)this.unloading.render()
     this.render()
   }
   render(){

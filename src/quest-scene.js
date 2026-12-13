@@ -1,3 +1,4 @@
+import {craftBatch} from './civilian-hulls.js'
 import {tripPosition} from './fleet-career.js'
 import {gateTarget} from './quest-gate.js'
 import {jobTarget,watchActor} from './quest-contracts.js'
@@ -12,7 +13,23 @@ import {distance} from './flight.js'
 // when a convoy, the memorial and reconstruction beacons overlap.
 const cold=0x48eaff,gold=0xffb356,rose=0xff3284,steel=0x3f5871,ivory=0xc4dfec
 const tau=Math.PI*2
+// The gate opens in XY. Both trains start at the far (+X) shoe and
+// converge at the console on -X. Navigation markers stay on the XZ deck.
+export function addressLights(scene,gate,t){
+  const paired=gate.address==='cinnabar'
+  for(const sign of [-1,1])for(let i=0;i<34;i++){
+    const u=(i+.5)/34,a=u*Math.PI*sign
+    const phase=(t*.46-u+1)%1
+    const signal=offset=>Math.exp(-Math.pow((phase-offset)/.046,2))
+    const glow=.32+2.79*(signal(.106)+(paired?signal(.246):0))
+    scene.box(BY_ID.G1.x+20.92*Math.cos(a),20.92*Math.sin(a),BY_ID.G1.z,
+      .16,1.43,.39,paired?rose:cold,glow,0,a)
+  }
+}
 export class QuestScene{
+  craft=new Map()
+  motion=new WeakMap()
+  dropped=0
   constructor(scene){
     this.node=new T.Object3D()
     this.tint=new T.Color()
@@ -25,31 +42,58 @@ export class QuestScene{
     this.group.visible=false
     scene.add(this.group)
   }
-  clear(){this.group.visible=false}
+  resetBatches(){
+    this.dropped=0
+    for(const m of this.group.children)m.count=0
+  }
+  clear(){
+    this.resetBatches()
+    this.group.visible=false
+  }
   box(x,y,z,w,h,d,color,gain=0,angle=0,tilt=0){
     const batch=gain?this.glass:this.hull,n=this.node
-    if(batch.count>=batch.instanceMatrix.count)return
+    if(batch.count>=batch.instanceMatrix.count){this.dropped++;return}
     n.position.set(x,y,z);n.scale.set(w,h,d)
     n.rotation.set(0,angle,tilt,'YXZ')
     n.updateMatrix()
     batch.setMatrixAt(batch.count,n.matrix)
     batch.setColorAt(batch.count++,this.tint.setHex(color).multiplyScalar(gain||1))
   }
-  skiff(p,time,color,signal=false){
-    const {x,z,angle=0}=p,y=p.y??1.73+Math.cos(time*1.55+x)*.08
-    const s=Math.sin(angle),c=Math.cos(angle)
-    const panel=(u,v,w,a,b,d,col,lum)=>this.box(x+c*u+s*w,y+v,z-s*u+c*w,a,b,d,col,lum,angle)
-    panel(0,0,0,.76,.53,1.58,steel)
-    panel(0,.17,.42,.58,.43,.54,ivory)
-    panel(0,.24,.704,.45,.11,.03,color,2)
-    panel(0,.28,-.23,.48,.06,.62,ivory)
-    for(const sign of [-1,1]){
-      panel(sign*.49,0,-.13,.24,.34,1.89,ivory)
-      panel(sign*.49,.18,-.1,.08,.024,1.52,color,1.23)
-      panel(sign*.49,0,-1.13,.18,.23,.2,cold,3.1)
-      panel(sign*.49,0,-1.39,.08,.09,.48,cold,.7)
+  place(kind,p,y,w=1,h=w,d=w,color=0xffffff,far=false){
+    const key=kind+(far?'-far':'')
+    let batch=this.craft.get(key)
+    if(!batch){
+      this.craft.set(key,batch=craftBatch(kind,far))
+      this.group.add(batch)
     }
-    if(signal)for(let j=-1;j<=1;j++)panel(j*.39,.43,-.46,.12,.08,.12,color,1.7+Math.sin(time*5+j))
+    if(batch.count>=batch.instanceMatrix.count){this.dropped++;return}
+    const n=this.node
+    n.position.set(p.x,y,p.z)
+    n.scale.set(w,h,d)
+    n.rotation.set(0,p.angle??0,0)
+    n.updateMatrix()
+    batch.setMatrixAt(batch.count,n.matrix)
+    batch.setColorAt(batch.count++,this.tint.setHex(color))
+  }
+  // A render can repeat while paused. Reuse the last speed at the same
+  // simulation time, then shut off the wake on the first stationary tick.
+  moving(p,t){
+    const prev=this.motion.get(p)
+    if(prev?.time===t)return prev.moving
+    const moving=!!prev&&Math.hypot(prev.x-p.x,prev.z-p.z)>.001
+    this.motion.set(p,{time:t,x:p.x,z:p.z,moving})
+    return moving
+  }
+  skiff(p,time,color,role='escort',moving=this.moving(p,time)){
+    const {x,z,angle=0}=p,y=p.y??1.73+Math.cos(time*1.55+x)*.08
+    this.place('skiff',p,y)
+    if(role==='beacon'||role==='sensor')this.place(role,p,y)
+    const s=Math.sin(angle),c=Math.cos(angle)
+    this.box(x,y+(role==='beacon'?.718:.418),z,.168,.049,.109,color,role==='beacon'?1.96+Math.sin(time*5):1.6,angle)
+    if(moving)for(const sign of [-1,1]){
+      const q={x:x+c*sign*.57-s*.85,z:z-s*sign*.57-c*.85,angle}
+      this.place('plume',q,y,.139,.139,.596,cold)
+    }
   }
   marker(x,y,z,time,color){
     this.box(x,y,z,.22,.68,.22,steel)
@@ -62,7 +106,7 @@ export class QuestScene{
   drawMission(g,c,t){
     const {row,step}=c,p=g.player
     for(const [i,actor] of (row.convoy?.actors??[]).entries())if(distance(p,actor)<120)
-      this.skiff(actor,t,i?rose:cold,true)
+      this.skiff(actor,t,i?rose:cold)
     const q=target(g,c)
     if(!q||step.type==='archive'||distance(p,q)>120)return
     if(step.type==='capture'){
@@ -77,20 +121,20 @@ export class QuestScene{
     }
   }
   flush(){
-    this.group.visible=!!(this.glass.count||this.hull.count)
-    for(const mesh of [this.glass,this.hull]){
+    this.group.visible=false
+    for(const mesh of this.group.children){
       mesh.visible=!!mesh.count
-      if(mesh.visible){mesh.instanceMatrix.needsUpdate=true;mesh.instanceColor.needsUpdate=true}
+      if(mesh.visible){this.group.visible=true;mesh.instanceMatrix.needsUpdate=true;mesh.instanceColor.needsUpdate=true}
     }
   }
   update(g){
     const b=g.campaign?.quests
     if(!b)return this.clear()
-    this.hull.count=this.glass.count=0
+    this.resetBatches()
     if(!inAtlas(g.campaign)){
       const m=g.campaign.frontier?.[g.campaign.system]?.mission,v=frontierTarget(g)
       if(v&&distance(g.player,v)<95)this.marker(v.x,1,v.z,g.time,gold)
-      if(m?.actor&&distance(m.actor,g.player)<85)this.skiff(m.actor,g.time,cold,true)
+      if(m?.actor&&distance(m.actor,g.player)<85)this.skiff(m.actor,g.time,cold,'sensor')
       return this.flush()
     }
     const t=g.time,p=g.player,c=current(g),cases=b.cases
@@ -99,19 +143,15 @@ export class QuestScene{
     const {ending,cup}=choices('Q024')
     for(const trip of g.campaign.personnel?.trips??[]){
       const o=tripPosition(trip)
-      if(distance(o,p)<100)this.skiff(o,t,0xc793ff,true)
+      if(distance(o,p)<100)this.skiff(o,t,0xc793ff,'escort',o.state!=='Ожидает конвой'&&trip.elapsed>0)
     }
     const job=jobTarget(g),actor=g.campaign.extras?.contract?.actor
     if(job&&distance(job,p)<95)this.marker(job.x,.2,job.z,t,0xff9966)
-    if(actor&&distance(actor,p)<100)this.skiff(actor,t,0xff9966,true)
+    if(actor&&distance(actor,p)<100)this.skiff(actor,t,0xff9966)
     const gate=gateTarget(g)
     if(gate&&distance(gate.pos,p)<96)this.marker(gate.pos.x,1,gate.pos.z,t,0x78ffcc)
     if(gate?.index===14&&distance(p,BY_ID.G1)<110){
-      for(let i=0;i<24;i++){
-        const phase=i*tau/24
-        this.box(BY_ID.G1.x+Math.sin(phase)*22,.8,BY_ID.G1.z+Math.cos(phase)*22,1.14,.18,.27,
-          g.campaign.extras.gate.address==='solveig'?cold:rose,1.9+Math.sin(t*2-phase),phase)
-      }
+      addressLights(this,g.campaign.extras.gate,t)
     }
     if(c)this.drawMission(g,c,t)
     for(const site of g.points){
@@ -145,12 +185,12 @@ export class QuestScene{
       }
       if(choices('Q036').drone==='panel'||done('Q040')||done('Q020')&&!done('Q023')){
         const a=t*.29
-        this.skiff({x:x+Math.cos(a)*8,z:z+Math.sin(a)*5,angle:-a},t,rose,true)
+        this.skiff({x:x+Math.cos(a)*8,z:z+Math.sin(a)*5,angle:Math.atan2(-8*Math.sin(a),5*Math.cos(a))},t,rose,'escort',true)
       }
     }
     if(done('Q024')&&ending==='watch'){
       const actor=watchActor(g)
-      if(distance(actor,p)<100)this.skiff(actor,t,choices('Q022').lights==='left'?gold:cold,true)
+      if(distance(actor,p)<100)this.skiff(actor,t,choices('Q022').lights==='left'?gold:cold,'sensor',true)
     }
     if(choices('Q034').lamp==='light'&&distance(p,START)<65)this.marker(START.x,-.6,START.z,t,gold)
     if(distance(p,BY_ID.B1)<100){
@@ -188,8 +228,8 @@ export class QuestScene{
         this.box(x+u,-4.1,z+5,1.37,.36,.62,gold,1.45)
       }
       if(done('Q054'))for(let i=0;i<2;i++){
-        const a=t/(i?3:2)
-        this.skiff({x:x+Math.sin(a)*11,z:z+Math.cos(a)*11,y:-2.5,angle:a+Math.PI/2},t,i?cold:gold,true)
+        const a=t/(i?3:2),r=11+i*1.5
+        this.skiff({x:x+Math.sin(a)*r,z:z+Math.cos(a)*r,y:1.7,angle:a+Math.PI/2},t,i?cold:gold,'escort',true)
       }
     }
     if(done('Q045')&&distance(p,BY_ID.P1)<95){
@@ -198,7 +238,7 @@ export class QuestScene{
         this.box(x+i,2.6,z,.94,.23,1.03,steel)
         this.box(x+i,2.76,z+side*.45,.74,.06,.11,i%2?gold:cold,1.6)
       }
-      this.skiff({x:x-side*(8+7*Math.cos(t*.22)),y:3.32,z:z+side*.77+5*Math.sin(t*.22),angle:Math.atan2(side*7*Math.sin(t*.22),5*Math.cos(t*.22))},t,gold)
+      this.skiff({x:x-side*(8+7*Math.cos(t*.22)),y:3.32,z:z+side*.77+5*Math.sin(t*.22),angle:Math.atan2(side*7*Math.sin(t*.22),5*Math.cos(t*.22))},t,gold,'escort',true)
     }
     if(done('Q055')&&choices('Q055').beacon==='save'&&distance(p,BY_ID.B4)<100)this.marker(BY_ID.B4.x,-2,BY_ID.B4.z+14,t,gold)
     if(done('Q026')&&choices('Q026').exhibit==='mark'&&distance(p,BY_ID.Y1)<100)

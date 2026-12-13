@@ -7,6 +7,8 @@ import {GATE} from '../src/sector.js'
 import {initLife,stepLife,answerCall,callCheck,drift,measure,phenomenon} from '../src/sector-life.js'
 import {initIndustry,stepIndustry} from '../src/industry.js'
 import {mountPins,setPin} from '../src/markers.js'
+import {Group} from 'three'
+import {CivilianScene} from '../src/civilian-scene.js'
 
 function game(data){
   const g=sector(data)
@@ -61,6 +63,53 @@ test('31.3 | convoy moves cargo on active time, single receipts across two marke
   assert.equal(new Set(c.industry.delivered).size,c.industry.delivered.length)
   assert.equal(c.industry.period,2)
   snapshot(g)
+})
+test('37 · remote rescue and a Y5 load survive reload, stopped ships keep their running lights',()=>{
+  let g=game()
+  const view=new CivilianScene(new Group())
+  const tick=()=>{
+    g.time+=.1
+    stepLife(g,.1,{})
+    stepIndustry(g,.1)
+  }
+  const tug=g.campaign.life.flights[3]
+  tug.wait=0
+  tug.rescue={x:tug.x+1,z:tug.z}
+  tick()
+  assert.equal(tug.status,'По вызову')
+  for(let i=0;i<5&&tug.rescue;i++)tick()
+  assert.ok(!tug.rescue)
+  assert.equal(tug.to,'B2')
+  for(let i=0;i<4000&&!g.campaign.life.flights[1].load;i++)tick()
+  const worker=g.campaign.life.flights[1]
+  assert.equal(worker.load,4)
+  const trip=worker.trip
+  g=game(snapshot(g))
+  const loaded=g.campaign.life.flights[1]
+  assert.equal(loaded.trip,trip)
+  assert.equal(loaded.load,4)
+  view.update(g)
+  assert.equal(view.craft.get('lid').count,4)
+  g.lane={from:{x:loaded.x-4,z:loaded.z},to:{x:loaded.x+4,z:loaded.z},radius:3}
+  tick()
+  assert.equal(loaded.status,'Уступает створ')
+  view.resetBatches()
+  view.convoy(loaded,g.time,1)
+  assert.equal(view.craft.get('plume').count,0)
+  assert.equal(view.craft.get('miner').count,1)
+  g.lane=null
+  loaded.delay=.3
+  tick()
+  assert.equal(loaded.status,'Укрытие · задержка')
+  const before=g.campaign.life.scheelite??0
+  for(let i=0;i<4000&&loaded.load;i++)tick()
+  assert.equal(loaded.trip,trip)
+  assert.equal(loaded.load,0)
+  assert.equal(g.campaign.life.scheelite,before+4)
+  view.update(g)
+  assert.equal(view.craft.get('lid').count,0)
+  g=game(snapshot(g));tick()
+  assert.equal(g.campaign.life.scheelite,before+4)
 })
 test('31.4 | gravity, flow reversal, radio silence across reload and single survey receipt',()=>{
   const g=game(),z=g.anomalies[0],p=g.player

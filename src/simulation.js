@@ -343,7 +343,7 @@ export class SectorBattle extends Battle{
       }
       if(g.near){
         for(const e of g.members){
-          const gap=distance(p,e)-p.extent-(e.extent??3)
+          const gap=distance(p,e)-p.extent-(e.sensorReach??e.extent??3)
           if(gap<=32)g.detected=true
           if(gap<44||g.state!=='patrol'||e.ticket?.aid)this.enemies.push(e)
         }

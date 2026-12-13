@@ -50,15 +50,15 @@ const $=selector=>document.querySelector(selector)
 const button=action=>$('[data-action="'+action+'"]')
 const scanner=new Scanner()
 const dial=new Dial()
-const defaults={voices:65,subtitles:true,chatter:true,largeText:false,collisionAlarm:true,damage:90,music:32,sfx:65,ambient:55,compact:false,enabled:true,shake:true,tracing:true,orbit:'blue'}
+const defaults={subtitles:true,chatter:true,largeText:false,collisionAlarm:true,damage:90,music:32,sfx:65,ambient:55,compact:false,enabled:true,shake:true,tracing:true,orbit:'blue'}
 const opts={...defaults}
 const storageKey='void-rift-settings-v1'
-try {Object.assign(opts,JSON.parse(localStorage.getItem(storageKey)))} catch { /* Disallowing storage is fine. */ }
+try {Object.assign(opts,JSON.parse(localStorage.getItem(storageKey)));delete opts.voices} catch { /* Disallowing storage is fine. */ }
 const audio=new Sound(opts)
 const demo=demoLoadout(),profiles=new Vault()
 const controls=new Controls()
 const instruments=new Instruments(()=>{if(opts.collisionAlarm)audio.play('denied')})
-const radio=new Radio(opts,audio,save)
+const radio=new Radio(opts,save)
 const bindings=new ControlPanel(controls,()=>changeScreen('flight','free'),refreshBindings)
 const radar=new RadarPanel(scanner,opts.radar??={},()=>{options();if(game)scanner.draw(game,view.bearing,opts.radar)})
 const signals=new SignalDeck({notice,save,view:()=>view,label:controls.label})
@@ -81,15 +81,16 @@ const dockMenu={
   },
   launch:()=>manoeuvre('out'),home:()=>changeScreen('home'),profiles:()=>action('profiles'),
   chart:()=>{resetInput();chart.show(game)},route,notice,click:()=>audio.play('click'),
-  actions:()=>[{label:'Карта и журнал',run:dockMenu.chart},{label:'Трюм',run:()=>miningView.toggle(game)},
+  hold:()=>miningView.toggle(game),
+  actions:()=>[{label:'Карта и журнал',run:dockMenu.chart},{label:'Трюм',run:dockMenu.hold},
     {label:'Профили',run:dockMenu.profiles},{label:'Меню',run:dockMenu.home}]
 }
 const industry=new IndustryUI(dockMenu)
 const frontier=new FrontierUI(dockMenu)
 const hangar=new Hangar(()=>audio.play('click'),(campaign,loadout,operation)=>{
   game.refit(loadout)
-  save()
   audio.play('trade',0,0,operation)
+  return save()
 },dockMenu.current)
 const chart=new Chart(target=>{
   disengage(game)
@@ -278,7 +279,6 @@ function updateIcon(action,icon,label){
 }
 function options(){
   audio.volume()
-  if(!opts.enabled||!opts.voices)radio.stopVoice?.()
   rayState.tracing.value=opts.tracing
   const amber=opts.orbit==='amber'
   if(!active()||view?.reducedMotion)lighting.warmth.value=Number(amber)
@@ -287,7 +287,7 @@ function options(){
   $('#orbitName').textContent=amber?'Янтарный пояс':'Синяя орбита'
   if(photo)photo.dirty=true
   updateIcon('mute',opts.enabled?'sound':'muted',opts.enabled?'Выключить звук':'Включить звук')
-  for(const key of ['sfx','music','ambient','voices','damage']){
+  for(const key of ['sfx','music','ambient','damage']){
     $('#'+key).value=opts[key]
     $('#'+key).disabled=key!=='damage'&&!opts.enabled
     $('#'+key).style.setProperty('--amount',opts[key]+'%')
@@ -450,6 +450,24 @@ function changeScreen(next,mode,skipSave=false){
       game.redrawChart=()=>{if(chart.open){chart.card(game.target);chart.render()}}
       game.showSignals=()=>{if(!game.remote)signals.show()}
       game.terminal=id=>game.remote?frontier.show(game,id):industry.show(game,id)
+      game.cargoMap=()=>{
+        dockMenu.chart()
+        chart.card(game.points.find(x=>game.remote?x.type==='gate':x.id==='B2'))
+        chart.render()
+      }
+      game.cargoService=(tab,item,recipe)=>{
+        const port=c.port??'B2'
+        if(game.remote){
+          frontier.show(game,port)
+          frontier.act('tab:market')
+          return
+        }
+        if(!industry.open)industry.show(game,port,tab)
+        industry.port=port
+        if(recipe){industry.recipe=recipe;industry.preferred=item.id}
+        if(tab==='market'&&industry.i.stock[port][item.kind]!=null)industry.kind=item.kind
+        industry.go(tab)
+      }
       game.portInfo=id=>[game.remote?'':portInfo(c,id),factions[id]?factions[id]+' · '+c.life.reputation[id]+' · '+(c.life.reasons[id]??'Первый контакт'):''].filter(Boolean).join('\n')
       radio.bind(game)
       game.questChanged=(title,detail)=>{
@@ -795,10 +813,22 @@ addEventListener('mouseup',e=>{
 })
 addEventListener('pointercancel',resetInput)
 addEventListener('contextmenu',e=>e.preventDefault())
+// macOS opens the collapsed native picker on the first arrow. Make every
+// arrow choose one design, just like the horizontal D-pad on a narrow HUD.
+function stepYardSelect(select,direction){
+  if(!hangar.fleet||!select?.matches('#fleet select[data-select]'))return false
+  const next=select.selectedIndex+direction
+  if(select.options[next]&&!select.options[next].disabled){
+    select.selectedIndex=next
+    select.dispatchEvent(new Event('change',{bubbles:true}))
+  }
+  return true
+}
 addEventListener('keydown',e=>{
   if(e.repeat||e.altKey||e.metaKey||e.ctrlKey||e.isComposing)return
   audio.start()
   if(textField(e.target)){
+    if((e.key==='ArrowDown'||e.key==='ArrowUp')&&stepYardSelect(e.target,e.key==='ArrowDown'?1:-1))e.preventDefault()
     if(e.code==='Escape'){e.preventDefault();e.target.blur()}
     return
   }
@@ -859,6 +889,7 @@ function padButton(index,pressed){
   if(!pressed){controls.release(code);return}
   audio.start()
   if(active()){down(code);return}
+  if((index===14||index===15)&&stepYardSelect(document.activeElement,index===14?-1:1))return
   if([4,5,12,13,14,15].includes(index))return focusStep([4,12,14].includes(index)?-1:1)
   if(index===1||index===9||index===8){
     const root=focusedPanel()
@@ -1006,10 +1037,16 @@ try{
   fx=new Effects(view)
   miningView=new MiningView(view)
   miningView.sheet.current=dockMenu.current
+  hangar.storage=miningView.sheet.storage={
+    retry:save,export:()=>archive.exportPending(),
+    get pending(){return profiles.pending},
+    get conflict(){return profiles.conflict===profiles.id},
+    get message(){return profiles.message}
+  }
   miningView.sheet.changed=operation=>{
     if(operation)audio.play(operation==='jettison'?'release':'trade',0,0,operation)
     if(hangar.open)hangar.render()
-    save()
+    return save()
   }
   view.prepareWorld()
   menuStatus()

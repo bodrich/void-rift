@@ -1,12 +1,11 @@
-// 17 bars, 120 BPM. D minor. The only recorded layers are the game's
-// engine, metal and explosion effects. No capture from the browser.
+// 30 bars at 120 BPM, with time and pan from the actual flight events.
 import {spawnSync} from 'node:child_process'
-import {writeFileSync} from 'node:fs'
+import {readFileSync,writeFileSync} from 'node:fs'
 import {join} from 'node:path'
-import {blow,cuts,duration,strikes} from './edit.mjs'
+import {cuts,duration,shots} from './edit.mjs'
 const out=process.argv[2],ff=process.env.FFMPEG||'ffmpeg'
 const rate=48000,len=duration*rate
-const {sin,cos,exp,PI,pow,tanh,min,max,abs,sqrt}=Math,tau=2*PI
+const {sin,cos,exp,PI,tanh,min,max,abs,sqrt}=Math,tau=2*PI
 let seed=871
 const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/2147483648)-1
 const hz=n=>440*2**((n-69)/12),sat=x=>max(0,min(1,x))
@@ -93,14 +92,18 @@ function pluck(at,n,amp,pan){
   const f=hz(n)*tau
   hit(music,at,1.4,t=>amp*exp(-t*6.8)*sat(128*t)*(sin(f*t+1.36*sin(2.001*f*t)*exp(-t*9))+.26*sin(f*3.002*t)),pan,.37,.36)
 }
-const bars=[
- [26,45,50,53,64],[26,45,50,53,64],[22,41,50,53,60],
- [26,45,50,53,64],[26,45,50,53,65],[22,41,50,53,65],[24,43,48,52,62],[29,41,48,57,60],
- [26,45,50,53,64],[22,41,50,53,60],[24,43,48,52,64],[21,40,49,52,64],
- [26,45,50,53,64],[26,38,45,50,65],[22,41,50,53,60],[26,45,50,53,64],[26,45,50,53,64]]
+
+// D minor. The port and belt build the pulse, with room for the drill
+// and the archive chime before the patrols take over the rhythm.
+const D=[26,45,50,53,64],Bb=[22,41,50,53,60],C=[24,43,48,52,62]
+const Gm=[31,43,50,58,65],F=[29,41,48,57,60],A=[21,40,49,55,64]
+const bars=[D,D,Bb,C,D, Bb,F,C, Gm,D, Bb,C,A, D,Bb,
+  D,D,Bb,C,Gm,Bb,A, D,A, D,Bb,C,F, D,D]
+if(bars.length*2!==duration)throw Error('Score length')
 for(const [i,[root,...chord]] of bars.entries()){
-  const at=i*2,beat=i>=3&&i<12,hard=i>=7
-  if(i!==12&&i!==16)pad(at,i===15?3.45:1.97,chord,i===15?.046:.029)
+  const at=i*2,hard=i>=15&&i<22
+  const beat=(i>=2&&i<=4)||(i>=10&&i<=21)||i===25||i===26
+  if(i!==24&&i!==29)pad(at,i===28?3.42:1.96,chord,i===28?.044:beat?.028:.036)
   if(beat){
     for(let j=0;j<8;j++){
       const start=at+j*.25,f=tau*hz(root+(j===7||j===3&&hard?24:12))
@@ -110,7 +113,7 @@ for(const [i,[root,...chord]] of bars.entries()){
       },.08*sin(j),.1)
       if(hard||j%2===1)pluck(start,chord[[1,2,1,3,0,1,2,3][j]]+12,(j%3?.053:.089),.59*cos(j*3))
       if([0,3,4,7].includes(j))drum(start,48,.38)
-      if(j===4||i>8&&j===2)snap(start,.37)
+      if(j===4||hard&&j===2)snap(start,.37)
       let prev=0
       hit(drums,start+.124,.124,t=>{
         const q=random(),v=q-prev;prev=q
@@ -122,25 +125,34 @@ for(const [i,[root,...chord]] of bars.entries()){
       const f=tau*hz(root)
       hit(music,at+.5*j,.54,t=>.225*sin(f*t)*sat(t*26)*sat((.54-t)*12)*exp(-1.5*t))
     }
-  }else if(i<3){
-    for(let k=0;k<4;k++)pluck(at+.5*k,chord[[1,2,1,3][k]]+12,.079,.34*sin(k*4))
+  }else if(i<10||i===27){
+    for(let j=0;j<4;j++){
+      const n=chord[[1,2,1,3][j]]
+      pluck(at+j*.5,n+(i===8?0:12),.074,.4*sin(j*4))
+      if(i===5||i===6)pluck(at+j*.5+.25,n,.04,-.4*sin(j*4))
+    }
   }
 }
-// The low brass motif comes back an octave higher at the second approach.
-for(const row of [[.06,38,2.84,.087],[3.5,34,1.8,.084],[6,38,1.18,.101],[7.5,45,.7,.068],[8.5,50,1.31,.073],
-  [10,46,.98,.094],[11,48,.53,.067],[12,43,1.46,.09],[13.5,48,.41,.075],[14,53,1.7,.069],
-  [16,50,1.18,.091],[17.5,57,.66,.063],[18.5,62,1.35,.06],[20,60,.73,.063],[21,55,.81,.084],
-  [22,57,1.63,.097],[26.5,38,2,.119],[28,46,1.41,.073],[30,38,2.89,.111],[30,57,2.36,.04]])horn(...row)
-for(const at of [.03,3.5,6,10,13.5,16,18.5,20,22,26,26.5,30]){
-  bassDrop(at,at===blow?.76:.4,at===30?3.15:1.81)
-  if(at>0)drum(at,55,.33)
+const motif=[
+  [.04,38,2.93],[3.5,45,.63],[4,46,1.44],[6,48,.88],[7,43,.6],[8,38,1.68],
+  [16,43,1.5],[18,38,1.87],[20,46,1.37],[21.5,50,.39],[22,48,1.4],[24,45,1.58],
+  [26,38,1.21],[27.5,45,.58],[28,46,1.67],
+  [30,38,1.27],[31.5,45,.56],[32,50,1.69],[34,46,1.33],[35.5,53,.42],[36,48,1.65],
+  [38,43,1.35],[39.5,50,.43],[40,46,1.39],[41.5,50,.44],[42,45,1.84],
+  [44,38,1.16],[46.5,45,1.21],[49,38,.85],[50,46,1.65],[52,48,1.64],[54,53,1.81],
+  [56.5,38,2.56],[56.5,57,2.16]]
+for(const [at,n,d] of motif)horn(at,n,d,at>=49?.099:at>=30?.087:.077)
+for(const at of [.03,3.5,7,10,13,16,20,23,26,30,32,34,38,40.5,44,46.5,49,51,54,56.5]){
+  bassDrop(at,at===49?.65:.38,at===56.5?3.1:1.83)
+  drum(at,55,.31)
 }
-for(const at of [5,5.375,5.625,5.75,5.875,15.5,15.75,15.875,23,23.25,23.5,23.625,23.75,23.875]){
-  drum(at,84,.29,random()*.45)
+for(const at of [6.5,6.75,6.875,22.5,22.75,25,25.375,25.625,25.75,25.875,
+  29.25,29.5,29.625,29.75,29.875,37.5,37.75,40,40.25,43,43.25,43.5,43.625,43.75,43.875,53,53.5,53.75,53.875]){
+  drum(at,84,.28,random()*.45)
 }
-for(const at of cuts.slice(1,-1))swish(at,.72,.215,random()*.4)
-for(const at of [3.4,5.96,15.96,21.92,26.49,30])swish(at,1.6,.45)
-for(const [at,n] of [[30,74],[30.5,69],[31,65],[31.75,76]])pluck(at,n,.11,.3)
+for(const at of cuts.slice(1,-1))swish(at,.72,.193,random()*.4)
+for(const at of [3.41,6.93,15.98,25.94,29.96,33.9,43.97,50.95,53.92,56.5])swish(at,1.55,.41)
+for(const [at,n] of [[16.1,74],[17.65,81],[18,77],[54,72],[55,69],[56.5,74],[57,69],[57.5,65],[58.25,76]])pluck(at,n,.11,.3)
 function zap(at,pan,heavy=false){
   const f=(heavy?114:277)*(1+.27*random())
   let n=0
@@ -150,58 +162,87 @@ function zap(at,pan,heavy=false){
     return (heavy?.178:.103)*(sin(w)+.53*sin(w*1.026)+.24*sin(w*2.48)+.5*n)*exp(-t*(heavy?7.2:19))
   },pan,.23,.165)
 }
-for(const [at,pan] of [[5.42,-.4],[5.67,.41],[6.27,-.52],[7.16,.5],[7.92,-.39],[8.55,.6],[9.38,.3],[10,-.73],
-   [10.49,-.28],[11.64,.42],[11.99,.3],[12.6,-.23],[13.77,-.42],[14.66,.39],[15.42,-.65],
-   [16.19,-.37],[16.52,-.24],[16.85,-.48],[17.18,-.52],[17.51,-.26],[18.71,.45],[19.24,-.65],[20.13,.24],
-   [20.65,-.22],[21.34,.52],[22.22,.66],[22.72,-.4],[23.32,-.62]]){
-  const heavy=at>16&&at<18||at>=11.64&&at<13||at===6.27||at===14.66
-  zap(at,pan,heavy)
-  if(!heavy)zap(at+.092,pan*.88)
+
+// Thin out dense simultaneous cues, preserving every destroyed hull.
+// Sustained sounds use the actual interval between corresponding events.
+const recent=new Map()
+function audible(kind,time,gap){
+  if(time-(recent.get(kind)??-10)<gap)return false
+  recent.set(kind,time)
+  return true
 }
-for(const [i,at] of strikes.entries()){
-  if(at>24&&at<26)continue
-  const last=at>=blow,shield=at>11.5&&at<13.5
-  if(shield){
-    sample('impactMetal_heavy_002',at,.57,.69,random()*.52,.41)
-    const f=tau*(379+random()*35)
-    hit(effects,at,.79,t=>.14*sin(t*f+2.66*sin(f*1.422*t)*exp(-t*9))*exp(-t*7),.21,.52,.24)
-  }else{
-    sample('explosionCrunch_00'+[0,2,4][i%3],at,at===blow?.68:1+random()*.23,last?.48:.317,random()*.65,.32)
+function rise(at,duration,pitch,level,pan=0){
+  const f=tau*pitch
+  hit(effects,at,duration,t=>{
+    const u=t/duration,w=f*t*(1+u*(.42+u*.52))
+    return (sin(w)+.43*sin(2.01*w)+.7*sin(.49*w))*level*sat(u*5)*sat((1-u)*14)
+  },pan,.26,.07)
+}
+for(const [i,[name,start]] of shots.entries()){
+  const end=cuts[i+1]
+  const {cues}=JSON.parse(readFileSync(join(out,'frames',name+'.json')))
+  const quiet=['ore','wreck','spinner','platform'].includes(name)
+  sample('spaceEngineLarge_001',start,.85+random()*.1,quiet?.039:.094,random()*.22,.08,end-start)
+  for(const c of cues){
+    const {event,at,pan,kind}=c
+    if(event==='boost')sample('thrusterFire_002',at,1.04,.23,-.17,.1,end-at)
+    if(event==='drill'){
+      const cut=cues.find(q=>q.event==='extract').at
+      rise(at,cut-at,114,.054,pan)
+      for(let t=at;t<cut;t+=.24)sample('impactMining_002',t,1.3+.24*random(),.13,pan,.1,.34)
+    }
+    if(event==='extract'){
+      sample('impactMining_002',at,.68,.52,pan,.23)
+      sample('impactGlass_medium_000',at+.025,.86,.41,pan,.34)
+    }
+    if(event==='capture')rise(at,cues.find(q=>q.event==='pickup').at-at,178,.06,pan)
+    if(event==='pickup'||event==='inspect'){
+      sample('impactMetal_003',at,.87,.32,pan)
+      for(const [j,n] of [69,76,81].entries())pluck(at+j*.09,n,.082,pan)
+    }
+    if(event==='charge')rise(at,.46,94,.13)
+    if(event==='muzzle'&&audible('zap',at,.117)){
+      const heavy=['beam','rail','missile','plasma','salvo'].includes(kind)
+      zap(at,pan,heavy)
+      if(kind==='rail')sample('impactMetal_heavy_004',at,.56,.48,pan,.36)
+    }
+    if(event==='impact'&&(c.broken||audible('hit',at,.15))){
+      if(c.shield){
+        const f=tau*(364+random()*30)
+        hit(effects,at,.67,t=>.093*sin(t*f+2.66*sin(f*1.422*t)*exp(-t*9))*exp(-t*8),pan,.49,.2)
+        if(c.broken)sample('impactGlass_heavy_002',at,.63,.49,pan)
+      }else sample('impactMetal_heavy_002',at,.77+random()*.15,.22,pan)
+    }
+    if(event==='explosion'||event==='blast'&&audible('blast',at,.32)){
+      const big=event==='explosion'||name==='platform'
+      sample(big?'explosionCrunch_004':'explosionCrunch_000',at,big?.77:1.22,big?.51:.2,pan,.29)
+      sample('lowFrequency_explosion_00'+(big?0:1),at+.012,big?.92:1.27,big?.46:.17,pan*.45,.18)
+      if(big)for(let j=0;j<5;j++)sample('impactMetal_heavy_002',at+.07+j*.135,.57+abs(random()),.106,random()*.91,.37)
+    }
   }
-  sample('lowFrequency_explosion_00'+i%2,at+.018,last?.93:1.17,last?.49:.26,.15*random(),.18,.81)
 }
-for(const [at,pan,gain] of [[0,.07,.078],[3.41,-.41,.065],[9,.31,.088],[13.49,-.22,.046],[18.5,.33,.058],[22,.24,.09],[28.75,-.24,.09]]){
-  const d=max(1,min(4.5,at>26?1.25:24-at))
-  sample('spaceEngineLarge_001',at,.8+random()*.15,gain,pan,.082,d)
-  sample('thrusterFire_002',at,1.07,.2,-pan,.14,d)
-}
-for(const [at,pan] of [[1.82,.23],[3.98,-.78],[4.78,.75],[9.9,-.77],[10.84,.62],[14.39,.57],[18.94,-.63],[19.77,.62],[22.53,.73],[23.54,-.75],[29.24,.66]]){
-  const amp=at>29?.79:.46
-  swish(at,.6,amp,pan)
+for(const [at,pan] of [[2.3,-.69],[4.7,.48],[7.9,-.6],[9.44,.73],[20.43,.36],[22.58,-.7],
+  [23.68,.59],[30.22,.58],[33.07,-.65],[38.7,.72],[42.92,-.62],[52.91,.59],[55.39,-.53]]){
+  swish(at,.62,.41,pan)
   hit(effects,at-.6,1.53,t=>{
     const w=tau*((152+38*pan)*t-29*t*t)
-    return amp*(sin(w)+.73*sin(w*.52)+.33*sin(w*3.08))*exp(-abs(t-.6)*5.74)*.16
+    return .072*(sin(w)+.73*sin(w*.52)+.33*sin(w*3.08))*exp(-abs(t-.6)*5.74)
   },pan,.22)
 }
-// Drop the rhythm out at 24 s. Let the rising coil resolve into the breach.
-for(const side of [-1,1])hit(effects,24,2,t=>{
-  const x=t*.5,w=tau*(91*t+42*t*t+25*t*t*t)*(1+side*.004)
-  return (sin(w)+.37*sin(2.02*w)+.63*sin(.49*w))*x*.094*sat((2-t)*9)
-},side*.62,.19)
-swish(25.86,.78,.74)
-zap(26,0,true)
-sample('impactMetal_heavy_002',26,.33,.7)
-sample('explosionCrunch_004',blow,.57,.73)
-sample('lowFrequency_explosion_000',30,.74,.45)
-sample('impactMetal_heavy_002',30,.45,.58,0,.5)
-for(let i=0;i<13;i++)sample('impactMetal_heavy_002',26.83+Math.abs(random())*2,.45+Math.abs(random()),.08+abs(random())*.12,.85*random(),.38)
+rise(23,2.97,66,.061,-.26)
+rise(44,2.49,62,.071,.23)
+for(const side of [-1,1])rise(51,2.91,86+side*.45,.079,side*.66)
+sample('lowFrequency_explosion_000',54,.72,.43)
+sample('impactMetal_heavy_002',56.5,.4,.51,0,.52)
 
-// A high, bowed synth doubles the descending three-note call.
+// The lead returns an octave higher as the gate fills the screen.
 for(const [when,key,span] of [
-  [6,69,1.26],[7.5,67,.39],[8,65,1.67],[10,65,.86],[11,62,.94],
-  [12,64,1.33],[13.5,67,.4],[14,69,1.68],[16,74,1.24],[17.5,72,.46],
-  [18,70,1.43],[19.5,69,.42],[20,67,1.34],[21.5,64,.43],[22,61,1.23],
-  [23.5,64,.34],[26.5,62,1.4],[28,65,1.47],[30,57,2.5]
+  [4,65,1.3],[5.5,62,.42],[6,64,1.3],[7.5,67,.39],[8,69,1.45],
+  [20,65,1.27],[21.5,62,.42],[22,64,1.34],[23.5,67,.37],[24,69,1.66],
+  [26,69,1.3],[27.5,67,.36],[28,65,1.48],[30,74,1.28],[31.5,72,.41],[32,69,1.61],
+  [34,70,1.3],[35.5,69,.39],[36,67,1.5],[38,67,1.25],[39.5,65,.41],
+  [40,62,1.37],[41.5,64,.43],[42,61,1.23],[43.5,64,.34],[46.5,69,1.25],
+  [49,62,.94],[50,65,1.33],[51.5,69,.42],[52,67,1.33],[53.5,72,.41],[54,77,1.88],[56.5,74,2.13]
 ]){
   for(const side of [-1,1]){
     const f=hz(key+side*.084)*tau
@@ -230,7 +271,7 @@ for(let ch=0;ch<2;ch++){
 const mix=new Float32Array(len*2)
 for(let i=0;i<len;i++){
   const t=i/rate,room=sat((duration-t)/1.1)*sat(t/.12)
-  const dropout=1-.91*sat((t-23.98)/.31)*sat((26.61-t)/.14)
+  const dropout=1-.89*sat((t-47.73)/.32)*sat((49.07-t)/.15)
   for(let ch=0;ch<2;ch++){
     const echo=i>=18000?delay[1-ch][i-18000]:0
     delay[ch][i]+=echo*.58
@@ -240,4 +281,4 @@ for(let i=0;i<len;i++){
   }
 }
 if(!mix.every(Number.isFinite))throw Error('Invalid PCM')
-writeFileSync(join(out,'battle.f32'),Buffer.from(mix.buffer))
+writeFileSync(join(out,'flight.f32'),Buffer.from(mix.buffer))

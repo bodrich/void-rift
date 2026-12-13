@@ -3,9 +3,12 @@ import * as T from 'three'
 const shell=new T.SphereGeometry(1,80,56)
 const history=new WeakMap()
 const hostileSize=new T.Vector3(3.6,2.4,4.36)
+const sweptScout=new T.Vector3(4.78,2.21,4.94)
+const broadCorvette=new T.Vector3(4.06,2.44,5.29)
 const longFrigate=new T.Vector3(3.6,2.4,5.57)
 const longCruiser=new T.Vector3(3.83,2.71,7.68)
-const sizeFor=v=>v.kind==='player'?playerSize:v.classId==='cruiser'?longCruiser:v.classId==='frigate'?longFrigate:hostileSize
+const patrolShields={scout:sweptScout,frigate:longFrigate,corvette:broadCorvette,cruiser:longCruiser}
+const sizeFor=v=>v.kind==='player'?playerSize:patrolShields[v.classId]??hostileSize
 const playerSize=new T.Vector3(4.89,3.21,8.04)
 
 // Contacts live in the ship's frame, even if it banks through the shock front.
@@ -89,7 +92,7 @@ const fragmentShader=`
     vec3 side=normalize(cross(src,vec3(0.,1.,.001)));
     float phi=atan(dot(dir,cross(src,side)),dot(dir,side));
     float id=floor(phi*1.27324+.5);
-    float seed=id*13.+floor(t*14.)*11.;
+    float seed=id*13.+floor(t*4.)*11.;
     float offset=jitter(d*9.+seed)*.39+jitter(d*24.+seed)*.21+jitter(d*51.+seed)*.10;
     float path=(phi-id*.785398+offset)*max(d,.07);
     float fork=path+(jitter(d*12.+seed)*.48+.065)*smoothstep(.18,.73,d);
@@ -110,27 +113,32 @@ const fragmentShader=`
       if(t>=1.)continue;
       float d=length(dir-front.xyz);
       float wave=d-2.17*pow(t,.78);
-      float behind=exp(-abs(wave+.19)*7.);
-      float rim=exp(-abs(wave)*32.);
+      float behind=exp(-abs(wave+.144)*10.);
+      float rim=exp(-abs(wave)*38.);
       if(grade>=2.)rim+=.47*exp(-abs(wave+.128)*44.);
       if(grade>=3.)rim+=.32*exp(-abs(wave+.231)*56.);
       float charge=exp(-d*d*2.-t*4.);
       float current=discharge(dir,front.xyz,d,t)*smoothstep(-.48,.07,-wave);
-      float crack=d+tile.y*.28-t*4.24;
-      float intact=mix(1.,smoothstep(-.06,.09,crack),rupture);
+      float crack=d+tile.y*.51-t*(3.22+.87*tile.y);
+      float split=smoothstep(.03,.21,t)*smoothstep(.21,.59,tile.y);
+      float intact=mix(1.,smoothstep(-.034,.068,crack)*(1.-split),rupture);
       float broken=exp(-abs(crack)*7.)*rupture;
       float cell=(.056+.24*tile.y*tile.y+tile.x*.55)*(behind+charge*.59+broken);
       vec3 cold=mix(vec3(.048,.41,1.),tint,step(1.,grade)*.43);
       vec3 field=mix(tint,cold,clamp(.28+rupture*.44+wave*.49+tile.y*.13,0.,1.));
       if(pattern==2.)field=mix(field,field.brg,.31+.31*sin(wave*19.));
-      vec3 col=field*(cell+(.21+.29*behind)*fresnel+.32*rim+.012);
-      col+=vec3(.34,.79,1.)*(rim*.49+behind*tile.x*.27+current*(1.+rupture)+broken*.54);
+      vec3 col=field*(cell+(.024+.37*behind)*fresnel+.52*rim);
+      col+=vec3(.34,.79,1.)*(rim*.67+behind*tile.x*.29+current*(.48+rupture)+broken*.31);
       col+=vec3(.77,.28,1.)*(broken*tile.x*.91+charge*.27);
-      light+=col*intact*(1.-smoothstep(.12,1.,t))*(i==0?1.:.46);
+      // Stagger the last conducting edges. The breach opens from the hit
+      // outward, exposing a brief hot edge inside the broken cold front.
+      col+=vec3(1.61,.42,.07)*broken*(1.-t);
+      float arc=1.-smoothstep(.52,1.66,d);
+      light+=col*intact*arc*(1.-smoothstep(.18,1.,t))*(i==0?1.:.79);
     }
     // The hangar sky is composited behind the WebGL canvas. Add radiance
     // without making the entire ellipsoid an opaque patch over it.
-    gl_FragColor=vec4(light*(gl_FrontFacing?1.:.42),0.);
+    gl_FragColor=vec4(light*(gl_FrontFacing?1.:.19),0.);
   }`
 
 // Draw the optical slope on a separate camera layer. The front of the
@@ -164,7 +172,8 @@ const lensSurface=`
       float power=(1.-smoothstep(.07,.955,age))*(i==0?1.:.42);
       vec2 direction=normalize(vec2(dFdx(d),dFdy(d))+.000001);
       vec2 shift=direction*(.73*wave+.238*roll+.43*gradient);
-      shift+=N.xy*(radial*.256+body*.156);
+      shift+=N.xy*(radial*.13+body*.12);
+      power*=1.-smoothstep(.52,1.66,d);
       tilt+=shift*power*intact;
       chroma+=power*(.73*body+gradient)*intact;
     }

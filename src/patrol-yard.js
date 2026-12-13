@@ -1,3 +1,4 @@
+import {patrolProfiles} from './patrol-profiles.js'
 // Cast over the same modular propulsion block as the old arena ships.
 // Long red apertures in dark ceramic armour form the fleet insignia.
 const carbon=0x161929,metal=[0x51596a,3],panel=[0x34364c,3],steel=0x8994a8
@@ -15,76 +16,120 @@ function hinges(b,s){
   b.hub(s*1.49,.85,-.94,.56,.205,metal,12)
   b.hub(s*1.49,1.01,-.94,.489,.062,carbon,16)
 }
-export function patrolDetails(b,id){
-  if(id==='scout'){
-    // Thin sweep wings and a fiery, exposed aperture between two cowlings.
-    for(const s of side){
-      b.plate([[s*2.41,-1.33],[s*3.01,-.92],[s*2.38,1.54],[s*1.66,1.03]],.26,.19,carbon)
-      b.box(s*2.61,.282,-.39,.077,.05,.87,ruby)
-      b.shell(s*.56,[[-.91,.12,.49,.84],[.3,.24,.34,1.17],[1.33,.13,.37,.89]],garnet)
-      b.box(s*.47,1.07,.39,.055,.065,.52,warm)
-    }
-    return
-  }
-  b.hub(0,.82,1.71,.62,.51,panel,12)
+const glass=[0xc30f38,2],ceramic=0xcbcbd2
+const mirror=(rows,s)=>rows.map(([z,w,l,h,x=0])=>[z,w,l,h,x*s])
+
+// A face plate leaves the darker pressure cell below its upper edge.
+function armor(b,p,s,paint,start=0,end=p.length){
+  const ribs=mirror(p.slice(start,end),s)
+  b.shell(0,ribs.map(([z,w,l,h,x])=>[z,w*.86,h-.09,h+.083,x]),paint,.32)
+}
+function bridge(b,id){
+  const heavy=id==='corvette'
+  b.shell(0,[[heavy?-.96:-1.81,.21,.38,.61],[-.38,.56,.46,.908],[.84,.527,.48,1.12],[1.24,.36,.46,.89]],carbon)
+  b.shell(0,[[heavy?-.91:-1.51,.29,.55,.68],[-.34,.57,.697,.919],[.59,.548,.801,1.118]],glass)
+  b.shell(0,[[-.88,.25,.68,.72],[-.04,.58,.839,1.03],[.94,.442,.811,1.246]],metal)
+  b.box(0,1.07,.32,.077,.085,.66,ruby)
+  b.hub(0,.65,1.71,.62,.65,panel,12)
   b.hub(0,1.29,1.71,.52,.075,metal,16)
-  for(const s of side)hinges(b,s)
-  if(id==='frigate'){
-    // Needle prow, inset red backbone, narrow gull wings.
-    b.shell(0,[[-5.15,.23,-.16,.27],[-4.37,.52,-.36,.46],[-1.95,.85,-.49,.6]],carbon)
-    b.box(0,.489,-3.43,.13,.043,1.82,ruby)
-    for(const s of side){
-      b.shell(s*.32,[[-4.95,.108,-.05,.312],[-4.08,.19,.14,.645],[-2.64,.28,.26,.63,.23*s]],metal)
-      b.shell(s*.55,[[-4.26,.069,-.25,.09],[-3.15,.19,-.24,.36],[-2.11,.25,-.31,.47]],garnet)
-      windows(b,s*.315,.682,-3.55,9,.115,ruby)
-      b.box(s*1.98,.39,-.45,.132,.096,1.01,ivory)
-      b.hub(s*.644,.664,.345,.204,.22,carbon,10)
-      b.hub(s*.644,.889,.345,.128,.03,ruby,10)
-    }
-    return
-  }
-  if(id==='corvette'){
-    // Vented cheeks wrap the two exposed forward gun rails.
-    for(const s of side){
-      b.shell(s*.84,[[-3.49,.17,-.19,.16],[-2.55,.29,-.33,.6],[-1.5,.42,-.3,.67]],carbon)
-      b.box(s*.84,.636,-2.03,.46,.075,.93,metal)
-      windows(b,s*.85,.71,-2.02,8,.108,ruby)
-      b.box(s*2.64,.581,.27,.19,.128,1.44,panel)
-      b.box(s*2.64,.656,.27,.076,.023,1.09,warm)
-    }
-    return
-  }
-  // Cruiser. A continuous keel runs under two terraced outriggers. Trace
-  // its scale with repeating access lights and fine ribs along the spine.
-  b.shell(0,[[-7.09,.412,-.36,.35],[-5.1,.71,-.62,.64],[-1.21,1.33,-.82,.67]],carbon)
-  b.shell(0,[[-6.92,.24,.18,.45],[-4.49,.483,.48,.82],[-2.1,.44,.48,.66]],metal)
-  b.box(0,.832,-4.25,.34,.074,1.72,carbon)
-  b.box(0,.883,-4.25,.06,.038,1.58,ruby)
+}
+export function patrolDetails(b,id){
+  const p=patrolProfiles[id]
+  b.shell(0,p.core,carbon,.34)
+  if(id!=='scout')bridge(b,id)
   for(const s of side){
-    b.shell(s*.73,[[-6.72,.091,-.25,.36],[-4.5,.35,-.51,.74],[-1.2,.51,-.44,.91]],garnet)
-    b.shell(s*1.41,[[-5.41,.15,-.22,.13],[-4.12,.46,-.39,.59],[-2.13,.76,-.41,.94]],metal)
-    b.box(s*1.37,.911,-2.14,.98,.26,.97,carbon)
-    b.hub(s*1.37,.998,-2.14,.56,.08,steel,16)
-    b.hub(s*2.15,.87,.21,.65,.334,panel,12)
-    b.hub(s*2.15,1.2,.21,.557,.06,steel,16)
-    windows(b,s*.726,.862,-3.71,14,.131,ruby)
-    windows(b,s*1.595,.7,-3.4,11,.127,warm)
-    windows(b,s*2.67,.633,-.88,9,.135,ruby)
-    for(let i=0;i<8;i++){
-      const z=-5.96+i*.174
-      b.box(s*.39,.62+i*.019,z,.216,.072,.086,i===3?warm:panel)
+    if(p.bridge)b.shell(0,mirror(p.bridge,s),panel)
+    if(p.aft)b.shell(0,mirror(p.aft,s),metal)
+    if(id==='corvette'||id==='frigate')hinges(b,s)
+    if(id==='scout'||id==='frigate'){
+      b.shell(0,mirror([[1.15,.22,-.22,.35,1.44],[1.61,.32,-.23,.55,1.52],[1.98,.192,.23,.54,1.91]],s),metal)
     }
-    for(let i=0;i<7;i++){
-      b.box(s*2.84,.51-i*.024,.73+i*.168,.18,.116,.128,i===3?ruby:metal)
-    }
-    b.plate([[s*1.86,-2.6],[s*2.48,-3.11],[s*2.92,-2.48],[s*2.71,-.66],[s*1.8,-.46]],-.16,.29,panel)
-    b.box(s*2.58,-.11,-2.28,.115,.031,1.12,ruby)
+    b.weld(()=>{
+      b.shell(0,mirror(p.wing,s),id==='scout'?garnet:panel,.37)
+      armor(b,p.wing,s,id==='frigate'?ceramic:id==='cruiser'?metal:garnet)
+      if(id==='scout'){
+        b.box(s*2.702,.302,-1.88,.634,.196,.298,metal)
+        b.box(s*1.41,.233,1.734,1.342,.211,.34,panel)
+        // Crescent-shaped radiator. The narrow ribbon follows its inner lip.
+        b.shell(0,mirror(p.wing.slice(1,-1).map(([z,w,l,h,x])=>[z,.062,h-.02,h+.09,x-w*.8]),s),ruby)
+        for(let j=0;j<6;j++){
+          const t=j/5
+          b.box(s*(2.757-.523*t),.827,-.79+1.135*t,.363,.042,.091,j===3?ivory:carbon)
+        }
+        b.box(s*2.935,.631,-1.692,.282,.044,.145,ivory)
+        b.box(s*3.19,.388,-2.72,.076,.045,.244,ruby)
+      }else if(id==='frigate'){
+        b.plate([[1.9,-1.19],[2.27,-1.96],[2.62,-.58],[2.54,-.16]].map(([x,z])=>[s*x,z]),.76,.116,garnet)
+        b.box(s*2.303,.796,-.948,.059,.053,.78,ruby)
+        for(let j=0;j<5;j++)b.box(s*(1.485+j*.044),.52-j*.012,1.5+j*.178,.34,.093,.078,j===3?ruby:carbon)
+      }else if(id==='corvette'){
+        b.shell(s*1.65,[[-3.68,.39,.39,.58],[-2.709,.618,.45,.79],[-1.68,.442,.53,.88]],metal)
+        windows(b,s*1.74,.895,-2.201,7,.121,ruby)
+        b.hub(s*2.08,.72,.73,.56,.204,carbon,18)
+        b.hub(s*2.08,.93,.73,.402,.115,metal,18)
+        b.hub(s*2.08,1.046,.73,.214,.041,warm,16)
+        for(let j=0;j<6;j++)b.box(s*2.73,.845,-1.79+.25*j,.374,.085,.145,j===2?ivory:panel)
+      }else{
+        // Two rows of portholes and vaulted cross beams. Both decks remain
+        // clear of the keel except for the bow and stern bridges.
+        b.shell(s*2.4,[[-3.05,.27,.51,.861],[-1.52,.45,.76,1.13],[.65,.35,.82,1.21],[2.17,.23,.38,.73]],garnet)
+        for(let j=0;j<13;j++){
+          const z=-1.76+j*.211
+          b.box(s*2.838,1.09,z,.094,.055,.115,j%4?warm:carbon)
+          b.box(s*3.072,.625,z,.097,.049,.111,j%5?ruby:ivory)
+        }
+        for(let j=0;j<6;j++)b.box(s*2.27,1.234-j*.059,.79+j*.17,.82,.12,.091,j===2?ivory:metal)
+      }
+    })
   }
+  if(id==='scout'){
+    b.shell(0,[[-2.94,.15,.076,.28],[-1.42,.58,.241,.77],[.28,.644,.47,.86],[1.14,.27,.321,.56]],metal)
+    b.shell(0,[[-2.71,.12,.19,.39],[-1.32,.44,.47,.845],[-.24,.568,.61,.911]],glass)
+    b.shell(0,[[-1.073,.19,.84,.88],[.024,.57,.724,1.018],[1.41,.26,.22,.52]],ceramic)
+    for(const s of side)b.tube(s*.47,.054,-3.461,-1.92,.075,.17,metal,10)
+    return
+  }
+  if(id==='frigate'){
+    b.weld(()=>{
+      b.shell(0,[[-4.82,.17,.15,.29],[-3.121,.55,.31,.49],[-1.72,.702,.32,.59]],glass)
+      b.shell(0,[[-5.11,.1,.15,.24],[-3.051,.579,.471,.61],[-1.53,.799,.58,.709]],ceramic)
+      b.box(0,.668,-2.98,.12,.058,1.81,carbon)
+      b.box(0,.704,-3.01,.073,.033,1.729,ruby)
+    })
+  }
+  if(id==='cruiser'){
+    b.weld(()=>{
+      armor(b,p.core,1,ceramic,0,4)
+      b.shell(0,[[-6.51,.11,.31,.53],[-4.121,.24,.58,.96],[-1.76,.33,.631,.805]],garnet)
+      windows(b,0,.967,-4.21,11,.13,ruby)
+    })
+    for(const s of side){
+      b.hub(s*1.37,.662,-2.14,.59,.404,metal,16)
+      b.hub(s*2.15,.94,.21,.634,.311,panel,16)
+      b.hub(s*2.15,1.217,.21,.557,.043,steel,16)
+      b.weld(()=>{
+        b.box(s*1.377,.896,-2.56,1.68,.094,.213,metal)
+        b.box(s*1.37,.959,-2.56,1.34,.025,.049,warm)
+        b.box(s*1.18,.59,1.68,1.34,.27,.32,metal)
+        b.box(s*1.18,.741,1.68,1.13,.026,.091,ruby)
+      })
+    }
+  }
+}
+
+export function courierBeacon(b){
+  b.shell(0,[[1.55,.23,.516,.78],[2.15,.148,.512,1.14],[2.4,.11,.43,.71]],metal)
+  b.box(0,1.104,2.086,.211,.16,.163,warm)
 }
 
 export function transportCrates(b){
   for(const s of side){
     const x=2.88*s
+    for(const z of [-.74,1.42])b.weld(()=>{
+      for(const sign of side)b.box(x+sign*.579,.46,z,.127,1.5,.154,metal)
+      b.box(x,1.247,z,1.25,.17,.162,ivory)
+      b.box(x,1.349,z,.68,.026,.093,ruby)
+    })
     b.box(s*1.82,-.16,.36,2.23,.49,1.88,metal)
     b.box(x,.45,.33,1.09,1.23,2.58,carbon)
     for(let j=0;j<3;j++){

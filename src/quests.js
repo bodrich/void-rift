@@ -8,7 +8,7 @@ import {QUESTS,QUEST_BY_ID} from './quest-catalog.js'
 import {plan} from './quest-steps.js'
 import {BY_ID,START} from './sector.js'
 import {cargoUsed,scrap} from './cargo.js'
-import {shipSpec} from './fleet.js'
+import {shipSpec,couplerDistance} from './fleet.js'
 import {tractorLock,tractorPath,obstructed,receiver} from './salvage.js'
 import {distance,clamp,surface} from './flight.js'
 
@@ -197,7 +197,7 @@ export function target(g,{step,row}){
   return {x:o.x+step.x+(step.moving?Math.cos(angle)*2:0),
     z:o.z+step.z+(step.moving?Math.sin(angle)*2:0)}
 }
-const radius=(g,s)=>s.r+(shipSpec(g.campaign).scale>=4&&s.type!=='capture'?shipSpec(g.campaign).scale*3.5:0)
+const radius=(g,s)=>s.r+(s.type==='capture'?0:couplerDistance(g.campaign))
 function close(g,c){
   if(c.step.remote)return true
   const d=target(g,c),gap=c.step.type==='capture'?surface(g.player,d).distance:distance(g.player,d)

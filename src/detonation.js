@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {particleDepth,PARTICLE_LAYER} from './soft-depth.js'
 import {noiseVolume} from './noise.js'
 
 // March through expanding, advected plasma. Front-to-back integration leaves
@@ -11,6 +12,7 @@ void main(){
   gl_Position=projectionMatrix*viewMatrix*vec4(entry,1.);
 }`
 const fs=`
+${particleDepth}
 varying vec3 entry,center;
 uniform float age,seed,radius;
 uniform vec3 axis;
@@ -83,6 +85,11 @@ void main(){
   vec3 ray=normalize(entry-cameraPosition);
   vec3 local=(entry-center)/radius;
   float span=-2.*dot(ray,local);
+  // End the march at the nearest opaque surface. The depth gap is
+  // measured along view Z, while the integration step follows the ray.
+  float dz=max(.001,-(viewMatrix*vec4(ray,0.)).z);
+  span=min(span,surfaceGap()/(dz*radius));
+  if(span<=.0001)discard;
   float stepLength=span/38.;
   float dither=fract(52.982*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))));
   if(dot(axis,axis)>.5){
@@ -102,7 +109,10 @@ void main(){
     float f=clouds(q);
     float cell=noiseAt(q.yzx*10.75+f*2.4);
     f+=.106*(cell-.52);
+    float split=smoothstep(.06,.34,age);
+    float lane=abs(point.x+.38*point.z+.12*swirl);
     float contour=(f-.36)*3.91+.58-r*1.51;
+    contour-=split*.82*exp(-lane*12.);
     float density=clamp(contour,0.,1.)*(1.-smoothstep(.72,.993,r));
     if(density>.001){
       float shade=noiseAt(q-point*.94);
@@ -116,7 +126,8 @@ void main(){
       vec3 col=emission(hot);
       vec3 dust=mix(vec3(.026,.025,.047),vec3(.17,.181,.216),contact*(.37+.63*f));
       col+=dust*(.68+swirl*.48);
-      col+=vec3(1.53,.786,.035)*exp(-age*4.46)*(1.-r)*(.25+shade);
+      col+=vec3(1.32,.29,.028)*seam*smoothstep(.34,.76,age);
+      col+=vec3(1.27,.63,.035)*exp(-age*6.3)*(1.-r)*(.25+shade);
       float a=1.-exp(-density*stepLength*8.15);
       sum+=vec4(col*a,a)*(1.-sum.a);
       if(sum.a>.986)break;
@@ -133,8 +144,9 @@ export class Detonations extends T.Group{
     if(!m){
       m=new T.Mesh(sphere,new T.ShaderMaterial({
         vertexShader:vs,fragmentShader:fs,transparent:true,depthWrite:false,premultipliedAlpha:true,
-        uniforms:{axis:{value:new T.Vector3()},age:{value:0},field:{value:noiseVolume()},seed:{value:0},radius:{value:0}}
+        uniforms:{...this.depth,axis:{value:new T.Vector3()},age:{value:0},field:{value:noiseVolume()},seed:{value:0},radius:{value:0}}
       }))
+      if(this.depth)m.layers.set(PARTICLE_LAYER)
       m.renderOrder=2
       this.add(m)
     }

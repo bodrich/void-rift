@@ -6,6 +6,9 @@ import {Mining,validMining} from '../src/mining.js'
 import {SectorBattle} from '../src/simulation.js'
 import {BY_ID,DOCK} from '../src/sector.js'
 import {PREVIOUS,Profiles,SAVE_KEY,validProfile} from '../src/profile.js'
+import {oldFleet} from '../scripts/fleet-fixture.mjs'
+import {advanceFleet,busy} from '../src/fleet-career.js'
+import {importSnapshot} from '../src/save-vault.js'
 
 function game(c={...createCampaign(),docked:false,seed:42}){
   const g=new SectorBattle((event,o)=>{
@@ -165,4 +168,42 @@ test('a pre-mining berth migrates once, preserving paid equipment, credits and l
   disk.setItem(PREVIOUS,future)
   assert.equal(p.save(next),false)
   assert.equal(disk.getItem(PREVIOUS),future)
+})
+
+test('36 · recover the old B2 berth once with or without port and preserve historical purchase',()=>{
+  for(const missing of [true,false]){
+    const disk=store(),record=JSON.parse(oldFleet.legacy)
+    if(missing)delete record.data.port
+    const original=JSON.stringify(record)
+    disk.setItem(PREVIOUS,original);disk.setItem(SAVE_KEY,'{')
+    const p=new Profiles(disk)
+    const c=p.resume()
+    assert.equal(c.world.player.x,-48.984325)
+    assert.equal(c.world.player.z,-109.5)
+    assert.deepEqual(c.finance,record.data.finance)
+    assert.ok(p.save(c))
+    assert.equal(disk.getItem(PREVIOUS),original)
+    assert.deepEqual(new Profiles(disk).resume(),c)
+  }
+  const c=importSnapshot(oldFleet.exports.bare).data
+  assert.deepEqual(c.receipt,{id:1,action:'buyHull',amount:-5800})
+  assert.ok(!transact(c,{action:'buyHull',kind:'dreadnought'},1))
+  assert.ok(transact(c,{action:'board',kind:'dreadnought'},2))
+  assert.equal(c.ship,'dreadnought')
+})
+
+test('36 · crew and mail survive import, a busy dreadnought boards after exactly one payout',()=>{
+  const c=importSnapshot(oldFleet.exports.trip).data
+  const order={action:'board',kind:'dreadnought'},credits=c.credits
+  assert.equal(busy(c,order.kind).pilot,'rina')
+  assert.ok(!transact(c,order))
+  advanceFleet(c,299)
+  assert.ok(!transact(c,order))
+  advanceFleet(c,1)
+  advanceFleet(c,300)
+  assert.equal(c.credits,credits+40)
+  assert.equal(c.personnel.completed.length,1)
+  assert.ok(validProfile(c))
+  assert.ok(transact(c,order))
+  assert.equal(c.ship,'dreadnought')
 })

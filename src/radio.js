@@ -4,7 +4,6 @@ import {distance,heading,surface} from './flight.js'
 import {lengthText} from './course.js'
 import {disengage} from './guidance.js'
 import {BY_ID} from './sector.js'
-import {playSpeech} from './speech-bank.js'
 
 export const lines=[
  ['Атлас','Буксир отошёл. Держитесь у парных огней.'],
@@ -32,13 +31,13 @@ export const lines=[
  ['Спектр','Отражение на грани. Три, два, один. Записано.'],
  ['Горн','Створы белые. Смена готова принять груз.']
 ]
-const priority=n=>n<6?0:n>=18?1:n<12?2:n<17?3:4
+const priority=n=>n<=6?0:n>=18?1:n<12?2:n<17?3:4
 const sector=o=>Math.round((180-heading(o.from,o.to)*180/Math.PI+360)%360)+'°'
 const bars=r=>('▰'.repeat(Math.round((r+100)/20))+'▱'.repeat(10-Math.round((r+100)/20)))
 export class Radio extends ConsolePanel{
-  constructor(opts,audio,save){
+  constructor(opts,save){
     super('Эфир','СВЯЗЬ   /   СЕКТОР')
-    Object.assign(this,{opts,audio,save,subtitle:document.querySelector('#transmission')})
+    Object.assign(this,{opts,save,subtitle:document.querySelector('#transmission')})
     this.queue=[]
   }
   bind(g){
@@ -61,15 +60,7 @@ export class Radio extends ConsolePanel{
   }
   silence(hold=0){
     if(hold)this.cooldown=this.game.time+hold
-    this.stopVoice?.()
     this.subtitle.hidden=true;this.current=null
-  }
-  speak(line){
-    this.stopVoice?.()
-    if(!this.opts.enabled||!this.opts.voices||!this.audio.ctx)return
-    this.stopVoice=playSpeech(this.audio,this.opts,line,duration=>{
-      if(this.current?.line===line)this.until=Math.max(this.until,this.game.time+duration+.05)
-    },()=>{this.stopVoice=null})
   }
   cues(g){
     const c=g.campaign,l=c.life,f=c.finance.flight,p=g.player,s=c.quests?.cases
@@ -94,8 +85,8 @@ export class Radio extends ConsolePanel{
   }
   // Test the actual game font at the available width. Prefer pauses between
   // sentences, then short groups of words for a narrow side panel.
-  caption(row){
-    const body=this.subtitle.lastChild,text=lines[row.line][1]
+  caption(text){
+    const body=this.subtitle.lastChild
     this.screen=innerWidth+'x'+innerHeight
     if(this.subtitle.hidden)return
     const line=parseFloat(getComputedStyle(this.subtitle).lineHeight)
@@ -121,8 +112,8 @@ export class Radio extends ConsolePanel{
     this.pageIndex=0
     body.textContent=parts[0]
     const seconds=s=>Math.max(2,s.length/14)
-    this.changeAt=this.captionStart+seconds(parts[0])
-    this.until=Math.max(this.until,this.captionStart+parts.reduce((n,s)=>n+seconds(s),.2))
+    this.changeAt=this.game.time+seconds(parts[0])
+    this.until=this.game.time+parts.reduce((n,s)=>n+seconds(s),.2)
   }
   stale(row,g){
     if(row.line===5)return !g.campaign.life.flights[3].rescue||g.remote||distance(g.player,BY_ID.B2)>=65
@@ -134,7 +125,7 @@ export class Radio extends ConsolePanel{
   update(active){
     const g=this.game
     if(!active||!g||document.hidden){
-      if(this.current||this.stopVoice&&(!this.open||document.hidden))this.silence()
+      if(this.current)this.silence()
       return
     }
     if(this.current&&(g.time>this.until||this.stale(this.current,g)))this.silence()
@@ -145,7 +136,7 @@ export class Radio extends ConsolePanel{
     }
     if(this.current){
       if(!this.subtitle.hidden){
-        if(this.screen!==innerWidth+'x'+innerHeight)this.caption(this.current)
+        if(this.screen!==innerWidth+'x'+innerHeight)this.caption(this.pages.slice(this.pageIndex).join(' '))
         while(g.time>=this.changeAt&&this.pageIndex+1<this.pages.length){
           const text=this.pages[++this.pageIndex]
           this.subtitle.lastChild.textContent=text
@@ -164,9 +155,7 @@ export class Radio extends ConsolePanel{
     this.subtitle.replaceChildren(head,document.createElement('span'))
     this.subtitle.hidden=!this.opts.subtitles&&priority(row.line)>1
     this.subtitle.classList.toggle('large',this.opts.largeText)
-    this.captionStart=g.time
-    this.caption(row)
-    this.speak(row.line)
+    this.caption(text)
   }
   display(game,o){
     this.tab=o?.type==='weather'?'zones':o?.type==='civilian'?'traffic':'calls'
@@ -199,14 +188,13 @@ export class Radio extends ConsolePanel{
       ${btn('help:'+id,'Передать аварийный маяк · +5','',n> -20||g.remote||surface(g.player,BY_ID[id]).distance>22||l.beacon?.[id]===c.finance.flight)}
       ${btn('escort:'+id,'Запросить сопровождение','',n<50||g.remote||g.campaign.docked||l.lastEscort===c.finance.flight)}</article>`
     }).join('')
-    if(this.tab==='log')html=l.radio.map(({line,time,bearing},i)=>`<div class="line"><div><small>${Math.floor(time/60)} мин   /   ${lines[line][0]}   ${esc(bearing)}</small><p>${lines[line][1]}</p></div>${btn('play:'+i,'Повтор')}</div>`).join('')||'<p>Записей пока нет.</p>'
+    if(this.tab==='log')html=l.radio.map(({line,time,bearing})=>`<div class="line"><div><small>${Math.floor(time/60)} мин   /   ${lines[line][0]}   ${esc(bearing)}</small><p>${lines[line][1]}</p></div></div>`).join('')||'<p>Записей пока нет.</p>'
     this.render(html,tabs,'',message||'Сигналы · '+g.key('radio')+'    /    Точка встречи остаётся на карте')
   }
   act(cmd){
     const [action,id]=cmd.split(':'),g=this.game,c=g.campaign,l=c.life
     if(action==='back'){this.silence();this.close();return}
     if(action==='tab'){this.tab=id;this.draw();this.page.scrollTop=0;return}
-    if(action==='play'){this.speak(l.radio[id].line);return}
     const o=[...g.anomalies,...g.civilians,g.call].find(v=>v?.id===id)
     if(action==='track'&&o){
       disengage(g);g.target=o;c.route=null;this.save();this.close();g.redrawChart?.();return
@@ -220,7 +208,8 @@ export class Radio extends ConsolePanel{
     }else if(action==='escort'){
       l.lastEscort=c.finance.flight;l.escort={id,x:g.player.x+6,z:g.player.z,angle:g.player.angle,until:g.time+60}
       message='Сопровождение подтверждено · 60 с'
-    }else message=answerCall(g,action)
+    }else if(['accept','pass','submit','L','R'].includes(cmd))message=answerCall(g,cmd)
+    else return
     this.save();this.draw(message)
   }
 }

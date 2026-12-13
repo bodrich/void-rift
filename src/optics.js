@@ -1,5 +1,7 @@
+import {PARTICLE_LAYER} from './soft-depth.js'
 import {REFRACTION_LAYER} from './shield.js'
 import * as T from 'three'
+import {driveLamp} from './rays.js'
 import {Diffusion} from './diffusion.js'
 import {photometry,lens,apertureMeter} from './photometry.js'
 import {lighting,projectSun} from './lighting.js'
@@ -15,11 +17,11 @@ const vertexShader=`
 const isolate=`
   varying vec2 coord;
   uniform sampler2D frame;
-  uniform vec2 pixel;
+  uniform vec2 threshold,pixel;
   vec3 filterLight(vec2 uv){
     vec3 c=texture2D(frame,uv).rgb;
     float hi=max(max(c.r,c.g),c.b),lo=min(min(c.r,c.g),c.b);
-    return min(c,vec3(3.4))*smoothstep(.61,1.19,hi)*(.449+.63*min(hi-lo,1.));
+    return min(c,vec3(3.4))*smoothstep(threshold.x,threshold.y,hi)*(.449+.63*min(hi-lo,1.));
   }
   void main(){
     vec2 s=pixel*.5;
@@ -34,24 +36,26 @@ const composite=`
   uniform vec3 flightPlane;
   uniform vec4 pulse,wake,contact;
   uniform vec2 impact;
-  uniform float angle,clock,arrival;
+  uniform float angle,clock,arrival,pulseDepth,tailDepth;
   uniform vec2 pixel,tail;
   ${lens}
   void main(){
     vec2 uv=coord;
     vec2 size=vec2(pixel.y/pixel.x,1.);
-    if(pulse.w>0.){
+    if(pulse.w>0.&&depthAt(uv)>pulseDepth-.34){
       vec2 d=(uv-pulse.xy)*size;
       d.y/=angle;
       float q=(length(d)-pulse.z)/(.016+.072*pulse.z);
-      uv+=normalize(d+1e-6)*q*exp(-q*q)*.032*pulse.w/size;
+      vec2 warped=uv+normalize(d+1e-6)*q*exp(-q*q)*.032*pulse.w/size;
+      if(depthAt(warped)>pulseDepth-.34)uv=warped;
     }
-    if(wake.w>0.){
+    if(wake.w>0.&&depthAt(uv)>tailDepth){
       vec2 d=(uv-wake.xy)*size/max(.001,wake.z);
-      vec2 exhaust=wake.xy-tail;
-      float behind=dot(uv-tail,exhaust)/max(.000001,dot(exhaust,exhaust));
+      vec2 exhaust=(wake.xy-tail)*size;
+      float behind=dot((uv-tail)*size,exhaust)/max(.000001,dot(exhaust,exhaust));
       float weight=exp(-dot(d,d)*2.7)*smoothstep(.05,.87,behind);
-      uv+=vec2(sin(d.y*42.+clock*52.+sin(d.x*18.)),sin(clock*41.-d.x*26.))*weight*.006*wake.w*wake.z/size;
+      vec2 warped=uv+vec2(sin(d.y*42.+clock*52.+sin(d.x*18.)),sin(clock*41.-d.x*26.))*weight*.008*wake.w*wake.z/size;
+      if(depthAt(warped)>tailDepth)uv=warped;
     }
     // Refraction runs out from the actual point of contact. Frontmost
     // geometry masks the shock when the camera is behind another ship.
@@ -67,7 +71,8 @@ const composite=`
         float swirl=sin(delta.x*12.+clock*37.)*cos(delta.y*14.+clock*23.);
         shift=normalize(delta+1e-5)*contact.z*contact.w/size*
           (wave*.158+swirl*.035*exp(-r*r*.81));
-        uv+=shift;
+        if(depthAt(uv+shift)>impact.x-.84)uv+=shift;
+        else shift=vec2(0.);
         // Pull light outwards along the expansion, never sample the hull's
         // unfiltered colour for this blur. The reticle is a separate layer.
         vec2 streak=(uv-contact.xy)*.046;
@@ -153,6 +158,10 @@ export class Optics {
   clipRange=new T.Vector2()
   previousClip=new T.Matrix4()
   lastView=new T.Matrix4()
+  lastPosition=new T.Vector3()
+  lastRotation=new T.Quaternion()
+  pulseDepth={value:0}
+  tailDepth={value:0}
   viewProjection=new T.Matrix4()
   scale={value:1}
   focus={value:29}
@@ -188,10 +197,12 @@ export class Optics {
     this.focus.value=view.camera.position.distanceTo(view.center)
     this.speed.value=dt>0&&dt<.1&&!view.reducedMotion ?
       T.MathUtils.smoothstep(Math.hypot(p.vx,p.vz),4,12)*Math.min(.91,.022/dt) : 0
+    if(view.reducedMotion)this.timer=0
     if(this.timer>0){
-      const {x,y,px,behind}=view.project(this.location.x,this.location.z)
+      const {x,y,px,behind,depth}=view.project(this.location.x,this.location.z)
       const k=this.timer/.58
-      this.angle.value=Math.sin(view.inclination*Math.PI/180)
+      this.pulseDepth.value=depth
+      this.angle.value=Math.max(.13,Math.abs(Math.sin(view.inclination*Math.PI/180)))
       this.pulse.set(x/view.w,1-y/view.h,(1-k*k)*6.6*px/view.h*this.strength,behind?0:k*this.strength)
     }else this.pulse.w=0
     this.contact.w=0
@@ -212,12 +223,20 @@ export class Optics {
         this.impact.set(spot.depth,t)
       }
     }
-    const stern=view.project(p.x-Math.sin(p.angle)*3.06,p.z-Math.cos(p.angle)*3.06)
+    this.wake.w=0
+    const src=driveLamp.driveSource.value,axis=driveLamp.exhaustAxis.value
+    if(view.reducedMotion||src.w<=0||p.thrust<=0&&!p.overdrive)return
+    const len=3.17*view.hero.scale.z
+    const stern=view.project(src.x,src.z,src.y)
+    const engine=view.project(src.x+axis.x*len,src.z+axis.z*len,src.y+axis.y*len)
+    if(stern.behind||engine.behind)return
+    this.tailDepth.value=stern.depth+.16*len
     this.tail.set(stern.x/view.w,1-stern.y/view.h)
-    const engine=view.project(p.x-Math.sin(p.angle)*4.67,p.z-Math.cos(p.angle)*4.67)
-    this.wake.set(engine.x/view.w,1-engine.y/view.h,engine.px*2.47/view.h,Math.max(0,p.thrust))
+    const force=Math.min(1,src.w)*Math.max(p.overdrive?.79:0,p.thrust)
+    this.wake.set(engine.x/view.w,1-engine.y/view.h,engine.px*len*1.28/view.h,force)
   }
   reset(){
+    this.lastCamera=null
     this.refractShield.value=false
     this.elapsed=this.timer=this.pulse.w=this.wake.w=this.contact.w=this.speed.value=0
   }
@@ -229,10 +248,13 @@ export class Optics {
     const counts=gl.getInternalformatParameter(gl.RENDERBUFFER,high?gl.RGBA16F:gl.RGBA8,gl.SAMPLES)
     const samples=Array.from(counts||[]).find(n=>n<=4)||0
     this.frame=new T.WebGLRenderTarget(1,1,{samples,type,depthTexture:new T.DepthTexture(1,1)})
+    this.combined=new T.WebGLRenderTarget(1,1,{type,depthBuffer:false})
     this.lensUniforms={sceneDepth:{value:this.frame.depthTexture},invSize:{value:new T.Vector2()}}
     this.diffusion=new Diffusion(type,vertexShader)
     this.glare=this.diffusion.layers[0].read
     const uniforms={
+      threshold:{value:high?new T.Vector2(.63,1.21):new T.Vector2(.58,.99)},
+      pulseDepth:this.pulseDepth,tailDepth:this.tailDepth,
       refraction:{value:this.refraction.texture},refractShield:this.refractShield,
       diffused:this.diffusion.irradiance,iris:this.diffusion.exposure,
       solarDisc:{value:this.solarDisc},transmission:{value:this.pupil.texture},
@@ -252,18 +274,41 @@ export class Optics {
     this.quad.frustumCulled=false
   }
   resize(){
+    this.lastCamera=null
     const size=this.renderer.getDrawingBufferSize(new T.Vector2())
     this.frame.setSize(size.x,size.y)
+    this.combined.setSize(size.x,size.y)
     this.incident.setSize(Math.ceil(size.x*.5),Math.ceil(size.y*.5))
     this.refraction.setSize(this.incident.width,this.incident.height)
     this.lensUniforms.invSize.value.set(1/this.refraction.width,1/this.refraction.height)
     this.diffusion.resize(size.x,size.y)
     this.pixel.set(1/size.x,1/size.y)
   }
+  drawParticles(cam){
+    const fx=this.particles,r=this.renderer
+    const source=this.mix.uniforms.frame
+    source.value=this.frame.texture
+    if(!fx?.visible||!cam.isPerspectiveCamera||!fx.flares.visible&&!fx.blasts.children.some(m=>m.visible))return
+    this.clipRange.set(cam.near,cam.far)
+    // Copy only on eventful frames. No full-screen blend, extra bloom
+    // chain or feedback loop between the colour and depth attachments.
+    r.setRenderTarget(null)
+    r.initRenderTarget(this.combined)
+    r.copyTextureToTexture(this.frame.texture,this.combined.texture)
+    const mask=cam.layers.mask,clear=r.autoClear
+    r.setRenderTarget(this.combined)
+    cam.layers.set(PARTICLE_LAYER)
+    r.autoClear=false
+    r.render(fx,cam)
+    r.autoClear=clear
+    cam.layers.mask=mask
+    source.value=this.combined.texture
+  }
   render(scene,cam,combat=false){
     const r=this.renderer
     r.setRenderTarget(this.frame)
     r.render(scene,cam)
+    this.drawParticles(cam)
     if(this.refractShield.value){
       const mask=cam.layers.mask
       cam.layers.set(REFRACTION_LAYER)
@@ -280,9 +325,16 @@ export class Optics {
     projectSun(cam,this.star,this.solarDisc)
     if(cam.isPerspectiveCamera){
       this.viewProjection.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse)
-      this.previousClip.copy(this.viewProjection).invert().premultiply(this.lastView)
+      const cut=this.lastCamera!==cam||this.lastRotation.angleTo(cam.quaternion)>.27||
+        this.lastPosition.distanceTo(cam.position)>Math.max(2.4,this.focus.value*.23)
+      if(cut){this.previousClip.identity();this.speed.value=0}
+      else this.previousClip.copy(this.viewProjection).invert().premultiply(this.lastView)
+      this.lastPosition.copy(cam.position)
+      this.lastRotation.copy(cam.quaternion)
+      this.lastCamera=cam
       this.lastView.copy(this.viewProjection)
     } else {
+      this.lastCamera=null
       this.scale.value=cam.top-cam.bottom
     }
     if(this.star.z>0){

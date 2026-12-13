@@ -1,4 +1,4 @@
-import {HULLS,FLEET,PROTOTYPES,ownShip,shipSpec} from './fleet.js'
+import {HULLS,forSale,ownShip,shipSpec} from './fleet.js'
 import {busy} from './fleet-career.js'
 import {trait} from './fleet-effects.js'
 import {findItem,quote,warehouse} from './inventory.js'
@@ -25,7 +25,7 @@ export function searchHulls(panel,skip){
     if(s.prototypeId&&!c.personnel?.plans.includes(s.prototypeId))return false
     if(!all&&s.classId!==classId||panel.stars&&!c.yard?.favorites.includes(s.key))return false
     if(rarity&&s.rarity!==rarity-1||role&&s.role!==role)return false
-    if(stock===1&&(ownShip(c,s.key)||s.price>c.credits||s.prototypeId)||stock===2&&!ownShip(c,s.key))return false
+    if(stock===1&&(ownShip(c,s.key)||s.price>c.credits||!forSale(s))||stock===2&&!ownShip(c,s.key))return false
     if(query){
       const haystack=normalize(s.name+' '+(s.yard?.name??'базовый'))
       if(!words.every(w=>haystack.includes(w)))return false
@@ -63,7 +63,7 @@ export function comparison(panel){
   const ordered=[y.reference,...y.compare.filter(k=>k!==y.reference)]
   const specs=ordered.map(k=>HULLS[k]),volume=volumeFor(panel)
   const rows=[
-    ['Корпус',s=>ownShip(c,s.key)?'Уже есть':money(s.price)],
+    ['Корпус',s=>ownShip(c,s.key)?'Уже есть':forSale(s)?money(s.price):s.prototypeId?'Сборка':'Не продаётся'],
     ['180° / с ↓',s=>s.turn,-1],['Трюм',s=>s.capacity,1],['Рейс · '+volume,s=>s.capacity<volume?'Выгрузить '+(volume-s.capacity):'Осталось '+(s.capacity-volume)],
     ['Прочность',s=>s.hp,1],['Масса',s=>s.mass,-1],['Тяга ×',s=>s.thrust,1],['Длина / м',s=>Math.round(s.length)],
     ['Курсовые',s=>s.guns.length+' × '+s.size],['Турели',s=>s.mounts.length,1],

@@ -1,10 +1,11 @@
+import {particleDepth,PARTICLE_LAYER} from './soft-depth.js'
 import {rupture} from './rupture.js'
 import * as T from 'three'
 import {rayState} from './rays.js'
 import {Detonations} from './detonation.js'
 import {illumination} from './hulls.js'
 import {Wreckage} from './wreckage.js'
-import {ripple,toWorld} from './shield.js'
+import {toWorld} from './shield.js'
 import {Breakaway,partVector} from './breakaway.js'
 import {Streams} from './streams.js'
 import {Impacts} from './impacts.js'
@@ -236,10 +237,13 @@ const sparkVs=`
     gl_Position=projectionMatrix*p;
   }`
 const sparkFs=`
+  ${particleDepth}
   varying vec2 coord;
   varying vec3 shade;
   varying float typeId,phase;
   void main(){
+    float gap=surfaceGap();
+    if(gap<=0.)discard;
     float t=phase;
     vec3 color;
     if(typeId>4.5){
@@ -261,7 +265,7 @@ const sparkFs=`
       float rays=pow(abs(cos(phi*4.)),44.)*.63+pow(abs(cos(phi*7.)),91.)*.44;
       float corona=exp(-r*5.8)*(.52+rays);
       float core=exp(-r*r*126.);
-      color=shade*(spike*1.71+corona*1.76)*front;
+      color=shade*(spike*.87+corona*1.21)*front;
       color+=vec3(1.,.96,.81)*core*2.3*exp(-t*6.);
       color+=shade*exp(-r*r*12.)*.28*pow(1.-t,2.);
     }else if(typeId>2.5){
@@ -298,6 +302,10 @@ const sparkFs=`
       color=(shade*transverse*1.47+vec3(1.,.87,.63)*core)*brightness;
       color*=(1.-t)*(.81+.19*sin(t*17.));
     }
+    // A hard contact core and sharply focused splinters survive the
+    // fade. Wider dust and halo lobes disappear gently at the surface.
+    float soft=typeId>4.5?.29:typeId>3.5?.48:typeId>.5&&typeId<1.5?.27:0.;
+    if(soft>0.)color*=mix(1.,smoothstep(0.,soft,gap),smoothstep(.036,.34,length(coord)));
     gl_FragColor=vec4(color,1.);
   }`
 
@@ -385,6 +393,13 @@ export class Ordnance extends T.Group {
     this.cloud.count=0
     this.add(this.cloud,this.blasts,this.wreckage,this.flares,this.impacts.flakes,this.streams,this.breakaway)
   }
+  useDepth(optics){
+    optics.particles=this
+    const depth={sceneDepth:{value:optics.frame.depthTexture},invFrame:{value:optics.pixel},nearFar:{value:optics.clipRange}}
+    this.blasts.depth=depth
+    Object.assign(this.flares.material.uniforms,depth)
+    this.flares.layers.set(PARTICLE_LAYER)
+  }
   clear(){
     this.blasts.clearBursts()
     this.wreckage.reset()
@@ -411,11 +426,8 @@ export class Ordnance extends T.Group {
         f.put(2,t,p,ruby,.58,3.85)
         f.put(1,t,p,ruby,.49,3.25,2.63)
         break
-      case 'shield':
-        ripple(p,t,!p.shield)
-        break
       case 'impact':
-        if(p.target?.kind==='player')break // Player shield ripple already emitted.
+        // Both pilots and patrols use the actual contact on the same tick.
         this.impacts.strike(p,f,this.blasts)
         break
       case 'module': {

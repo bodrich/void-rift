@@ -395,6 +395,7 @@ export class Mining {
     }else c.loot.splice(c.loot.indexOf(d),1)
     c.cargo.push(d.item)
     recordTransfer(c,'pickup',d.item)
+    if(!lock.drone)this.received={side:lock.side,time:g.time}
     this.lock=null
     this.notify('В трюме · '+d.item.name)
     g.emit('pickup',d)

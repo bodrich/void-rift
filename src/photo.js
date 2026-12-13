@@ -101,7 +101,7 @@ export class Photo {
     c.updateMatrixWorld()
     v.orbit.animate(g.time,c)
     if(g.sector){
-      v.atlas.update(g,c,g.time,true)
+      v.atlas.update(g,c,g.time,true,v.h)
       v.updateTraffic(g,this.projection)
       this.addShips()
       v.miningView?.update(g,this.center)

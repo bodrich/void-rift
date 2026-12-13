@@ -2,7 +2,7 @@ import {ConsolePanel,btn,esc} from './console.js'
 import {ROCKS} from './battle.js'
 import {legend,waypoint} from './course.js'
 import {distance,fromLocal} from './flight.js'
-import {coupler} from './fleet.js'
+import {coupler,hasCoupler} from './fleet.js'
 import {DOCK} from './sector.js'
 import {patrolSummary} from './patrol.js'
 
@@ -70,7 +70,7 @@ export class Scanner {
     if(layer('stones'))for(const r of rocks)show(r,r,'M-1 0A1 1 0 1 0 1 0A1 1 0 1 0 -1 0','#96b1c8',0,Math.max(1.22,r.r*35/radius))
     const reports=[]
     if(game.sector){
-      if(p.scale>1.5){
+      if(hasCoupler(p)){
         if(!game.remote&&distance(p,DOCK)<radius+25){
           const node=coupler(p)
           show('coupler',node,diamond,'#ffec75')

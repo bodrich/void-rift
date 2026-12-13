@@ -169,11 +169,18 @@ export const lens=`
     float plane=a*b/(b-z*(b-a));
     if(plane<focus+3.2)return center;
     vec4 last=previousClip*vec4(uv*2.-1.,z*2.-1.,1.);
+    if(last.w<=0.)return center;
     vec2 stepUV=(last.xy/last.w*.5+.5-uv);
     stepUV*=min(1.,.026/max(.00001,length(stepUV)))*speed;
     vec3 sum=center;
-    for(int i=1;i<6;i++)sum+=texture2D(frame,uv+stepUV*(float(i)/5.)).rgb;
-    return mix(center,sum/6.,smoothstep(3.2,9.,plane-focus));
+    float mass=1.;
+    for(int i=1;i<6;i++){
+      vec2 tap=uv+stepUV*(float(i)/5.);
+      if(depthAt(tap)<focus+3.2)continue;
+      sum+=texture2D(frame,tap).rgb;
+      mass+=1.;
+    }
+    return mix(center,sum/mass,smoothstep(3.2,9.,plane-focus));
   }
   // Preserve chroma through the shoulder and let only the hottest sources
   // tend towards white. Inputs from the custom surface shaders are display RGB.

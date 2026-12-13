@@ -20,7 +20,7 @@ const spread=`
   varying vec2 coord;
   uniform sampler2D source,detail;
   uniform vec2 stepSize;
-  uniform float weight;
+  uniform float weight,sourceWeight;
   void main(){
     vec2 dx=vec2(stepSize.x,0.),dy=vec2(0.,stepSize.y);
     vec3 sum=texture2D(source,coord).rgb*4.;
@@ -28,7 +28,7 @@ const spread=`
             +texture2D(source,coord-dy).rgb+texture2D(source,coord+dy).rgb);
     sum+=texture2D(source,coord+dx+dy).rgb+texture2D(source,coord+dx-dy).rgb
        +texture2D(source,coord-dx+dy).rgb+texture2D(source,coord-dx-dy).rgb;
-    gl_FragColor=vec4(sum*.0625+weight*texture2D(detail,coord).rgb,1.);
+    gl_FragColor=vec4(sum*(.0625*sourceWeight)+weight*texture2D(detail,coord).rgb,1.);
   }`
 
 // A small central-weighted metering grid works entirely on the GPU. Use a
@@ -62,13 +62,15 @@ export class Diffusion {
     const pair=()=>({read:target(),write:target()})
     this.meter=pair()
     this.layers=Array.from({length:6},pair)
-    this.weights=[.092,.137,.193,.232,.254]
+    // Equal-energy ladder. Attenuate the coarsest image only on its
+    // first expansion, otherwise we would reweight all previous levels.
+    this.weights=[.30,.24,.185,.135,.09,.05]
     this.irradiance={value:this.layers[0].write.texture}
     this.exposure={value:this.meter.read.texture}
     this.uniforms={
       sensor:{value:this.layers[4].read.texture},previous:{value:null},
       elapsed:{value:0},source:{value:null},detail:{value:null},
-      stepSize:{value:new T.Vector2()},weight:{value:0}
+      stepSize:{value:new T.Vector2()},weight:{value:0},sourceWeight:{value:1}
     }
     const pass=fragmentShader=>new T.ShaderMaterial({
       vertexShader,fragmentShader,uniforms:this.uniforms,depthTest:false,depthWrite:false
@@ -112,6 +114,7 @@ export class Diffusion {
       U.source.value=src.texture
       U.detail.value=this.layers[i].read.texture
       U.weight.value=this.weights[i]
+      U.sourceWeight.value=i===this.layers.length-2?this.weights[i+1]:1
       src=this.layers[i].write
       draw(this.spread,src)
     }

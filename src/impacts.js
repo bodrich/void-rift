@@ -31,7 +31,7 @@ function deck(v,shot,vertices){
 export function plate(v,shot,direct=true){
   const q=new T.Vector3(shot.x-v.x,shot.height??.41,shot.z-v.z)
     .applyQuaternion(attitude(v).invert()).divideScalar(v.scale)
-  const vertices=hullGeometry(v.kind).attributes.position
+  const vertices=hullGeometry(v.kind,v.loadout??{classId:v.classId}).attributes.position
   if(direct&&(shot.lane==='deck'||shot.lane==='far')){
     const top=deck(v,shot,vertices)
     if(top)return top
@@ -164,9 +164,9 @@ function eject(flares,flakes,time,point,heading,hit,power,style){
   const p={x:point.x,height:point.y,z:point.z}
   const hue=glass&&kind!=='emp'?ice:style.color
   if(style.ring&&hit.direct&&power>.55)flares.put(2,time,p,style.color,.31*style.life,style.ring)
-  flares.put(4,time,p,hue,.215*energy*style.life,size)
-  if(!glass&&power>.56)flares.put(4,time,p,ice,.093,size*.57)
-  const count=Math.ceil((glass?27:62)*energy*power*style.density)
+  flares.put(4,time,p,hue,.163*energy*style.life,size*.73)
+  if(!glass&&power>.56)flares.put(4,time,p,hot,.084,size*.41)
+  const count=Math.ceil((glass?18:47)*energy*power*style.density)
   const side=random()>.5?1:-1
   for(let i=0;i<count;i++){
     const jet=i%4===0,fast=jet||i%11===1
@@ -209,7 +209,9 @@ export class Impacts {
   strike(hit,flares,blasts){
     const {shot,target:v,absorbed,broken,mark,time,direct}=hit
     const glass=absorbed>0
-    const shield=glass&&ripple(v,time,broken,shot)
+    // Dispersion affects the scorched panel. The visible front must start
+    // on the incoming side even when the shield redirects the hit.
+    const shield=glass&&ripple(v,time,broken,direct&&Math.hypot(shot.vx,shot.vz)>0?{...shot,scatter:null}:shot)
     // A precise hit was already raycast against the moving 3D silhouette,
     // including protruding barrels. Preserve its local point and dispersion.
     const metal=mark&&(Number.isFinite(mark.y)?new T.Vector3().copy(mark):plate(v,shot,direct))

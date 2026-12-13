@@ -149,3 +149,72 @@ test('13.4 · four hull sides and five moving banked hulls at 30, 60, 120 Hz',()
     }
   }
 })
+
+test('34.2 · cargo sale and transfer require a real B2 berth, including legacy saves',()=>{
+  for(const patch of [{docked:true},{port:'B2'},{port:'B3'},{port:'B4'},{port:'B1'},
+    {port:'KB2'},{port:'SB2'},{port:'B2',docked:false},{port:'B2',recovery:{}}]){
+    const c={...createCampaign(),docked:true,...patch,cargo:[mineral('a','scheelite',1,'Y5')]}
+    const selections=[{id:'a',quantity:1}]
+    for(const action of ['sellCargo','sellOre','transfer']){
+      const trial=structuredClone(c)
+      const op=action==='sellOre'?{action,selections}:offerCargo(c,selections,action)
+      const allowed=c.docked&&!c.recovery&&(!c.port||c.port==='B2')
+      assert.equal(transact(trial,op),allowed)
+      if(!allowed)assert.deepEqual(trial,c)
+      else{
+        assert.equal(trial.credits,action==='transfer'?300:335)
+        assert.equal(cargoUsed(trial),0)
+        assert.equal(trial.receipt.id,1)
+      }
+    }
+  }
+})
+
+test('34.3 · both sources skip locked stacks, reject overruns and retain original IDs',()=>{
+  for(const list of ['cargo','minerals'])for(const reverse of [false,true]){
+    const c={...createCampaign(),docked:true,port:'B2'}
+    c[list]=[{...mineral('seal','scheelite',1,'Y5'),locked:true},mineral('ore','scheelite',3,'Y5')]
+    if(reverse)c[list].reverse()
+    const before=structuredClone(c)
+    const [{available,quantity}]=manifest({cargo:c[list]})
+    assert.deepEqual([quantity,available],[4,3])
+    assert.deepEqual(selectLots(c,'scheelite',4,false,list),[])
+    const lots=selectLots(c,'scheelite',2,false,list)
+    assert.deepEqual(lots,[{list,id:'ore',quantity:2}])
+    const op=offerCargo(c,lots)
+    for(const patch of [{list:list==='cargo'?'minerals':'cargo'},{quantity:4},{quantity:.5},{volume:0},{value:1},{id:'seal'}]){
+      assert.equal(transact(c,{...op,selections:[{...op.selections[0],...patch}]}),false)
+      assert.deepEqual(c,before)
+    }
+    assert.ok(transact(c,op))
+    assert.equal(c.credits,370)
+    assert.deepEqual(c[list].map(x=>[x.id,x.quantity]),before[list].map(x=>[x.id,1]))
+    assert.equal(c.finance.rows[0].ref,1)
+  }
+})
+
+test('34.3 · a combined quote frees only the hold and cannot substitute a new lot',()=>{
+  const c={...createCampaign(),docked:true,port:'B2',cargo:[mineral('a','scheelite',2,'Y5')],
+    minerals:[mineral('b','scheelite',3,'Y5')]}
+  const lots=[...selectLots(c,'scheelite',1,false,'cargo'),...selectLots(c,'scheelite',2,false,'minerals')]
+  const op=offerCargo(c,lots)
+  for(const mutate of [
+    x=>x.minerals[0].id='replacement',
+    x=>x.cargo.push(x.minerals.pop()),
+    x=>x.cargo[0].locked=true,
+    x=>x.credits++,
+    x=>x.receipt.id++
+  ]){
+    const trial=structuredClone(c)
+    mutate(trial)
+    const before=structuredClone(trial)
+    assert.equal(transact(trial,op),false)
+    assert.deepEqual(trial,before)
+  }
+  assert.ok(transact(c,op))
+  assert.deepEqual([c.credits,cargoUsed(c),c.minerals[0].quantity],[405,1,1])
+  const after=structuredClone(c)
+  assert.equal(transact(c,op),false)
+  assert.deepEqual(c,after)
+  assert.deepEqual(c.finance.rows.map(r=>[r.ref,r.amount]),[[1,105]])
+})

@@ -29,19 +29,21 @@ export const keyOf=item=>stackable(item)?item.kind:item.id
 
 // Keep the physical lot IDs for marked stacks. Subsequent pickups of the
 // same mineral must never silently expand a pilot's sale order.
-export function selectLots(c,key,n,onlyMarked=false){
+export function selectLots(c,key,n,onlyMarked=false,list){
+  if(!Number.isSafeInteger(n)||n<1||list&&!['cargo','minerals'].includes(list))return []
   const result=[]
-  for(const item of c.cargo){
+  for(const item of c[list??'cargo']){
     if(keyOf(item)!==key||locked(item))continue
     const quantity=Math.min(n,onlyMarked?(item.marked??0):(item.quantity??1))
-    if(quantity>0)result.push({id:item.id,quantity})
+    if(quantity>0)result.push(list?{list,id:item.id,quantity}:{id:item.id,quantity})
     n-=quantity
     if(!n)break
   }
-  return result
+  return n&&!onlyMarked?[]:result
 }
 export function markLots(c,key,n){
   const amounts=new Map(selectLots(c,key,n).map(r=>[r.id,r.quantity]))
+  if(n!==0&&!amounts.size)return
   for(const item of c.cargo)if(keyOf(item)===key){
     if(amounts.has(item.id))item.marked=amounts.get(item.id)
     else delete item.marked
@@ -68,8 +70,10 @@ export function manifest(campaign){
     row.sources.add(item.source)
     row.quantity+=(ore||item.type==='trade')?item.quantity:1
     row.volume+=item.volume
-    row.marked+=item.marked??0
-    if(!locked(item))row.available+=item.quantity??1
+    if(!locked(item)){
+      row.marked+=item.marked??0
+      row.available+=item.quantity??1
+    }
     rows.set(key,row)
   }
   return [...rows.values()]

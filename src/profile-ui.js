@@ -16,6 +16,11 @@ export class ProfilesPanel extends ConsolePanel{
     this.v=vault
     Object.assign(this,options)
   }
+  exportPending(){
+    if(!this.v.pending)return
+    download(exportSnapshot(this.v.pending),this.v.id+'-pending')
+    this.v.exported()
+  }
   openList(creating=false){
     this.id=creating&&this.v.free?this.v.free.id:this.v.id
     this.creating=creating

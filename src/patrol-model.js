@@ -2,7 +2,7 @@ import * as T from 'three'
 import {patrolHull,patrolPart,poseMount,syncMounts} from './hulls.js'
 import {frames} from './patrol.js'
 import {addBarrels,addTurret,turretProfile} from './hardware.js'
-import {bowBarrel,transportCrates} from './patrol-yard.js'
+import {bowBarrel,transportCrates,courierBeacon} from './patrol-yard.js'
 
 function hardpoint(model){
   const kind=model||'empty'
@@ -51,6 +51,11 @@ function insignia(b,key){
 export function fitPatrolModel(mesh,body){
   const data=mesh.userData
   const pool=data.patrol??={original:data.mounts,parts:new Map(),extra:[],beacons:data.beacons}
+  pool.lamps??=mesh.children.filter(o=>o.isSprite&&!data.rcs?.some(r=>r.jet===o))
+  for(const lamp of pool.lamps){
+    if(body.classId)mesh.remove(lamp)
+    else if(lamp.parent!==mesh)mesh.add(lamp)
+  }
   const cached=(key,build)=>{
     if(!pool.parts.has(key))pool.parts.set(key,build())
     return pool.parts.get(key)
@@ -87,6 +92,7 @@ export function fitPatrolModel(mesh,body){
     const mark=body.ticket?.commander
     if(mark)pool.extra.push(cached(mark,()=>patrolPart('rank/'+mark,insignia,mark)))
     if(body.role==='courier'){
+      pool.extra.push(cached('courier',()=>patrolPart('courier',courierBeacon)))
       pool.beacon??=beacon(mesh)
       if(pool.beacon){
         const b=pool.beacon
@@ -108,4 +114,6 @@ export function preparePatrol(batch){
   for(const kind of [null,'laser','bullet','missile'])add(hardpoint(kind))
   for(const kind of new Set(Object.values(frames).flatMap(f=>f.fronts)))add(gunPart(kind))
   add(cargo())
+  add(patrolPart('courier',courierBeacon))
+  for(const mark of ['relay','brace','pole'])add(patrolPart('rank/'+mark,insignia,mark))
 }

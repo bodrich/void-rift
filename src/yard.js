@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {Fabricator} from './fabricator.js'
+import {Structure} from './port-architecture.js'
 import {surfaceMap} from './finish.js'
 import {lighting,lightShader} from './lighting.js'
 
@@ -12,7 +13,7 @@ const warm=[0xffb650,1],cold=[0x37caff,1],runway=[0x02bbef,2]
 function works(){
   let seed=6741
   const rand=()=> (seed=seed*16807%2147483647)/2147483647
-  const g=new Fabricator(),lights=[],signals=[]
+  const g=new Structure(),lights=[],signals=[]
   const block=(x,y,z,w,h,l,c=iron,b=.14)=>g.box(z,y,w,h,l,c,x,b)
   const lamp=(x,y,z,k=1,size=1)=>{
     lights.push(x,y,z)
@@ -109,6 +110,24 @@ function works(){
       lamp(x+i*2.58,-.31,edge,4,1.36)
     }
     const z=sign*5.79
+    // Transverse C-frames opening upwards, unlike the closed navigation
+    // gate. Link the cut ends lengthwise; both slips stay open to space.
+    for(let i=0;i<4;i++){
+      const x=shift+(i-1.5)*9.38
+      g.place(x,.65,z,()=>{
+        g.rim(3.52,0,.51,.74,armour,-.69,4.52,18)
+        g.rim(3.24,0,.14,.31,brass,-.69,4.52,18)
+        for(const side of [-1,1]){
+          g.rim(3.55,side*.38,.35,.12,iron,-.69,4.52,18)
+        }
+      },{roll:-Math.PI/2})
+      for(const side of [-1,1]){
+        const end=z+side*2.72
+        block(x,2.94,end,1.14,.91,.72,porcelain)
+        if(i<3)block(x+4.69,2.81,end,9.41,.18,.28,frame,.02)
+        lamp(x,3.45,end,3,.91)
+      }
+    }
     for(let i=0;i<4;i++)block(shift,-.88,z+.49*(i-1.5),35,.138,.079,i%3===0?runway:iron,0)
     for(let i=0;i<29;i++)lamp(shift-17+i*1.24,-.761,z-.745,5,.923)
   }

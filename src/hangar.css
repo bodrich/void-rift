@@ -222,3 +222,21 @@
  #unloading label:has(input[type=number]) input[type=checkbox]{grid-row:1/3}
  #unloading label b{grid-column:3}
 }
+
+#unloading footer{flex-wrap:wrap}
+#unloading footer output{flex-basis:100%;font:500 12px/1.45 var(--mono);color:var(--cyan)}
+#unloading footer output:empty{display:none}
+#unloading footer output .cargo-warning button{width:auto;padding:.5em 1em;border-color:#76e6ff7a;text-transform:none}
+#unloading label:has([aria-invalid=true]){background:#fa724819}
+#unloading label:has([aria-invalid=true]) b{color:#ffbd95}
+#unloading.confirming{display:block;overflow:auto;inset:8vh max(3vw,calc(50vw - 21em));height:fit-content;max-height:84vh;
+  padding:clamp(16px,3vmin,32px);border-block:1px solid #82edffa1;
+  background:linear-gradient(125deg,#0b2e45,#070c23 40%,#100c25 85%,#301236)}
+#unloading.confirming>:not(.cargo-offer){display:none}
+#unloading .cargo-offer>small{font:500 13px var(--mono);color:var(--cyan)}
+#unloading .cargo-offer h2{font-size:clamp(21px,4vh,36px);margin:.55em 0}
+#unloading .cargo-offer h3{font:500 17px var(--tech);color:var(--cyan);min-height:0}
+#unloading .cargo-offer .wide{width:100%;padding:1em;margin-top:1em}
+@media(max-height:490px){
+  #unloading footer output{max-height:24vh;overflow:auto}
+}

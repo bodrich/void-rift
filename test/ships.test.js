@@ -1,3 +1,9 @@
+import {importSnapshot,exportSnapshot} from '../src/save-vault.js'
+import {tractorLock,tractorPath,receiver} from '../src/salvage.js'
+import {portAxis,portBeacon} from '../src/sector.js'
+import {resolve,zones} from '../src/flight.js'
+import {couplerDistance} from '../src/fleet.js'
+import {ownerPilot,oldFleet} from '../scripts/fleet-fixture.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {FLEET,berth,coupler,shipSpec} from '../src/fleet.js'
@@ -25,12 +31,13 @@ function buy(c,kind){
   return c.items.at(-1).id
 }
 function rig(key,complete=true){
-  const c=newPilot()
+  const c=key==='dreadnought'?ownerPilot():newPilot()
   if(key!=='frigate'){
-    apply(c,'buyHull',{kind:key})
+    if(!c.parked[key])apply(c,'buyHull',{kind:key})
     const moves=FLEET[key].slots.filter(s=>c.installed[s.key]).map(s=>({id:c.installed[s.key],slot:s.key}))
     apply(c,'board',{kind:key,moves})
   }
+  assert.equal(c.ship,key)
   for(const s of FLEET[key].slots){
     if(!complete||c.installed[s.key])continue
     const id=buy(c,s.type==='gun'?'pulse':'laser')
@@ -442,4 +449,120 @@ test('cruiser traverses R8 with each side exposed, dreadnought engages a five-me
       assert.ok(guns.every(o=>fired.has(o.index)))
     }
   }
+})
+
+test('36 · six flight models request, abort, dock and clear the stern at all eight piers',()=>{
+  const named=importSnapshot(oldFleet.exports.named).data
+  const list=[rig('frigate'),rig('corvette'),importSnapshot(oldFleet.exports.owner).data,
+    importSnapshot(oldFleet.exports.B2).data,structuredClone(named)]
+  apply(named,'board',{kind:'cruiser-line-ray'})
+  list.push(named)
+  const view={...DEFAULT_VIEW}
+  for(const port of ['B1','B2','B3','B4','SB1','SB2','KB1','KB2']){
+    const {system}=importSnapshot(oldFleet.exports[port]).data
+    const axis=portAxis(port),angle=Math.atan2(axis.x,axis.z)
+    for(const c of list){
+      const p=pilotHull(getLoadout(c),0,0,angle),g={player:p,campaign:{port,system}}
+      const dock=berth(p,port),label=p.ship+' at '+port
+      const request=(metres,speed)=>{
+        Object.assign(p,{x:dock.x-axis.x*metres/20,z:dock.z-axis.z*metres/20,
+          angle,vx:axis.x*speed/20,vz:axis.z*speed/20})
+        return approach(g)
+      }
+      assert.match(request(201,40).text,/200 м/,label)
+      assert.match(request(200,41).text,/40 м\/с/,label)
+      assert.ok(request(200,40).allowed,label)
+      const abort=new Manoeuvre(g,'in',view)
+      abort.step(g,.1,view)
+      g.lane=null
+      assert.ok(request(200,40).allowed,label)
+      const enter=new Manoeuvre(g,'in',view)
+      assert.equal(enter.port,port)
+      assert.ok(enter.step(g,enter.duration,view))
+      assert.ok(distance(coupler(p),portBeacon(port))<1e-6,label)
+      assert.equal(Math.hypot(p.vx,p.vz),0)
+      const depart=new Manoeuvre(g,'out',view)
+      assert.ok(depart.step(g,depart.duration,view))
+      assert.ok(!approach(g),label)
+      assert.ok(distance(p,portBeacon(port))>=10.79+couplerDistance(p),label)
+    }
+  }
+})
+
+test('36 · reload each former cruiser pier, leave, return and import twice without changing inventory',()=>{
+  for(const port of ['B1','B2','B3','B4','SB1','SB2','KB1','KB2']){
+    const row=importSnapshot(oldFleet.exports[port]),c=row.data,g=arena(c),p=g.player
+    const original=structuredClone(c)
+    assert.ok(distance(coupler(p),portBeacon(port))<1e-6)
+    const view={...DEFAULT_VIEW}
+    c.docked=false
+    const depart=new Manoeuvre(g,'out',view)
+    depart.step(g,depart.duration,view)
+    assert.ok(!approach(g))
+    // Align on a free final approach without moving any station.
+    const axis=portAxis(port),q=berth(c)
+    Object.assign(p,{x:q.x-axis.x*4,z:q.z-axis.z*4,angle:Math.atan2(axis.x,axis.z)})
+    assert.ok(approach(g).allowed,port)
+    const enter=new Manoeuvre(g,'in',view)
+    enter.step(g,enter.duration,view)
+    c.docked=true
+    row.data=save(g)
+    const last=importSnapshot(exportSnapshot(importSnapshot(exportSnapshot(row))))
+    for(const key of ['ship','installed','parked','items','cargo','credits','crew','paint','port','system','camera']){
+      assert.deepEqual(last.data[key],original[key],port+' '+key)
+    }
+  }
+})
+
+test('36 · old named ships retain fittings on both sides of a B2 transfer',()=>{
+  for(const key of ['owner','named','flight']){
+    const c=importSnapshot(oldFleet.exports[key]).data
+    const g=arena(c)
+    if(key==='flight'){
+      assert.equal(g.player.hp,c.world.player.hp)
+      assert.equal(g.player.engines[0].hp,g.player.engines[0].max-10)
+      assert.equal(g.player.x,54)
+      assert.equal(g.player.z,-37)
+      Object.assign(g.player,berth(c),{angle:Math.PI/2,vx:0,vz:0})
+      g.player.x-=4
+      assert.ok(approach(g).allowed)
+      const view={...DEFAULT_VIEW},entry=new Manoeuvre(g,'in',view)
+      entry.step(g,entry.duration,view)
+      c.docked=true
+    }
+    const first=c.ship,second=Object.keys(c.parked).find(k=>k!=='frigate')
+    const items=structuredClone(c.items),a=structuredClone(c.installed),b=structuredClone(c.parked[second].installed)
+    for(const target of [second,first]){
+      apply(c,'board',{kind:target})
+      g.refit(getLoadout(c))
+      assert.deepEqual(c.installed,target===first?a:b)
+      assert.deepEqual(c.items,items)
+      assert.equal(g.player.ship,target)
+      assert.ok(distance(coupler(g.player),portBeacon('B2'))<1e-7)
+      assert.equal(save(g).ship,target)
+    }
+  }
+})
+
+test('36 · painted cruiser contacts its new edge, retrieves from both ends and survives a tow',()=>{
+  const c=importSnapshot(oldFleet.exports.B2).data,g=arena(c),p=g.player
+  assert.ok(Math.abs(p.scale-.7575)<1e-8&&Math.abs(couplerDistance(p)-5.234325)<1e-8)
+  assert.equal(p.extent,5.4)
+  Object.assign(p,{x:0,z:0,angle:0,vx:4,vz:0,omega:0})
+  const edge=zones(p)[2],r=.48
+  assert.equal(resolve(p,{kind:'rock',x:4,z:edge.z,r}),undefined)
+  assert.equal(p.vx,4)
+  assert.ok(resolve(p,{kind:'rock',x:edge.r+r-.01,z:edge.z,r}))
+  assert.ok(p.vx<4&&Number.isFinite(p.omega)&&p.omega!==0)
+  for(const z of [-8,8]){
+    const lock=tractorLock(p,{x:p.x,z})
+    assert.ok(tractorPath(p,lock,.56).y<-.9)
+    assert.ok(tractorPath(p,lock,1).distanceTo(receiver(p,lock))<1e-8)
+  }
+  const view={...DEFAULT_VIEW},tow=new Manoeuvre(g,'rescue',view)
+  tow.step(g,tow.duration*.5,view)
+  assert.equal(g.towHeight,42)
+  tow.step(g,tow.duration*.5,view)
+  assert.ok(distance(coupler(p),portBeacon('B2'))<1e-6)
+  assert.equal(p.extent,5.4)
 })

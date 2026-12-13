@@ -1,6 +1,7 @@
+import {ownerPilot,oldFleet} from '../scripts/fleet-fixture.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {FLEET,HULLS,VARIANTS,berth,shipSpec} from '../src/fleet.js'
+import {FLEET,HULLS,VARIANTS,berth,shipSpec,forSale} from '../src/fleet.js'
 import {HULL_RARITIES} from '../src/hull-catalog.js'
 import {createCampaign,transact,findItem,getLoadout,warehouse,validInventory} from '../src/inventory.js'
 import {cargoUsed,mineral} from '../src/cargo.js'
@@ -11,6 +12,8 @@ import {SectorBattle} from '../src/simulation.js'
 import {Mining} from '../src/mining.js'
 import {validProfile,Profiles} from '../src/profile.js'
 import {offers} from '../src/shop.js'
+import {createHash} from 'node:crypto'
+import {searchHulls} from '../src/fleet-search.js'
 
 const pilot=()=>({...createCampaign(),docked:true,seed:432,credits:100000})
 const apply=(c,action,op={})=>assert.ok(transact(c,{action,...op}),action+' '+JSON.stringify(op))
@@ -19,9 +22,10 @@ const buy=(c,kind,mk=1)=>{
   return c.items.at(-1).id
 }
 const select=(c,kind)=>{
-  apply(c,'buyHull',{kind})
+  if(!c.parked[kind])apply(c,'buyHull',{kind})
   const moves=HULLS[kind].slots.filter(s=>c.installed[s.key]).map(s=>({slot:s.key,id:c.installed[s.key]}))
   apply(c,'board',{kind,moves})
+  assert.equal(c.ship,kind)
 }
 const snapshot=c=>{
   const game=new SectorBattle(()=>{},getLoadout(c),c)
@@ -32,7 +36,7 @@ const snapshot=c=>{
   return game
 }
 
-test('B2 offers 40 named models in addition to each original, with fixed rarity counts and persistent IDs',()=>{
+test('36 · B2 lists 200 named projects, sells 160, with fixed rarity counts and persistent IDs',()=>{
   const c=pilot()
   c.credits=1e7
   const names=new Set()
@@ -54,6 +58,7 @@ test('B2 offers 40 named models in addition to each original, with fixed rarity 
       if(spec.drill)assert.equal(spec.mounts.length,3)
       const balance=c.credits
       const purchase={action:'buyHull',kind:spec.key}
+      if(key==='dreadnought'){assert.equal(transact(c,purchase),false);continue}
       assert.ok(transact(c,purchase))
       assert.equal(transact(c,purchase),false)
       assert.equal(c.credits,balance-spec.price)
@@ -62,7 +67,7 @@ test('B2 offers 40 named models in addition to each original, with fixed rarity 
   }
   assert.equal(names.size,200)
   assert.equal(c.ship,'frigate')
-  assert.equal(Object.keys(c.parked).length,200)
+  assert.equal(Object.keys(c.parked).length,160)
   assert.ok(validInventory(c))
   snapshot(c)
   const storage=new Map()
@@ -88,7 +93,7 @@ test('every model flies with all slots fitted, has a distinct outline within its
   for(const list of Object.values(VARIANTS)){
     const outlines=new Set()
     for(const spec of list){
-      const c=pilot()
+      const c=spec.classId==='dreadnought'?ownerPilot(true):pilot()
       select(c,spec.key)
       for(const slot of spec.slots){
         if(c.installed[slot.key])continue
@@ -196,4 +201,39 @@ test('switching between two corvettes protects overflow, receipts and the parked
   apply(c,'restore')
   assert.equal(getLoadout(c).turrets.filter(t=>!t.empty).length,3)
   assert.ok(validInventory(c))
+})
+
+test('36 · all 207 local layouts are unchanged, all 41 cruiser meshes use the new length',()=>{
+  assert.equal(Object.keys(oldFleet.layouts).length,Object.keys(HULLS).length)
+  for(const {key,scale,length,...design} of Object.values(HULLS)){
+    assert.equal(createHash('sha256').update(JSON.stringify(design)).digest('hex'),oldFleet.layouts[key],key)
+    if(design.classId==='cruiser'){
+      assert.equal(scale,1.5)
+      assert.ok(Math.abs(length-1.5*FLEET.frigate.length)<1e-8)
+    }
+  }
+  assert.equal(Object.values(VARIANTS).flat().filter(forSale).length,160)
+})
+
+test('36 · no credits or receipts move on 82 attempts, even with an open comparison',()=>{
+  const c={...pilot(),port:'B2',credits:1e6},expected=c.receipt.id+1
+  const heavy=Object.values(HULLS).filter(s=>s.classId==='dreadnought')
+  const key=heavy[1].key
+  c.yard={favorites:heavy.map(s=>s.key),compare:[key,'frigate'],reference:key,paints:{},templates:[]}
+  const before=structuredClone(c)
+  assert.equal(heavy.length,41)
+  for(const s of heavy){
+    const filter={c,classId:'dreadnought',query:s.name,stars:true}
+    assert.ok(searchHulls(filter).some(v=>v.key===s.key))
+    assert.equal(searchHulls({...filter,stock:1}).length,0)
+    assert.equal(searchHulls({...filter,stock:2}).length,0)
+    for(let i=0;i<2;i++){
+      assert.equal(transact(c,{action:'buyHull',kind:s.key},expected),false)
+      assert.deepEqual(c,before)
+    }
+  }
+  assert.ok(transact(c,{action:'buyHull',kind:'cruiser'},expected))
+  assert.equal(c.credits,997400)
+  assert.deepEqual(Object.keys(c.parked),['cruiser'])
+  assert.deepEqual(c.receipt,{action:'buyHull',id:expected,amount:-2600})
 })

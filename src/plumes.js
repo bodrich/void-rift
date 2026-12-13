@@ -3,7 +3,7 @@ import {noiseVolume} from './noise.js'
 
 // Each pair of vertices is left at the former nozzle position, so the wake
 // curves with the actual path of the drive instead of rotating with the hull.
-const count=46
+const count=47, step=.75/(count-2)
 export class Plumes extends T.Group {
   strips=[]
   last=0
@@ -12,9 +12,11 @@ export class Plumes extends T.Group {
     for(const mount of mounts){
       const g=new T.BufferGeometry()
       const attr=new T.BufferAttribute(new Float32Array(count*6),3).setUsage(T.DynamicDrawUsage)
+      const power=new T.BufferAttribute(new Float32Array(count*2),1).setUsage(T.DynamicDrawUsage)
+      g.setAttribute('emission',power)
       const uv=[],indices=[]
       for(let i=0;i<count;i++){
-        uv.push(-1,i/(count-1),1,i/(count-1))
+        uv.push(-1,i/(count-2),1,i/(count-2))
         const k=i*2
         if(i)indices.push(k-2,k-1,k,k-1,k,k+1)
       }
@@ -23,16 +25,21 @@ export class Plumes extends T.Group {
       g.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
       const m=new T.Mesh(g,new T.ShaderMaterial({
         transparent:true,depthWrite:false,side:T.DoubleSide,forceSinglePass:true,blending:T.AdditiveBlending,
-        uniforms:{force:{value:0},clock:{value:0},field:{value:noiseVolume()},phase:{value:mount.x},tint:{value:new T.Color(mount.color)}},
+        uniforms:{lag:{value:0},clock:{value:0},field:{value:noiseVolume()},phase:{value:mount.x},tint:{value:new T.Color(mount.color)}},
         vertexShader:`
           varying vec2 q;
+          attribute float emission;
+          varying float force;
+          uniform float lag;
           void main(){
-            q=uv;
+            q=vec2(uv.x,max(0.,uv.y-lag));
+            force=emission;
             gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);
           }`,
         fragmentShader:`
           varying vec2 q;
-          uniform float force,clock,phase;
+          varying float force;
+          uniform float clock,phase;
           uniform vec3 tint;
           uniform highp sampler3D field;
           void main(){
@@ -53,33 +60,59 @@ export class Plumes extends T.Group {
       m.userData.replaceable=true
       m.frustumCulled=false
       this.add(m)
-      this.strips.push({attr,mount,material:m.material})
+      this.strips.push({attr,power,mount,material:m.material})
     }
     this.clear()
   }
   clear(){
-    this.last=-1
+    this.last=this.until=-1
     this.visible=false
   }
   update(mesh,p,t){
     const speed=Math.hypot(p.vx,p.vz)
-    this.visible=speed>1.29&&mesh.visible
+    const throttle=T.MathUtils.clamp(p.thrust??1,0,1)
+    const dt=t-this.last
+    const reset=this.last<0||dt<0||dt>.75||
+      Math.hypot(p.x-this.x,p.z-this.z)>.6+dt*Math.max(20,speed*1.5)
+    if(reset){this.sample=t;this.until=-1}
+    else if(!dt)return
+    const ticks=Math.floor((t-this.sample)/step+1e-7)
+    this.sample+=ticks*step
+    this.last=t
+    this.x=p.x;this.z=p.z
     mesh.updateMatrixWorld()
-    const save=t-this.last>.015
     const pos=new T.Vector3()
     for(const [i,strip] of this.strips.entries()){
-      const {mount,attr,material}=strip
+      const {mount,attr,power,material}=strip
       const {x,y,z,r}=mount
-      if(save)attr.array.copyWithin(6,0,-6)
-      for(let j=0;j<2;j++){
-        pos.set(x+(j-.5)*r*3.12,y,z+.051).applyMatrix4(mesh.matrixWorld)
-        attr.setXYZ(j,pos.x,pos.y,pos.z)
+      const active=!p.disabled&&!(p.engines?.[i]?.hp<=0)
+      const strength=active?Math.max(0,speed-1.29)*.085*throttle:0
+      if(strength>0)this.until=t+.75
+      // Row zero follows the live nozzle. Rows 1…46 lie on a fixed clock,
+      // interpolating both edges in world space over skipped ticks.
+      if(ticks){
+        attr.array.copyWithin((ticks+1)*6,6)
+        power.array.copyWithin((ticks+1)*2,2)
       }
-      if(this.last<0) for(let j=1;j<count;j++)attr.array.copyWithin(j*6,0,6)
-      material.uniforms.force.value=p.disabled||p.engines?.[i]?.hp<=0?0:Math.max(0,speed-1.29)*.085
+      for(let j=0;j<2;j++){
+        pos.set(x+(j-.5)*r*2.46,y,z+.054*r).applyMatrix4(mesh.matrixWorld)
+        for(let k=1;k<=ticks;k++){
+          const f=T.MathUtils.clamp((t-this.sample+(k-1)*step)/dt,0,1)
+          attr.setXYZ(2*k+j,T.MathUtils.lerp(pos.x,attr.getX(j),f),
+            T.MathUtils.lerp(pos.y,attr.getY(j),f),T.MathUtils.lerp(pos.z,attr.getZ(j),f))
+          power.setX(2*k+j,T.MathUtils.lerp(strength,power.getX(j),f))
+        }
+        attr.setXYZ(j,pos.x,pos.y,pos.z)
+        power.setX(j,strength)
+      }
+      if(reset){
+        for(let j=1;j<count;j++)attr.array.copyWithin(j*6,0,6)
+        power.array.fill(strength)
+      }
+      material.uniforms.lag.value=(step-(t-this.sample))/.75
       material.uniforms.clock.value=t
-      attr.needsUpdate=true
+      attr.needsUpdate=power.needsUpdate=true
     }
-    if(save)this.last=t
+    this.visible=t<this.until&&mesh.visible
   }
 }

@@ -1,10 +1,9 @@
 import {blendView,snapshotView,DEFAULT_VIEW} from './flight-camera.js'
-import {berth,coupler} from './fleet.js'
+import {berth,coupler,hasCoupler,shipSpec} from './fleet.js'
 import {portBeacon,portAxis,portStation,rescuePort,localStation} from './sector.js'
 import {depart,land} from './finance.js'
 import {towEstimate} from './economy.js'
 import {cargoUsed} from './cargo.js'
-import {shipSpec} from './fleet.js'
 export {portBeacon}
 import {distance,turn} from './flight.js'
 import {lengthText} from './course.js'
@@ -12,17 +11,16 @@ import {lengthText} from './course.js'
 export function systemDocks(c={}){
   return c.system==='solveig'?['SB1','SB2']:c.system==='cinnabar'?['KB1','KB2']:['B1','B2','B3','B4']
 }
-const external={SB1:'Оттепель',KB1:'Горн'}
 export function approach(game){
   const p=game.player,node=coupler(p)
   for(const id of systemDocks(game.campaign)){
     const dock=portBeacon(id),d=distance(node,dock)
     if(d>10.5)continue
-    const speed=Math.hypot(p.vx,p.vz),axis=portAxis(id),name=external[id]??(id.length===3?id:portStation(id).name)
+    const speed=Math.hypot(p.vx,p.vz),axis=portAxis(id),name=game.locations?.get(localStation(id))?.name??(id.length===3?id:portStation(id).name)
     const target=berth(p,id)
     const hint=d>10+1e-8?'Подойдите на 200 м':speed>2?'Снизьте скорость до 40 м/с':
       game.blocked?.(node,dock)?'Подойдите со стороны огней':
-      shipSpec(p).scale>=4&&game.blocked?.(p,target)?'Нет места за кормой · к створу ↗':''
+      hasCoupler(p)&&game.blocked?.(p,target)?'Нет места за кормой · к створу ↗':''
     return {id,allowed:!hint,distance:d,speed,axis,
       text:name+' · '+lengthText(d)+' · '+Math.ceil(speed*20)+' м/с · '+(hint||'G — запросить стыковку')}
   }

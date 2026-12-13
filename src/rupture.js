@@ -26,7 +26,7 @@ export function rupture(ship,fire){
     return {x:p.x+ship.vx*delay,height:p.y,z:p.z+ship.vz*delay}
   }
   const contact=point(origin,0)
-  flares.put(4,elapsed,contact,gold,.148,1.78)
+  flares.put(4,elapsed,contact,gold,.116,1.38)
   // Eject a lopsided spray at the fracture and retain inherited momentum.
   const outward=origin.clone().applyQuaternion(orientation).normalize()
   for(let j=0;j<41;j++){
@@ -43,11 +43,11 @@ export function rupture(ship,fire){
     const start=elapsed+delay
     const main=i===0
     const sign=i%2===0?1:-1
-    const r=size*(main?.989:.36+random()*.19)
+    const r=size*(main?.914:.32+random()*.23)
     const vent=new T.Vector3(.83*sign,.18+random()*.53,Math.sign(i)*.51).applyQuaternion(orientation)
-    const heat={...p,vx:ship.vx*3.19+vent.x*3.48,vz:ship.vz*3.19+vent.z*3.48,vy:vent.y*.88}
+    const heat={...p,vx:ship.vx*3.19+vent.x*5.27,vz:ship.vz*3.19+vent.z*4.96,vy:vent.y*.88}
     blasts.ignite(heat,r,main?1.51:.94+random()*.25,delay)
-    flares.put(4,start,p,copper,main?.322:.186,main?2.66:1.24)
+    flares.put(4,start,p,copper,main?.184:.122,main?1.65:.91)
     for(let j=0;j<17;j++){
       const v=vent.clone().addScaledVector(new T.Vector3().randomDirection(),.74).normalize()
       v.multiplyScalar(1.89+random()*8.85)

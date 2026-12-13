@@ -1,7 +1,8 @@
 import {flightEffects} from './fleet-effects.js'
+import {at} from './trade.js'
 import {validGoods} from './goods.js'
 import {postFinance} from './finance.js'
-import {HULLS,shipSpec,ownShip,emptyHull} from './fleet.js'
+import {HULLS,forSale,shipSpec,ownShip,emptyHull} from './fleet.js'
 import {CATALOG,SLOTS,fits} from './equipment.js'
 import {MODULES,compatible,modified} from './modifications.js'
 import {MINERALS,validScrap,stackable,locked,unitSize,cargoUsed} from './cargo.js'
@@ -56,15 +57,48 @@ export function trophy(id,kind,mk,sockets,source){
 }
 export const resale=item=>stackable(item)?item.quantity*item.price:Math.floor(item.price*3/5)
 
-export function offerCargo(c,selections){
-  return {action:'sellCargo',receipt:c.receipt.id+1,selections:selections.map(({id,quantity})=>{
-    const list=c.cargo.some(it=>it.id===id)?'cargo':'minerals'
-    const item=c[list].find(it=>it.id===id)
-    if(!item)return {id,quantity}
+export function offerCargo(c,selections,action='sellCargo'){
+  return {action,receipt:c.receipt.id+1,balance:c.credits,selections:selections.map(({id,quantity,list})=>{
+    list??=c.cargo.some(it=>it.id===id)?'cargo':'minerals'
+    const item=['cargo','minerals'].includes(list)&&c[list].find(it=>it.id===id)
+    if(!item)return {id,quantity,list}
     return {id,quantity,list,kind:item.kind,volume:item.volume,
       value:stackable(item)?item.price*quantity:resale(item)}
   })}
 }
+
+// Both dialogs keep the quote intact. Resolve every ID in its original
+// location before changing either store, even when two rows look identical.
+function cargoPlan(c,op,expected){
+  const {action,selections}=op,sale=action!=='transfer',quoted=action==='sellCargo'||op.receipt!=null
+  if(!at(c,'B2'))return {reason:sale?'Для продажи вернитесь на B2 · Атлас':'Для разгрузки вернитесь на B2 · Атлас'}
+  if(!Array.isArray(selections)||!selections.length)return {reason:'Выберите доступный груз.'}
+  const ids=new Set(),moves=[]
+  let amount=0
+  for(const entry of selections){
+    if(!entry||ids.has(entry.id))return {reason:'Партия указана повторно. Обновите выбор.'}
+    ids.add(entry.id)
+    const list=c.cargo.some(it=>it.id===entry.id)?'cargo':'minerals'
+    const source=c[list],stack=source.find(it=>it.id===entry.id)
+    if(!stack||((quoted||entry.list!=null)&&entry.list!==list)||(!sale&&list!=='cargo'))
+      return {reason:'Партия уже перемещена. Выберите груз заново.'}
+    if(locked(stack))return {reason:'Партия защищена или предназначена для терминала.'}
+    const ore=stackable(stack),n=entry.quantity
+    if(!validNumber(n)||!n||n>(ore?stack.quantity:1))return {reason:'Недостаточно груза. Уточните количество.'}
+    if(!ore&&(action==='sellOre'||list!=='cargo'||stack.origin!=='loot'))return {reason:'Выберите трофей из трюма.'}
+    const value=ore?stack.price*n:resale(stack)
+    if(quoted&&(value!==entry.value||stack.volume!==entry.volume||stack.kind!==entry.kind))
+      return {reason:'Цена или состав партии изменились. Повторите расчёт.'}
+    if(sale)amount+=value
+    moves.push({source,stack,ore,n})
+  }
+  if(expected!==c.receipt.id+1||quoted&&(op.receipt!==expected||op.balance!==c.credits))
+    return {reason:'Квитанция устарела. Повторите расчёт.'}
+  if(!validNumber(c.credits+amount)||!validNumber(c.serial+moves.length)||sale&&!validInventory(c))
+    return {reason:'Груз или баланс не прошли проверку.'}
+  return {amount,moves}
+}
+export const cargoIssue=(c,op)=>cargoPlan(c,op,op.receipt).reason
 
 export function createCampaign(){
   const items=starter.map((kind,i)=>instance(keyFor(i+1),kind,1,1,'starter','Стартовый комплект'))
@@ -225,7 +259,7 @@ export function validInventory(c){
 // All operations commit synchronously after their checks. The UI keeps the
 // expected next receipt number, making a repeated confirmation a no-op.
 export function transact(c,operation,expected=c.receipt.id+1){
-  if(c.docked&&(c.port??'B2')!=='B2')return false
+  if(c.docked&&!at(c,'B2'))return false
   if(expected!==c.receipt.id+1||!validNumber(expected))return false
   const {action,id,slot,kind,mk=1,sockets=1,quantity=1}=operation
   const item=findItem(c,id)
@@ -235,7 +269,7 @@ export function transact(c,operation,expected=c.receipt.id+1){
   let amount=0
   switch(action){
     case 'buyHull':{
-      if(!c.docked||typeof kind!=='string'||!Object.hasOwn(HULLS,kind)||ownShip(c,kind)||HULLS[kind].prototypeId||c.credits<HULLS[kind].price)return false
+      if(!c.docked||typeof kind!=='string'||!Object.hasOwn(HULLS,kind)||!forSale(HULLS[kind])||ownShip(c,kind)||c.credits<HULLS[kind].price)return false
       amount=-HULLS[kind].price
       c.parked??={}
       c.parked[kind]=emptyHull(kind)
@@ -336,32 +370,10 @@ export function transact(c,operation,expected=c.receipt.id+1){
       break
     }
     case 'transfer':case 'sellOre':case 'sellCargo':{
-      const direct=action==='sellCargo'
-      if(direct&&(operation.receipt!==expected||!c.docked||!validInventory(c)))return false
-      // Select whole trophies or any integral part of a mineral stack.
-      const selections=operation.selections
-      if(!Array.isArray(selections)||!selections.length)return false
-      const ids=new Set(),moves=[]
-      for(const entry of selections){
-        if(!entry||ids.has(entry.id))return false
-        ids.add(entry.id)
-        const source=c.cargo.some(it=>it.id===entry.id)?c.cargo:c.minerals
-        const stack=source.find(it=>it.id===entry.id)
-        if(!stack||!validNumber(entry.quantity)||!entry.quantity)return false
-        if(locked(stack))return false
-        const ore=stackable(stack)
-        if(entry.quantity>(ore?stack.quantity:1))return false
-        if(direct||action==='sellOre'){
-          if(!ore&&(!direct||source!==c.cargo||stack.origin!=='loot'))return false
-          const value=ore?stack.price*entry.quantity:resale(stack)
-          if(direct&&(entry.list!==(source===c.cargo?'cargo':'minerals')||value!==entry.value||
-            stack.volume!==entry.volume||stack.kind!==entry.kind))return false
-          amount+=value
-        }else if(source!==c.cargo)return false
-        moves.push({source,stack,ore,n:entry.quantity})
-      }
-      if(!validNumber(c.credits+amount)||!validNumber(c.serial+moves.length))return false
-      for(const {source,stack,ore,n} of moves){
+      const plan=cargoPlan(c,operation,expected)
+      if(plan.reason)return false
+      amount=plan.amount
+      for(const {source,stack,ore,n} of plan.moves){
         let moved=stack
         if(ore&&n<stack.quantity){
           const volume=unitSize(stack)*n

@@ -1,3 +1,4 @@
+import {capitalFrame} from './hull-catalog.js'
 import {shipSpec,FLEET} from './fleet.js'
 // Ship-local coordinates, shared with the geometry builders. +X is starboard,
 // -Z points to the bow. A layout entry contains [x, y, z, nozzle radius].
@@ -12,7 +13,7 @@ export function engineLayout(kind,nozzles=4,fit){
   if(kind==='scout')return [[0,0,2.66,.765],[-1.295,0,1.841,.312],[1.295,0,1.841,.312]]
   if(kind==='heavy')return [[0,0,2.66,.765],[-1.82,0,3.062,.53],[1.82,0,3.062,.53]]
   if(nozzles===0)return []
-  const narrow=shipSpec(fit).scale>=4
+  const narrow=capitalFrame(shipSpec(fit))
   return [-1,1].flatMap(s=>{
     if(narrow&&nozzles===2)return [[s*1.71,0,5.74,.846]]
     if(narrow&&nozzles===8)return [[s*.37,0,5.43,.27],[s*1.07,0,5.44,.27],
@@ -29,7 +30,7 @@ export function rcsLayout(kind,fit){
   return [-1,1].flatMap(s=>{
     if(kind==='heavy')return [[s*2.99,.1,-2.39,.21],[s*3.11,.46,1.97,.234]]
     if(kind==='scout')return [[s*2.74,.14,-1.88,.2],[s*2.39,.43,1.88,.211]]
-    const ports=spec.ports??(spec.scale>=4?[[2.82,.15,-3.49,.18],[spec.scale===4?2.937:2.9148,.49,3.26,.21]]:
+    const ports=spec.ports??(capitalFrame(spec)?[[2.82,.15,-3.49,.18],[spec.classId==='cruiser'?2.937:2.9148,.49,3.26,.21]]:
       spec.classId==='scout'?[[1.88,.16,-3.49,.18],[3.24,.46,1.76,.21]]:
       [[2.04,.14,-3.49,.18],[spec.classId==='frigate'?3.494:3.34,.17,3.26,.21]])
     const bow=spec.guns.length===2?1.64:.96

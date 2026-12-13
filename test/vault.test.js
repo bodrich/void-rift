@@ -3,6 +3,9 @@ import assert from 'node:assert/strict'
 import {Vault,checksum,exportSnapshot,importSnapshot} from '../src/save-vault.js'
 import {SAVE_KEY,PREVIOUS} from '../src/profile.js'
 import {sector,snapshot} from '../scripts/campaign-fixture.mjs'
+import {oldFleet} from '../scripts/fleet-fixture.mjs'
+import {berth,coupler} from '../src/fleet.js'
+import {portBeacon} from '../src/sector.js'
 
 class Store extends Map{
   getItem(k){return this.get(k)??null}
@@ -101,4 +104,49 @@ test('G10/G11 | preflight rejects a stale order before creating a receipt and ex
   assert.equal(other.canTrade(),true)
   assert.equal(other.conflict,null)
   assert.equal(other.data.credits,c.credits-42)
+})
+
+test('36 · old exports move only a stationary cruiser at the former berth, checksum first',()=>{
+  for(const [name,file] of Object.entries(oldFleet.exports)){
+    const expected=JSON.parse(file).snapshot,c=expected.data
+    if(/^[SK]?B[1-4]$/.test(name)||name==='named'){
+      Object.assign(c.world.player,berth(c))
+      const node=coupler(c.world.player),q=portBeacon(c.port)
+      assert.ok(Math.hypot(node.x-q.x,node.z-q.z)<1e-6)
+    }
+    const saved=importSnapshot(file)
+    assert.deepEqual(saved,expected,name)
+    const twice=importSnapshot(exportSnapshot(importSnapshot(exportSnapshot(saved))))
+    assert.deepEqual(twice,saved,name)
+  }
+  const original=oldFleet.exports.B2
+  assert.throws(()=>importSnapshot(original.replace('-57.7082','-48.984325')),/сумм/)
+  for(const change of [
+    c=>c.world.player.z+=.05,c=>c.world.player.vx=.001,c=>c.world.player.ship='frigate',
+    c=>c.world.player.parts.pop(),c=>c.port='B9',c=>c.port='B1',c=>c.system='solveig'
+  ]){
+    const {checksum:_,...body}=JSON.parse(original)
+    change(body.snapshot.data)
+    const file=JSON.stringify({...body,checksum:checksum(JSON.stringify(body))})
+    assert.throws(()=>importSnapshot(file),/структур/)
+  }
+})
+
+test('36 · old vault retains auto, manual, raw backup and previous valid auto on failure',()=>{
+  const key='void-rift-vault-2-1',store=new Store([[key,oldFleet.vault]])
+  const v=new Vault(store),expected=importSnapshot(oldFleet.exports.B2).data
+  for(const row of [...v.current.auto,v.current.manual[1]])assert.deepEqual(row.data,expected)
+  store.blocked=true
+  assert.ok(!v.save(expected))
+  assert.equal(store.getItem(key),oldFleet.vault)
+  store.blocked=false
+  const damaged=JSON.parse(oldFleet.vault)
+  damaged.auto[0].data.world.player.z+=.05
+  store.setItem(key,JSON.stringify(damaged))
+  const recovered=new Vault(store)
+  assert.match(recovered.message,/резерв/)
+  assert.equal(recovered.sequence,1)
+  assert.deepEqual(recovered.resume(),expected)
+  assert.ok(recovered.save(expected))
+  assert.deepEqual(new Vault(store).resume(),expected)
 })

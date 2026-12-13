@@ -132,7 +132,8 @@ test('plasma is a travelling projectile while the beam makes bounded pulses',()=
     const g=world()
     const a=configureRaider(hull('heavy',0,0,0),{classId:'cruiser',role:'flagship',
       guns:[gun],turrets:['laser','laser',null,null,null]})
-    at(g,a,0,35)
+    // Maintain the same distance from the bow across cruiser rescaling.
+    at(g,a,0,17-a.ports[0].z*a.scale)
     const group={members:[a],x:0,z:0}
     for(let i=0;i<50;i++)raiderAttack(g,group,a,dt)
     if(gun==='plasma'){

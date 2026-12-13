@@ -1,4 +1,5 @@
-import {portAxis} from './sector.js'
+export {station} from './ports.js'
+import {serviceCraft} from './service-craft.js'
 import * as T from 'three'
 import {Fabricator} from './fabricator.js'
 import {surfaceMap} from './finish.js'
@@ -10,8 +11,9 @@ const dark=0x111825,iron=0x243448,steel=0x506882,white=0xbed1d8,rust=0x853f29,br
 const cold=[0x29cbff,1],warm=[0xff9b38,1],pink=[0xff1d93,1],green=[0x31fcb0,1],violet=[0xb052ff,1]
 const beacon=[0x99faff,2],strobe=[0xcf72ff,3]
 
-export function cladding(clock){
+export function cladding(clock,port=false){
   return new T.ShaderMaterial({
+    defines:port?{PORT:1}:{},
     side:T.DoubleSide,uniforms:{...lighting,...driveLamp,metal:{value:surfaceMap()},clock,cover:{value:new T.Vector4()}},
     vertexShader:`
       attribute vec4 paint;
@@ -26,6 +28,7 @@ export function cladding(clock){
       uniform sampler2D metal;
       uniform float clock;
       uniform vec4 cover;
+      uniform vec3 bounceSource;
       varying vec3 p,w;
       varying vec4 coat;
       void main(){
@@ -53,6 +56,43 @@ export function cladding(clock){
         col+=pow(max(0.,dot(sun,reflect(-eye,n))),51.)*directSun()*tile.r;
         float haze=smoothstep(55.,354.,d);
         col=mix(col,voidLight(),.7*haze);
+        #ifdef PORT
+        // Recessed plates, edge catches and short strands of lit portholes
+        // on the same indexed surface. Fade subpixel work before it aliases.
+        vec2 panel=uv*vec2(.94,1.63);
+        panel.x+=floor(panel.y)*.5;
+        vec2 fw=max(fwidth(uv)*vec2(.94,1.63),vec2(.001));
+        vec2 q=fract(panel);
+        float fine=1.-smoothstep(.08,.32,max(fw.x,fw.y));
+        if(coat.w<.5){
+          vec2 seam=smoothstep(vec2(.009)-fw*.5,vec2(.029)+fw*.5,min(q,1.-q));
+          float raised=1.-smoothstep(.012,.043+fw.y,abs(q.y-.058));
+          float id=fract(dot(floor(panel),vec2(.293,.716)));
+          float cell=1.-smoothstep(.19,.29+fw.x,abs(fract(q.x*6.)-.5));
+          float row=1.-smoothstep(.036,.064+fw.y,abs(q.y-.64));
+          float cabin=step(.777,id)*step(.128,q.x)*step(q.x,.868)*row*cell;
+          col+=coat.rgb*(.071+.164*tile.b)*max(.22,n.y);
+          col*=mix(1.,(.52+.57*seam.x*seam.y)*(.68+.44*id),fine);
+          col+=fine*(raised*.18*planetBounce()+cabin*(id>.918?vec3(.94,.48,.17):vec3(.17,.71,.94)));
+        }else if(coat.w>6.5){
+          // Finite overhang on the innermost cowl shades part of the throat.
+          vec2 edge=p.xz+normalize(sun.xz)*.81;
+          col=coat.rgb*vec3(1.98,1.24,.83)*(1.-.91*smoothstep(1.64,2.12,length(edge)));
+        }else if(coat.w>5.5){
+          col*=.19+.46*smoothstep(.69,1.69,length(p.xz));
+        }else if(coat.w>4.5){
+          col=coat.rgb*vec3(1.65,.87,.46)*(.89+.11*cos(clock*1.54));
+          col*=1.-.49*fine*smoothstep(.29,.47,abs(fract(uv.y*6.2)-.5));
+        }else if(coat.w>3.5){
+          vec3 ray=reflect(-eye,n);
+          float disc=smoothstep(.68,.85,dot(ray,normalize(bounceSource-w)));
+          float horizon=exp(-abs(dot(ray,normalize(bounceSource-w))-.81)*32.);
+          float arc=smoothstep(.76,.96,dot(ray,normalize(vec3(.42,.84,-.35))));
+          col=col*.63+planetBounce()*(.58*disc+.42*horizon+.71*edge+.27*arc);
+          col+=directSun()*pow(max(0.,dot(ray,sun)),89.)*1.9;
+          col+=vec3(.23,.62,.86)*pow(max(0.,dot(ray,key)),26.);
+        }else
+        #endif
         if(coat.w>.5){
           float chase=pow(.5+.5*cos(p.x*1.31-clock*3.4),6.);
           float pulse=pow(.5+.5*cos(abs(p.x)*1.5+p.z*.76+clock*2.5),4.);
@@ -101,17 +141,17 @@ export function gate(parent,mat,map){
     ring.rim(24.4,side*1.61,2.1,1.34,iron)
     for(const r of [23.4,25.48,28.25])ring.rim(r,side*2.23,.19,.22,steel)
     rotor.rim(22.18,side*.75,1.84,1.41,dark)
-    rotor.rim(21.31,side*.84,.12,.32,green)
+    rotor.rim(21.31,side*.84,.12,.32,iron)
     for(let i=0;i<64;i++){
       const angle=tau*i/64
       ring.frame(angle);rotor.frame(angle);detail.frame(angle)
       const cap=i%8===0,y=side*2.23
       ring.box(24.4,y,2.31,.49,1.94,i%4?steel:white,0,.094)
       ring.box(24.53,y+side*.26,2.04,.08,.89,dark)
-      ring.box(24.3,y+side*.32,1.85,.071,.091,i%5?green:cold)
+      ring.box(24.3,y+side*.32,1.85,.071,.091,i%4?dark:i%8?green:cold)
       ring.box(28.7,side*1.8,2.63,.48,1.6,i%4?iron:steel,0,.12)
       rotor.box(22.21,side*1.54,1.97,.39,1.45,i%3?steel:iron,0,.11)
-      rotor.box(21.67,side*1.74,1.75,.07,.146,i%6?green:warm)
+      rotor.box(21.67,side*1.74,1.75,.07,.146,i%8?iron:warm)
       ring.brace(26.72,side*1.42,-1.21,1.21,3,.082,steel)
       if(i%2===0)ring.brace(26.72,side*1.42,1.21,-1.21,3,.082,steel)
       if(i%4===0){
@@ -134,130 +174,6 @@ export function gate(parent,mat,map){
   model(ring,mat,base)
   const core=model(rotor,mat,base),plates=model(detail,mat,base)
   return (t,d)=>{core.rotation.y=t*.021;plates.visible=d<115}
-}
-
-export function station(parent,mat,map,id){
-  const f=new Fabricator()
-  const doors=[]
-  const deck=new T.Group()
-  parent.add(deck)
-  if(id!=='B2'){
-    const axis=portAxis(id)
-    deck.position.y=8
-    deck.rotation.y=Math.atan2(-axis.z,axis.x)
-  }
-  const dock=new Fabricator()
-  {
-    const f=dock
-    // Point down the west approach in station-local coordinates.
-    f.box(0,-2.05,11.58,1,6.84,iron,-8,.29)
-    for(let i=0;i<12;i++){
-      const x=-13.55+i*.97
-      f.box(0,-1.46,.937,.31,6.15,i%3?steel:iron,x,.067)
-      f.box(0,-1.29,.84,.03,1.46,dark,x)
-      for(const s of [-1,1]){
-        f.box(2.59*s,-1.2,.78,.13,.18,beacon,x)
-        f.box(3.23*s,-1.38,.81,.89,.62,i%4?iron:white,x,.11)
-        f.box(3.23*s,-.92,.43,.071,.18,i%4?cold:pink,x)
-        f.box(1.36*s,-1.28,.71,.05,.087,i%3?white:warm,x)
-      }
-    }
-    for(const s of [-1,1]){
-      f.box(2.24*s,-1.79,6,.36,.7,steel,-16,.082)
-      for(let i=0;i<7;i++)f.box(2.24*s,-1.56,.39,.12,.23,beacon,-14-i*.81)
-      f.box(s*3.2,-5.14,1.14,7.23,1.03,iron,-6,.15)
-      const door=new Fabricator()
-      door.box(0,0,2.83,.57,1.64,steel,0,.19)
-      door.box(-.7*s,.32,2.6,.09,.125,warm)
-      door.box(-.44*s,.3,2.4,.04,.08,cold)
-      for(let j=0;j<7;j++)door.box(.17*s,.31,.084,.08,.64,iron,(j-3)*.32)
-      doors.push(model(door,mat,deck,-6,-.75,s*2))
-    }
-    // The beacon remains visible in both orbital lighting schemes.
-    for(const s of [-1,1]){
-      flare(deck,map,-13,-.64,3.24*s,4.3,0x079aff)
-      flare(deck,map,-13,-.64,3.24*s,.17,0x69eeff,31)
-    }
-    if(id!=='B2')for(const side of [-1,1]){
-      f.box(side*2.2,-4.68,1.2,5.7,1.17,iron,-3,.15)
-      for(let j=0;j<7;j++)f.box(side*2.2,-6.81+j*.67,1.34,.12,1.27,j%3?steel:beacon,-3)
-    }
-    model(f,mat,deck)
-  }
-  if(id!=='B2'){
-    f.cylinder(0,2.3,1.9,2.1,iron,12)
-    f.rim(2.32,.57,.21,.14,cold)
-    f.cylinder(1.18,1.51,2.08,.57,white,12)
-    // Service decks, airlocks and windows provide a human scale for the hub.
-    f.cylinder(1.53,1.18,1.32,.31,dark,24)
-    f.rim(1.13,1.68,.12,.09,steel)
-    f.rim(.83,1.7,.039,.04,id==='B3'?warm:cold)
-    f.cylinder(1.77,.55,.61,.21,iron,12)
-    for(let i=0;i<24;i++){
-      f.frame(i*tau/24)
-      f.box(2.28,.24,.49,.32,.14,i%3?iron:steel,0,.06)
-      f.box(2.37,.27,.39,.09,.04,i%4?warm:dark)
-      f.box(1.62,1.32,.27,.15,.41,i%2?dark:steel)
-      if(i%6===0){
-        f.box(1.27,2.03,.17,1.46,.21,steel)
-        f.box(1.27,2.85,.09,.15,.09,pink)
-        for(let j=0;j<4;j++)f.box(1.27,2.25+j*.12,.35,.046,.28,iron)
-      }
-    }
-    f.frame(0)
-    if(id==='B1'){
-      beam(f,0,0,0,14,2.31,white)
-      for(const s of [-1,1]){
-        f.box(0,.1,5.4,.82,.71,steel,0)
-        f.box(0,1.6,.67,5.57,.96,white,s*2.48,.14)
-        f.box(0,4.84,.12,2.7,.19,steel,s*2.48)
-        for(let j=0;j<9;j++)f.box(0,2.4+j*.18,1.24,.09,1.46,j===8?cold:iron,s*2.48)
-        flare(parent,map,s*2.48,6.18,0,2.48,0x51ceff)
-      }
-    }else if(id==='B3'){
-      for(const s of [-1,1]){
-        beam(f,s*1.68,.07,0,17,1.8,brass)
-        for(let i=0;i<12;i++){
-          const z=-5.5+i
-          f.box(z,0,4.8,.35,.91,iron,s*4.67,.13)
-          for(let j=0;j<6;j++)f.box(z,.2,.31,.13,.83,j===0?warm:rust,s*(2.9+j*.63))
-        }
-      }
-    }else{
-      for(let i=-2;i<=2;i++){
-        f.frame(i*.59)
-        beam(f,0,0,5.69,8.63,1.46,white)
-        for(const sign of [-1,1])for(let j=0;j<14;j++)
-          f.box(1.95+j*.59,.76,.092,.13,.25,sign<0?cold:pink,sign*.66)
-      }
-    }
-  }
-  model(f,mat,parent)
-  const car=new Fabricator()
-  beam(car,0,0,0,2.34,.89,white)
-  car.box(0,.05,1.56,.44,.81,brass)
-  if(id==='B3')for(let j=0;j<5;j++)car.box(1.83+j*.95,0,1.23,.65,.89,j%2?rust:steel,0,.1)
-  const tug=model(car,mat,parent)
-  flare(tug,map,0,.05,-1.2,1.67,0x26dfff)
-  const crane=new Fabricator()
-  crane.box(0,0,.45,2.7,.54,iron)
-  crane.box(0,1.5,3.15,.35,.44,steel,-.87,.1)
-  crane.box(0,1.69,3.14,.045,.13,green,-.87)
-  crane.box(0,1.02,.055,.89,.055,white,-2.21)
-  crane.box(0,.42,.62,.54,.5,brass,-2.21,.08)
-  for(let j=0;j<3;j++)crane.box(.29,.2-j*.19,.33,.07,.07,green)
-  const lift=model(crane,mat,deck,-7.4,.17,4.51)
-  return (t,d,game)=>{
-    const busy=game.dockPort===id||game.campaign?.docked&&game.campaign?.port===id
-    const gate=busy?(game.gates||0):0
-    doors.forEach((m,i)=>m.position.z=(i?1:-1)*(1.63+gate*2.61))
-    lift.visible=d<110&&Object.values(game.campaign?.industry?.firms??{}).some(company=>company.port===id)
-    if(lift.visible)lift.rotation.y=.52*Math.sin(t*.34)
-    const a=t*.21
-    tug.position.set(Math.sin(a)*10,id==='B2'?-4:2.7,Math.cos(a)*7.3)
-    tug.rotation.set(0,a+Math.PI*.5,Math.sin(a)*.17,'YXZ')
-    tug.visible=d<104
-  }
 }
 
 export function wreck(parent,mat,map,o){
@@ -417,14 +333,9 @@ export function wreck(parent,mat,map,o){
     })
   }
 }
-export function rescueTug(parent,mat,map){
-  const f=new Fabricator()
-  beam(f,0,0,0,4.32,1.45,white)
-  for(const s of [-1,1]){
-    f.box(.1,0,.67,.76,3.96,brass,s*.96,.139)
-    f.box(.1,.44,.26,.08,3.17,warm,s*.96)
-  }
-  const m=model(f,mat,parent)
-  for(const s of [-1,1])flare(m,map,s*.96,0,2.1,3.1,0xffb043)
-  return m
+export function rescueTug(parent){
+  const tug=serviceCraft('rescue')
+  tug.scale.setScalar(4.31)
+  parent.add(tug)
+  return tug
 }

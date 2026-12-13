@@ -175,7 +175,7 @@ export class Orbit extends T.Group{
   }
   sector(active){
     this.active=active
-    if(!active)this.location(null)
+    if(!active){this.location(null);this.station.userData.detail(2)}
     const b=BY_ID.B2
     this.station.position.set(active?b.x:-20.4,active?-11:-18,active?b.z:1)
     this.station.updateMatrix()
@@ -227,8 +227,10 @@ export class Orbit extends T.Group{
       this.lens.set(dir.x,dir.y,dir.z,Math.min(.85,8/d)*(1-T.MathUtils.smoothstep(d,75,115)))
     }
     this.anchor(camera)
-    this.station.userData.animate(time)
-    this.yard.userData.animate(time)
+    if(!this.remote){
+      this.station.userData.animate(time)
+      this.yard.userData.animate(time)
+    }
     this.clock.value=time
     this.planet.userData.surface.rotation.y=time*.0014
     this.moon.rotation.y=time*.003

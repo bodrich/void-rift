@@ -1,3 +1,4 @@
+import {serviceCraft} from './service-craft.js'
 import {Fabricator} from './fabricator.js'
 import * as T from 'three'
 import {surfaceMap} from './finish.js'
@@ -120,13 +121,13 @@ const fragmentShader=lightShader+`
       paint=mix(coat.rgb,vec3(.494,.514,.565),m*.47);
       paint+=vec3(.037,.067,.16)*pow(max(0.,dot(view,normalize(vec3(-.2,1.,.35)))),18.);
     }
-    vec3 sky=voidLight()*(.81+.42*abs(n.y));
+    vec3 sky=voidLight()*(1.02+.62*abs(n.y))+vec3(.045,.067,.089);
     vec3 c=paint*(sky+directSun()*NoL+planetBounce()*(.83*bounce+.095*rim));
     c+=pow(spec,18.+material.r*41.)*(.21+material.r*.74)*directSun();
     c+=pow(max(0.,dot(r,reflected)),22.)*planetBounce()*.26*light;
     c+=grazing*(planetBounce()*.14+directSun()*NoL*.48);
     float elevated=smoothstep(-5.,2.,p.y);
-    c*=.64+.27*elevated;
+    c*=.78+.26*elevated;
     float pool=exp(-abs(length(p.xz)-10.09)*2.5)*smoothstep(-.56,1.2,p.y);
     c+=vec3(.014,.054,.106)*pool;
     c+=vec3(.039,.112,.177)*exp(-.84*length(p-vec3(0.,3.64,0.)));
@@ -134,8 +135,43 @@ const fragmentShader=lightShader+`
   }`
 
 // Fixed spindle, stacked observation decks, ribs and radio crown.
-function spindle(){
+function spindle(lod){
   const g=new Fabricator()
+  // The power booms are cantilevered above both moving rings. Their
+  // diagonal headings keep the stationary west approach clear.
+  for(let i=0;i<4;i++){
+    g.frame((i+.5)*TAU/4)
+    g.box(6.8,2.41,.41,.24,11.27,graphite)
+    g.box(6.82,2.57,.19,.128,11.23,alloy)
+    if(lod===2)solar(g,10.58,2.43)
+    else for(const s of [-1,1])g.box(13.87,2.43,2.59,.17,3.82,foil,1.61*s)
+    if(lod)for(let j=0;j<7;j++){
+      g.box(2.18+j*1.51,2.48,.66,.52,.34,j%2?rail:ochre)
+      g.box(2.18+j*1.51,2.79,.14,.09,.14,ice)
+    }
+  }
+  g.frame(0)
+  if(lod<2){
+    const n=lod?28:12
+    g.cylinder(-2.16,1.7,1.12,8.12,graphite,n)
+    g.cylinder(-.71,2.42,2.18,2.72,rail,n)
+    g.cylinder(1.67,1.36,1.96,2.49,steel,n)
+    g.cylinder(3.23,1.68,1.49,.97,alloy,n)
+    g.cylinder(4,.34,1.52,.77,graphite,n)
+    g.cylinder(4.43,.34,.37,.19,ice,n)
+    if(lod){
+      g.rim(2.42,-.61,.14,.16,bay,0,TAU,n)
+      g.rim(1.66,3.27,.16,.25,graphite,0,TAU,n)
+      g.rim(1.74,3.27,.073,.071,ice,0,TAU,n)
+      for(let i=0;i<8;i++){
+        g.frame(i*TAU/8)
+        const h=i%4===0?2.1:1.14
+        g.box(1.21,3.61+h*.5,.18,h,.18,steel)
+        g.box(1.21,3.61+h,.1,.17,.1,beacon)
+      }
+    }
+    return g.geometry()
+  }
   g.cylinder(-2.1,1.61,.88,8.2,graphite)
   g.cylinder(-4.59,1.44,1.29,.78,rail)
   g.cylinder(-2.71,1.92,2.18,1.04,steel)
@@ -250,7 +286,6 @@ function terminal(g,r,y,wing){
     g.box(r+.14,y+1.47,.187,.56,.207,graphite)
     g.box(r+.14,y+1.867,.052,.694,.049,alloy)
     g.box(r+.14,y+2.21,.101,.085,.106,beacon)
-    solar(g,r,y)
   }else {
     g.box(r+1.31,y+.18,1.28,.796,1.49,carbon)
     g.box(r+1.92,y-.282,1.49,.165,1.43,steel,0,.11)
@@ -265,23 +300,46 @@ function terminal(g,r,y,wing){
   }
 }
 
-function habitat(main){
+function habitat(main,lod){
   const g=new Fabricator(),r=main?10.58:7.32,y=main?0:-3.12
   const segment=TAU/64
   let seed=main?3147:437
   const random=()=> (seed=seed*16807%2147483647)/2147483647
-  g.turn([[r-.58,y-.65],[r+.48,y-.65],[r+.66,y-.41],[r+.66,y+.23],
-    [r+.48,y+.42],[r-.43,y+.42],[r-.64,y+.26],[r-.64,y-.39]],graphite,0,TAU,192)
-  for(const [dr,dy,w,h,m] of [
-    [-.68,-.31,.12,.146,steel],[-.645,-.043,.067,.07,bay],
-    [-.65,.174,.14,.108,alloy],[.55,-.524,.15,.096,rail],
-    [.664,-.334,.085,.096,copper],[.66,.13,.083,.045,ice],
-    [.69,.258,.092,.084,steel],[.47,.414,.11,.083,rail],
-    [-.414,.46,.086,.151,steel]
-  ])g.rim(r+dr,y+dy,w,h,m)
+  // Alternating long and short districts. Each spoke enters a solid
+  // section. All underplating, trim and windows stop at the open ends.
+  for(let j=0;j<8;j++){
+    const wide=(j%2===0)===main,half=wide?3.39:2.47
+    const start=(j*8-half)*segment,span=segment*half*2
+    const n=lod===2?(wide?18:13):lod===1?8:4
+    g.frame(0)
+    g.turn([[r-.77,y-.69],[r+.63,y-.69],[r+.84,y-.43],[r+.84,y+.31],
+      [r+.55,y+.62],[r-.59,y+.62],[r-.82,y+.34],[r-.82,y-.47]],graphite,start,span,n)
+    if(lod)for(const [dr,dy,w,h,m] of [
+      [-.83,-.31,.12,.146,steel],[-.825,.13,.067,.07,bay],
+      [.817,-.334,.085,.096,copper],[.84,.27,.092,.084,steel],
+      [-.47,.62,.14,.19,steel],[.62,.556,.105,.066,wide?ice:amber]
+    ])g.rim(r+dr,y+dy,w,h,m,start,span,n)
+    if(lod===1)for(const sign of [-1,1]){
+      const phase=j*8*segment+(sign<0?-half+.14:.74)*segment
+      g.rim(r+.84,y,.12,.17,wide?cream:amber,phase,span*.31,3)
+      g.rim(r,y+.63,.91,.38,wide?alloy:rail,phase,span*.34,3)
+    }
+    if(lod<2){
+      g.frame(j*8*segment)
+      g.box(r/2,y,.68,.46,r,steel)
+      g.box(r,y+.31,1.28,1.72,2.62,wide?alloy:steel)
+      if(lod)for(const sign of [-1,1]){
+        g.box(r/2,y+.29,.14,.13,r,alloy,sign*.38)
+        for(let k=0;k<6;k++)g.brace(r*(k+.5)/6,y+.27,sign*.39,-sign*.39,r/6,.041,rail)
+      }
+    }
+  }
+  if(lod<2)return g.geometry()
   for(let i=0;i<64;i++){
     const a=i*segment,b=i%8,W=r*segment
     g.frame(a)
+    const nearSpoke=Math.round(i/8)
+    if(Math.abs(i-8*nearSpoke)>((nearSpoke%2===0)===main?3:2))continue
     const wide=main&&Math.floor(i/8)%2===0
     if(b===0){
       spine(g,main,r,y,i/8)
@@ -293,55 +351,28 @@ function habitat(main){
       }
       continue
     }
-    const height=wide&&b%2===1?.78:.584
-    const color=b===4?ochre:b%3===0?steel:wide?alloy:rail
-    g.box(r,y+.44,W*.934,(height-.44)*2,1.012,color,0,.068)
-    g.box(r+.684,y-.095,W*.914,.097,.066,carbon)
-    g.box(r-.667,y+.074,.093,.93,.193,rail,-W*.435)
-    g.box(r+.619,y+.24,.083,.439,.269,steel,-W*.44)
-    for(let j=0;j<5;j++){
+    const height=wide&&b%2===1?.98:.776
+    const color=b%3===0?steel:wide?alloy:rail
+    g.box(r,y+.618,W*.926,(height-.618)*2,1.012,color,0,.068)
+    g.box(r+.874,y-.095,W*.914,.097,.066,carbon)
+    g.box(r-.825,y+.074,.093,.93,.193,rail,-W*.435)
+    g.box(r+.804,y+.24,.083,.439,.269,steel,-W*.44)
+    for(let j=0;j<5&&b!==2&&b!==6;j++){
       const x=(j-2)*W*.158
       const lamp=random()<.44?amber:random()<.8?cream:graphite
-      g.box(r+.727,y-.097,W*.084,.062,.035,lamp,x)
+      g.box(r+.918,y-.097,W*.084,.062,.035,lamp,x)
       g.box(r+.328,y+height+.016,W*.095,.042,.088,lamp,x)
     }
     const t=height+y
-    if(b===4){
-      g.box(r-.03,t+.18,W*.793,.414,1.4,rail,0,.076)
-      g.box(r-.023,t+.408,W*.58,.165,.961,ivory,0,.071)
-      g.box(r-.129,t+.498,W*.242,.048,.572,carbon)
-      g.box(r-.216,t+.525,W*.19,.021,.224,bay)
-      g.box(r-.74,y+.568,W*.61,.44,.347,graphite)
-      g.box(r-.826,y+.838,W*.44,.152,.15,path)
-    }else{
-      const tall=main&&b%3===2
-      for(let j=0;j<3;j++){
-        const z=r-.294+j*.17
-        const h=(tall?.27:.084)+random()**2*(tall?.65:.19)
-        g.box(z,t+h*.5,W*(.32+random()*.396),h,.139,j===0?rail:j===1?steel:alloy)
-        if(tall)g.box(z,t+h+.015,W*.137,.046,.081,j===0?amber:carbon)
-      }
+    const tall=main&&b%3===2
+    for(let j=0;j<3;j++){
+      const z=r-.294+j*.17
+      const h=(tall?.27:.084)+random()**2*(tall?.65:.19)
+      g.box(z,t+h*.5,W*(.32+random()*.396),h,.139,j===0?rail:j===1?steel:alloy)
+      if(tall)g.box(z,t+h+.015,W*.137,.046,.081,j===0?amber:carbon)
     }
-    if(b%2===0)g.box(r+.771,y+.065,.191,.904,.319,alloy,-W*.43,.056)
-    if(b%2===1)g.rim(r-.71,y+.383,.058,.074,wide?path:bay,-segment*.375,segment*.75,3)
-  }
-  return g.geometry()
-}
-
-function ferry(){
-  const g=new Fabricator()
-  g.box(0,0,.359,.252,1.074,graphite,0,.082)
-  g.box(.359,.046,.308,.21,.444,ivory,0,.096)
-  g.box(.293,.139,.254,.052,.201,carbon,0,.039)
-  g.box(.366,.163,.156,.022,.037,ice)
-  g.box(-.117,.091,.315,.164,.446,alloy,0,.061)
-  g.box(-.116,.174,.146,.036,.34,ochre)
-  for(const sign of [-1,1]){
-    g.box(-.086,0,.243,.095,.398,rail,.229*sign)
-    g.box(-.196,.038,.14,.163,.575,ivory,.254*sign,.039)
-    g.box(-.218,.124,.137,.026,.139,copper,.254*sign)
-    g.box(-.512,.014,.112,.103,.136,rail,.254*sign)
-    g.box(-.584,.014,.089,.082,.039,amber,.254*sign)
+    if(b%2===0)g.box(r+.886,y+.065,.191,.904,.319,alloy,-W*.43,.056)
+    if(b%2===1)g.rim(r-.83,y+.383,.058,.074,wide?path:bay,-segment*.375,segment*.75,3)
   }
   return g.geometry()
 }
@@ -351,7 +382,7 @@ export function dock(glow){
   station.position.set(-20.4,-18,1)
   station.rotation.set(.24,0,-.18)
   station.updateMatrix()
-  const layers=[spindle(),habitat(true),habitat(false)]
+  const layers=[spindle(2),habitat(true,2),habitat(false,2)]
   const turns=new T.Vector4(1,0,1,0),seconds={value:0}
   const material=new T.ShaderMaterial({
     vertexShader,fragmentShader,side:T.DoubleSide,
@@ -359,7 +390,11 @@ export function dock(glow){
       inverseDock:{value:station.matrix.clone().invert()},turns:{value:turns},seconds}
   })
   const [hub,outer,inner]=layers.map(geometry=>new T.Mesh(geometry,material))
-  station.add(hub,outer,inner)
+  const sets=[0,1].map(level=>[spindle(level),habitat(true,level),habitat(false,level)]
+    .map(geometry=>new T.Mesh(geometry,material)))
+  sets.push([hub,outer,inner])
+  // Keep the primary hub first: Orbit.sector updates its shared inverse.
+  station.add(hub,outer,inner,...sets[0],...sets[1])
   const flare=(parent,x,y,z,w,h,color,opacity)=>{
     const m=new T.Sprite(new T.SpriteMaterial({
       color,opacity,map:glow,blending:T.AdditiveBlending,depthWrite:false,transparent:true
@@ -376,30 +411,40 @@ export function dock(glow){
     flare(outer,x,h,z,2.33,2.33,0x2688ff,.58)
     if(i%2===1)flare(outer,x,h,z,3.36,.085,0x61dcff,.63)
   }
-  const cabin=ferry()
-  const traffic=[1,.79].map(scale=>{
-    const m=new T.Mesh(cabin,material)
+  const traffic=[1.28,1.09].map(scale=>{
+    const m=serviceCraft('shuttle')
+    m.name='shuttle'
     m.scale.setScalar(scale)
-    for(const s of [-1,1])flare(m,s*.254,.02,-.625,.844,.699,0xffad55,1.07)
     station.add(m)
     return m
   })
-  // Two service routes at different elevations. Follow the derivative of
-  // each curve so the shuttle heading, pitch and exhaust remain coincident.
+  station.userData.detail=(level,pixels=Infinity)=>{
+    for(let i=0;i<3;i++)for(const part of sets[i])part.visible=i===level
+    const fade=T.MathUtils.smoothstep(pixels,86,135)
+    for(let i=0;i<2;i++){
+      traffic[i].visible=level>0&&fade>0
+      traffic[i].scale.setScalar((i?1.09:1.28)*fade)
+    }
+    station.userData.lod=level
+  }
+  station.userData.detail(2)
+  // The outer shuttle passes *below* the descending west rails. The
+  // inner one takes the open slot between the counter-rotating spokes.
+  // Follow the derivative so heading, pitch and exhaust remain coincident.
   function route(m,a,x,z,direction){
     const c=Math.cos(a),s=Math.sin(a)
-    m.position.set(s*x,2.85+.69*Math.sin(a*2),c*z)
+    m.position.set(s*x,(direction>0?-2.78:-1.47)+.19*Math.sin(a*2),c*z)
     const vx=c*x*direction,vz=-s*z*direction
-    const pitch=-Math.atan2(1.38*Math.cos(a*2)*direction,Math.hypot(vx,vz))
+    const pitch=-Math.atan2(.38*Math.cos(a*2)*direction,Math.hypot(vx,vz))
     m.rotation.set(pitch,Math.atan2(vx,vz),Math.sin(a)*.18,'YXZ')
   }
   station.userData.animate=time=>{
     seconds.value=time
     const a=time*.029,b=-time*.039
-    outer.rotation.y=a;inner.rotation.y=b
+    for(const [,outer,inner] of sets){outer.rotation.y=a;inner.rotation.y=b}
     turns.set(Math.cos(a),Math.sin(a),Math.cos(b),Math.sin(b))
     route(traffic[0],time*.146+1.36,13.98,15.83,1)
-    route(traffic[1],-time*.213+.81,5.52,7.26,-1)
+    route(traffic[1],-time*.213+.81,4.84,5.84,-1)
   }
   station.userData.animate(0)
   return station

@@ -226,6 +226,7 @@ function propulsion(b,kind,engine,fit){
     // The socket is part of the frame and survives a detached nozzle.
     const w=Math.abs(x)-.58
     if(dz)b.box(Math.sign(x)*(.42+(w+.47)*.5),y-.19,z+.64,w+.47,.48,.65,gunmetal)
+    else if(fit?.classId)b.box(x-dx*r*2,y,z,r*2.59,r*2.16,r*2.12,gunmetal)
     else b.box(Math.sign(x)*(.37+w*.5),y,z,w,r*2.16,r*2.12,gunmetal)
     const ring=(depth,radius)=>Array.from({length:16},(_,i)=>{
       const a=i*Math.PI/8,b=Math.cos(a)*radius
@@ -548,6 +549,11 @@ function hostileBarrels(){
 }
 function hostile(heavy,classId) {
   const b=new Yard()
+  if(classId){
+    patrolDetails(b,classId)
+    propulsion(b,heavy?'heavy':'scout',null,{classId})
+    return b.finish()
+  }
   const carmine=0x9f3540, bone=0xbfadb5
   b.shell(0,[[-3,.44,-.32,.18],[-1.28,.96,-.64,.69],[1.7,1.04,-.68,.65],[2.23,.79,-.52,.41]],iron)
   b.shell(0,[[-2.9,.313,.152,.264],[-1.18,.501,.362,.79],[.9,.583,.437,.87]],carmine)
@@ -639,7 +645,6 @@ function hostile(heavy,classId) {
       b.tube(s*.467,.054,-3.474,-3.368,.042,.047,red,8)
     }
   }
-  if(classId)patrolDetails(b,classId)
   propulsion(b,heavy?'heavy':'scout')
   return b.finish()
 }

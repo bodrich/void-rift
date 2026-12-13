@@ -122,7 +122,9 @@ export class MiningView {
   toggle(game){this.sheet.toggle(game)}
   clear(){
     this.hover={}
-    this.root.visible=this.beam.visible=false
+    this.beam.last=undefined
+    this.root.visible=this.beam.visible=this.tractor.visible=false
+    for(const s of this.surfaces.values())s.userData.lastCut=undefined
     for(const shell of this.surfaces.values())shell.removeFromParent()
     if(this.open)this.sheet.dialog.close()
   }
@@ -180,9 +182,11 @@ export class MiningView {
     }
     if(lock&&!lock.drone)this.tractor.aim(receiver(game.player,lock),new T.Vector3(lock.drop.x,zHeight(lock.drop),lock.drop.z),
       t,lock.progress,v.reducedMotion,v.hullScale)
+    else if(g.received&&t-g.received.time<.29)
+      this.tractor.receive(receiver(game.player,g.received),t-g.received.time,v.hullScale)
     const target=contact?.hit??this.hover.hit
     const mount=v.hero.userData.drill
-    this.beam.visible=false
+    this.beam.cool(t)
     if(mount){
       if(target){
         const local=v.hero.worldToLocal(new T.Vector3(target.x,target.y??0,target.z)).sub(mount.position)
@@ -222,8 +226,10 @@ export class MiningView {
       u.rare.value=vein.temporary?(vein.scanned?2:1):0
       u.strength.value=fade*(.66+.34*vein.sections/vein.total)
       u.progress.value=vein.progress
-      if(contact?.rock.id===r.id)u.impact.value.set(target.x,target.y??0,target.z,1)
-      else u.impact.value.w=0
+      if(contact?.rock.id===r.id){
+        u.impact.value.set(target.x,target.y??0,target.z,1)
+        shell.userData.lastCut=t
+      }else u.impact.value.w=clamp(1-(t-(shell.userData.lastCut??-1))/.39,0,1)
     }
     let n=0
     for(const drop of g.drops()){

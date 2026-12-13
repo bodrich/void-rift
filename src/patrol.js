@@ -2,17 +2,20 @@
 // Every live encounter owns an immutable blueprint, even after a partial kill.
 import {BOUNDS,BY_ID,START,STATIONS,encounterRandom} from './sector.js'
 import {distance} from './flight.js'
+import {patrolProfiles} from './patrol-profiles.js'
 import {command} from './watch.js'
 
 const S='scout',F='frigate',C='corvette',L='cruiser'
+const frigateScale=.8061
+const cruiserScale=1.5*patrolProfiles.frigate.length*frigateScale/patrolProfiles.cruiser.length
 export const frames={
   scout:{name:'Скаут',cost:1,kind:S,scale:.5121,hp:90,shield:12,speed:7,turn:2.2,
     fronts:['gatling','pulse','cutter'],slots:0},
-  frigate:{name:'Фрегат',cost:2,kind:S,scale:.8061,hp:180,shield:26,speed:5.3,turn:1.18,
+  frigate:{name:'Фрегат',cost:2,kind:S,scale:frigateScale,hp:180,shield:26,speed:5.3,turn:1.18,
     fronts:['gatling','pulse','flak'],slots:3},
   corvette:{name:'Корвет',cost:3,kind:'heavy',scale:1.7853,hp:320,shield:58,speed:4.4,turn:.78,
     fronts:['flak','pulse','gatling'],slots:3},
-  cruiser:{name:'Крейсер',cost:5,kind:'heavy',scale:2.487,hp:600,shield:98,speed:3,turn:.5,
+  cruiser:{name:'Крейсер',cost:5,kind:'heavy',scale:cruiserScale,hp:600,shield:98,speed:3,turn:.5,
     fronts:['beam','plasma'],slots:5}
 }
 export const roleNames={recon:'Разведчик',courier:'Курьер',guard:'Сторож',escort:'Эскорт',
@@ -149,7 +152,8 @@ export function validRoster(id,rows){
   return cost<=budget&&(id!=='R7'||transports===1)
 }
 
-export const envelope={scout:1.84,frigate:4.2,corvette:7.32,cruiser:17.94}
+export const envelope=Object.fromEntries(Object.entries(patrolProfiles).map(([id,p])=>[id,
+  Math.max(...p.contact.map(([z,r,x=0])=>Math.hypot(z,x)+r))*frames[id].scale+.03]))
 function circuit(home,classes,rng,reverse){
   const {id}=home,{axis}=patrolRules[id]
   const q=BY_ID[axis]

@@ -1,3 +1,4 @@
+import {ownerPilot} from '../scripts/fleet-fixture.mjs'
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {createCampaign,getLoadout,transact,validInventory} from '../src/inventory.js'
@@ -239,11 +240,13 @@ test('23 / 28 · mine → mill, supplier, fleet or personal transport, one outpu
 })
 test('29 · four docks, five hulls, limits of coupling range and speed, approach and exit axis',()=>{
   for(const id of PORTS)for(const ship of Object.keys(FLEET)){
-    const c=pilot('B2',100000)
+    const c=ship==='dreadnought'?ownerPilot():pilot('B2',100000)
+    initIndustry(c)
     if(ship!=='frigate'){
-      transact(c,{action:'buyHull',kind:ship})
-      transact(c,{action:'board',kind:ship})
+      if(!c.parked[ship])assert.ok(transact(c,{action:'buyHull',kind:ship}))
+      assert.ok(transact(c,{action:'board',kind:ship,moves:[{slot:'engine',id:c.installed.engine}]}))
     }
+    assert.equal(c.ship,ship)
     c.docked=false
     const g=world(c),p=g.player,q=portBeacon(id),view={bearing:0,inclination:35,range:24}
     Object.assign(p,{x:q.x-10-couplerDistance(p),z:q.z,angle:Math.PI/2,vx:2,vz:0})

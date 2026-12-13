@@ -58,7 +58,10 @@ export function veinOverlay(kind){
           float pulse=smoothstep(.25,.36,fract(p.y*5.9+p.z*2.7));
           color=mix(vec3(.56,.72,.87),tint,rare-1.)*strength*(.2*band+3.*seam(fault,.048)*pulse);
         }
-        color+=vec3(2.9,.63,.063)*impact.w*(crack+.9*exp(-6.7*radial));
+        // The groove is painted onto this facet. Its cool ends recede first.
+        float groove=seam(dot(hot,vec3(.81,.48,-.32))+.014*grain,.019);
+        float cooling=1.-smoothstep(.04,.11+impact.w*(.27+.32*progress),radial);
+        color+=vec3(2.41,.48,.043)*impact.w*(groove*cooling+.33*crack+.76*exp(-11.*radial));
         gl_FragColor=vec4(color,1.);
       }`
   })
@@ -172,14 +175,66 @@ export function salvageKit(){
   return {material,geometries}
 }
 
-// The cutting head and the lower receiver have separate colours and paths.
+// A perspective-correct ribbon. Its vertices follow the real 3D endpoints
+// and retain the scene depth test, even as the drop dives under the keel.
+const ribbon=new T.PlaneGeometry(1,1)
+function filament(tractor){
+  const mesh=new T.Mesh(ribbon,new T.ShaderMaterial({
+    transparent:true,blending:T.AdditiveBlending,depthWrite:false,depthTest:true,
+    side:T.DoubleSide,forceSinglePass:true,
+    uniforms:{source:{value:new T.Vector3()},target:{value:new T.Vector3()},width:{value:0},clock:{value:0}},
+    vertexShader:`
+      uniform vec3 source,target;
+      uniform float width;
+      varying vec2 q;
+      void main(){
+        vec3 a=(viewMatrix*vec4(source,1.)).xyz;
+        vec3 b=(viewMatrix*vec4(target,1.)).xyz;
+        vec3 p=mix(a,b,uv.x);
+        vec2 side=normalize(vec2(b.y-a.y,a.x-b.x)+.000001);
+        q=vec2(uv.x,uv.y*2.-1.);
+        p.xy+=q.y*side*max(width,-p.z*.00185);
+        gl_Position=projectionMatrix*vec4(p,1.);
+      }`,
+    fragmentShader:`
+      varying vec2 q;
+      uniform float clock;
+      float thread(float d,float w){return exp(-d*d/(w*w));}
+      void main(){
+        float aa=clamp(fwidth(q.y)*.53,.02,.5);
+        float farView=smoothstep(.15,.44,aa);
+        float x=q.y;
+        vec3 c;
+        ${tractor?`
+          float offset=(.44+.13*sin(q.x*8.+clock*.82))*(1.-farView);
+          float strand=thread(abs(x)-offset,max(aa,.108));
+          // q.x=0 is the receiver. The bright heads run from 1 to 0.
+          float u=fract(4.*q.x+clock+step(0.,x)*.09*(1.-farView));
+          float knot=thread(u-.27,.092)+.39*thread(u-.39,.15);
+          c=vec3(.024,.84,1.)*(.078*thread(x,.63)+strand*(.59+1.53*knot));
+          c+=vec3(.47,.79,1.)*strand*knot*.74;
+        `:`
+          float heat=thread(x,max(aa,.127));
+          c=vec3(1.,.18,.018)*thread(x,.49)*.63+vec3(2.34,1.24,.31)*heat;
+        `}
+        gl_FragColor=vec4(c,1.-smoothstep(.71,1.,abs(x)));
+      }`
+  }))
+  mesh.frustumCulled=false
+  return mesh
+}
+function link(mesh,a,b,width,clock){
+  const u=mesh.material.uniforms
+  u.source.value.copy(a);u.target.value.copy(b)
+  u.width.value=width;u.clock.value=clock
+  mesh.visible=a.distanceToSquared(b)>.000025
+}
+
 export class CuttingBeam extends T.Group{
   constructor(texture){
     super()
     const material={transparent:true,blending:T.AdditiveBlending,depthWrite:false}
-    const beam=new T.CylinderGeometry(1,1,1,10).rotateX(Math.PI/2)
-    const core=new T.Mesh(beam,new T.MeshBasicMaterial({...material,color:new T.Color(4.1,1.85,.62)}))
-    const sheath=new T.Mesh(beam,new T.MeshBasicMaterial({...material,color:0xff6612,opacity:.38}))
+    const beam=filament(false)
     const flare=new T.Sprite(new T.SpriteMaterial({...material,map:texture,color:new T.Color(4.9,1.37,.34)}))
     const lines=new T.BufferGeometry()
     const pos=new T.BufferAttribute(new Float32Array(24*6),3).setUsage(T.DynamicDrawUsage)
@@ -192,21 +247,18 @@ export class CuttingBeam extends T.Group{
     lines.setAttribute('color',tint)
     const sparks=new T.LineSegments(lines,new T.LineBasicMaterial({...material,vertexColors:true}))
     sparks.frustumCulled=false
-    this.add(core,sheath,flare,sparks)
+    this.add(beam,flare,sparks)
     this.visible=false
   }
   aim(start,point,time,progress,reduced){
-    const [core,sheath,flare,sparks]=this.children
+    const [beam,flare,sparks]=this.children
+    this.last=time
+    flare.visible=true
+    sparks.material.opacity=1
+    link(beam,start,point,.103+.034*progress,time)
     const length=start.distanceTo(point)
-    const radius=.018+.007*progress
-    for(const obj of [core,sheath]){
-      const r=obj===core?radius:radius*3.8
-      obj.position.lerpVectors(start,point,.5)
-      obj.scale.set(r,r,length)
-      obj.lookAt(point)
-    }
     flare.position.lerpVectors(point,start,Math.min(.2,.086/Math.max(.01,length)))
-    flare.scale.setScalar(1.42+.74*progress+(reduced?0:.1*Math.sin(41*time)))
+    flare.scale.setScalar(.81+.37*progress+(reduced?0:.056*Math.sin(15*time)))
     sparks.position.copy(flare.position)
     const attr=sparks.geometry.attributes.position
     for(let i=0;i<24;i++){
@@ -221,43 +273,38 @@ export class CuttingBeam extends T.Group{
     attr.needsUpdate=true
     this.visible=true
   }
+  cool(time){
+    const age=time-this.last
+    this.visible=age>=0&&age<.21
+    if(!this.visible)return
+    const [beam,flare,sparks]=this.children
+    beam.visible=flare.visible=false
+    sparks.material.opacity=1-age/.21
+  }
 }
 
-// The opaque hull writes depth before these filaments. In particular, no
-// screen-space line is drawn through the deck when looking from above.
 export class TractorBeam extends T.Group{
   constructor(map){
     super()
-    const geometry=new T.CylinderGeometry(1,1,1,8).rotateX(Math.PI*.5)
-    const blend={transparent:true,depthWrite:false,blending:T.AdditiveBlending,depthTest:true}
-    const strand=(color,opacity)=>new T.Mesh(geometry,new T.MeshBasicMaterial({...blend,color,opacity}))
-    this.core=strand(new T.Color(.3,2.1,2.5),.84)
-    this.sheath=strand(0x26efdc,.21)
-    this.segments=Array.from({length:6},()=>strand(new T.Color(.66,3.1,2.2),.88))
-    this.hatch=new T.Sprite(new T.SpriteMaterial({...blend,map,color:0x28fff8}))
+    this.beam=filament(true)
+    this.hatch=new T.Sprite(new T.SpriteMaterial({map,color:0x28fffe,transparent:true,
+      depthWrite:false,blending:T.AdditiveBlending}))
     this.flare=this.hatch.clone()
-    this.add(this.core,this.sheath,...this.segments,this.flare,this.hatch)
+    this.add(this.beam,this.flare,this.hatch)
     this.visible=false
   }
   aim(a,b,t,k,reduced,scale){
-    const length=a.distanceTo(b)
-    this.visible=length>.005
-    const width=Math.max(.02,.014*scale)
-    const set=(mesh,r,len,progress)=>{
-      mesh.position.lerpVectors(a,b,progress)
-      mesh.scale.set(r,r,len)
-      mesh.lookAt(b)
-    }
-    set(this.core,width,length,.5)
-    set(this.sheath,width*4.6,length,.5)
+    this.visible=this.flare.visible=true
+    link(this.beam,a,b,.162*Math.sqrt(scale),t*(reduced?1.28:3.46))
     this.hatch.position.copy(a)
-    this.hatch.scale.setScalar((1+1.2*k)*Math.sqrt(scale))
-    this.flare.position.lerpVectors(b,a,Math.min(.5,.33/length))
-    this.flare.scale.setScalar(1.5)
-    this.segments.forEach((mesh,i)=>{
-      mesh.visible=!reduced
-      const u=(i/6+1-t*1.29%1)%1
-      set(mesh,width*2,Math.min(.55,length*.06,length*2*u,length*2*(1-u)),u)
-    })
+    this.hatch.scale.setScalar((.72+.51*k)*Math.sqrt(scale))
+    this.flare.position.lerpVectors(b,a,Math.min(.5,.33/Math.max(.01,a.distanceTo(b))))
+    this.flare.scale.setScalar(1.04)
+  }
+  receive(point,age,scale){
+    this.visible=age>=0&&age<.29
+    this.flare.visible=this.beam.visible=false
+    this.hatch.position.copy(point)
+    this.hatch.scale.setScalar(2.43*Math.sqrt(scale)*(1-age/.29))
   }
 }

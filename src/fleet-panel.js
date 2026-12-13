@@ -4,7 +4,7 @@ import {trait} from './fleet-effects.js'
 import {normalizeYard} from './fleet-paint.js'
 import {Workshop} from './fleet-workshop.js'
 import './fleet.css'
-import {FLEET,HULLS,VARIANTS,moduleNames,ownShip,shipSpec} from './fleet.js'
+import {FLEET,HULLS,VARIANTS,moduleNames,forSale,ownShip,shipSpec} from './fleet.js'
 import {defaultLoadout} from './equipment.js'
 import {planDeck} from './clearance.js'
 import {HULL_RARITIES} from './hull-catalog.js'
@@ -75,7 +75,7 @@ const filters={
 }
 const label=s=>s.model??'Базовый'
 const tint=s=>HULL_RARITIES[s.rarity]?.color??'#d7ebff'
-const status=(c,s)=>busy(c,s.key)?'В пути':s===shipSpec(c)?'Выбран':ownShip(c,s.key)?(s.prototypeId?'Построен':'В ангаре'):s.prototypeId?'Чертёж':money(s.price)
+const status=(c,s)=>busy(c,s.key)?'В пути':s===shipSpec(c)?'Выбран':ownShip(c,s.key)?(s.prototypeId?'Построен':'В ангаре'):s.prototypeId?'Чертёж':forSale(s)?money(s.price):'Не продаётся'
 function details(spec,active){
   const row=(title,property,unit='',lower=false)=>{
     const value=spec[property],delta=value-active[property]
@@ -115,9 +115,14 @@ export class FleetPanel{
   constructor(box,c,shop=false,commit=()=>{}){
     this.box=box;this.c=c;this.commit=commit
     normalizeYard(c)
-    this.classId=shipSpec(c).classId
-    this.key=shop?this.list().find(s=>s.project).key:shipSpec(c).key
-    this.solo=!!HULLS[this.key].project
+    const current=shipSpec(c)
+    this.classId=current.classId
+    const available=s=>s.project&&forSale(s)&&!ownShip(c,s.key)
+    const first=shop&&(this.list().find(available)??Object.values(HULLS).find(available))
+    const initial=first||current
+    this.classId=initial.classId
+    this.key=initial.key
+    this.solo=!!initial.project
     box.oninput=e=>{
       if('search' in e.target.dataset){
         const {value,selectionStart}=e.target
@@ -284,7 +289,7 @@ export class FleetPanel{
     const buttons=Object.values(FLEET).map(s=>{
       const count=VARIANTS[s.key].filter(v=>ownShip(c,v.key)).length+Number(ownShip(c,s.key))
       const state=shipSpec(c).classId===s.key?'Выбран · '+label(shipSpec(c)):
-        count?'В ангаре · '+count:'От '+money(s.price)
+        count?'В ангаре · '+count:forSale(s)?'От '+money(s.price):'Не продаётся'
       return '<button data-hull="'+s.key+'" aria-pressed="'+(this.classId===s.key)+'">'+s.name+
         '<small>'+state+'</small></button>'
     }).join('')
@@ -312,13 +317,14 @@ export class FleetPanel{
       owns?'<div><output></output><small class="move-summary"></small></div>'+
       (moves||lots?'<button data-transfer>Груз и оснащение ↓</button>':'')+
       '<button data-board class="wide">Подтвердить пересадку</button>':
+      !forSale(spec)?'<span>Не продаётся</span>':
       '<span>'+(c.credits<spec.price?'Не хватает '+money(spec.price-c.credits):'Останется '+money(c.credits-spec.price))+'</span>'+
       '<button data-buy-hull class="wide" '+(c.credits<spec.price?'disabled':'')+'>Купить корпус · '+money(spec.price)+'</button>'
     const scroll=box.querySelector('.catalog-list')?.scrollTop??0
     box.innerHTML=header+
       '<section class="fleet-plan"><div class="blueprint"></div><div class="plan-controls"><button data-whole></button><button data-lineup>Весь флот</button></div></section>'+
       '<section class="fleet-options">'+this.toolbar(spec)+details(spec,shipSpec(c))+
-      (!owns?'<p>Без оборудования. Пересадка после покупки.</p>':'')+
+      (!owns&&forSale(spec)?'<p>Без оборудования. Пересадка после покупки.</p>':'')+
       transfer+'</section><footer>'+commit+'</footer>'
     this.diagram()
     this.update()

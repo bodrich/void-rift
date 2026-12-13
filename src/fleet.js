@@ -1,6 +1,6 @@
 import {SLOTS} from './equipment.js'
 import {portAxis,portBeacon} from './sector.js'
-import {designs} from './hull-catalog.js'
+import {designs,capitalFrame} from './hull-catalog.js'
 
 // One physical hull per design. Positions below are in the yard's local frame.
 // The first three indices keep their historical meaning in saved profiles.
@@ -41,7 +41,7 @@ export const FLEET={
     guns:[-1,1],size:'M',mounts:frigateMounts,drill:true,
     sections:[...aftPods,[-1.39,1.45],[-.21,1.46],[.94,1.09],[1.91,.89],...pods(2.68,.391,.49),...pods(3.205,.281,.503)]}),
   cruiser:layout({key:'cruiser',name:'Крейсер',role:'Эскорт',price:2600,
-    scale:4,capacity:60,hp:600,turn:7,lateral:.55,thrust:.67,mass:15,
+    scale:1.5,capacity:60,hp:600,turn:7,lateral:.55,thrust:.67,mass:15,
     guns:[0],size:'L',mounts:[...pair(-2.49),aft,...pair(2.23)],
     sections:[...aftPods,[-1.51,1.34],[-.54,1.32],[.57,1.38],[1.48,1.19],[2.44,.76],[3.12,.37]]}),
   dreadnought:layout({key:'dreadnought',name:'Дредноут',role:'Флагман',price:5800,
@@ -64,6 +64,7 @@ export const PROTOTYPES=[
 ]
 export const HULLS={...FLEET,...Object.fromEntries([...Object.values(VARIANTS).flat(),...PROTOTYPES].map(s=>[s.key,s]))}
 export const shipSpec=body=>HULLS[body?.ship??'frigate']
+export const forSale=spec=>!!spec&&!spec.prototypeId&&spec.classId!=='dreadnought'
 export const ownShip=(c,key)=>shipSpec(c).key===key||Object.hasOwn(c.parked??{},key)
 export function emptyHull(key){
   return {installed:Object.fromEntries(HULLS[key].slots.map(s=>[s.key,null])),previousTurrets:null}
@@ -71,7 +72,8 @@ export function emptyHull(key){
 
 // Heavy ships use the forward coupler on the outside of the pier. Facing
 // the station this places that coupler precisely at the standard B2 beacon.
-export const couplerDistance=c=>shipSpec(c).scale>=4?6.91*.505*shipSpec(c).scale:0
+export const hasCoupler=c=>capitalFrame(shipSpec(c))
+export const couplerDistance=c=>hasCoupler(c)?6.91*.505*shipSpec(c).scale:0
 export function berth(c,port=c.port){
   const axis=portAxis(port),dock=portBeacon(port),d=couplerDistance(c)
   return {x:dock.x-axis.x*d,z:dock.z-axis.z*d}

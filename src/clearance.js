@@ -61,7 +61,7 @@ export function planDeck(fit){
 const hulls=new Map(),fitted=new WeakMap(),standard=defaultLoadout()
 export function deckProfile(kind,fit=standard){
   const pilot=kind==='player'
-  const key=pilot?(fit.ship??'frigate')+'/'+fit.engine.kind:kind
+  const key=pilot?(fit.ship??'frigate')+'/'+fit.engine.kind:fit.classId?'patrol/'+fit.classId:kind
   const signature=pilot?key+'/'+[fit.shield,fit.repair,fit.gun,fit.gun2,fit.drill,fit.engine].filter(Boolean).map(item=>item.kind+item.level).join('/'):null
   const cached=pilot&&fitted.get(fit)
   if(cached&&cached.signature===signature)return cached.deck

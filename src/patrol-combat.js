@@ -4,14 +4,7 @@ import {deckProfile,turretProfile} from './clearance.js'
 import {PRIMARY} from './arsenal.js'
 import {distance,fromLocal,heading,turn,intercept,integrate,clamp,surface} from './flight.js'
 
-// Coordinates are shared by the hardpoints, the muzzle flashes and the
-// render. The three sections through the outriggers widen toward the stern.
-const shapes={
-  scout:[[-1.15,1.46],[.52,2.27],[2.16,1.3]],
-  frigate:[[-1.1,1.56],[.38,2.26],[2.08,1.5],[4.1,1.02]],
-  corvette:[[-1.2,1.87],[.42,2.76],[2.25,1.7]],
-  cruiser:[[-1.2,1.87],[.42,2.76],[2.25,2.06],[4.57,1.6],[6.37,.71]]
-}
+import {patrolProfiles} from './patrol-profiles.js'
 const forward=[[-1.49,1.08,-.94],[1.49,1.08,-.94],[0,1.36,1.71]]
 const towers=[[-1.37,1.08,-2.14],[1.37,1.08,-2.14],[0,1.38,1.71],[-2.15,1.26,.21],[2.15,1.26,.21]]
 const bows={scout:[.47,.06,-3.48],frigate:[0,.18,-5.18],corvette:[1.83,0,-4.04],cruiser:[0,.16,-7.16]}
@@ -19,11 +12,11 @@ const arc=[[-56,132],[-132,56],[88,272],[23,164],[-164,-23]]
 const elevate=()=>.046
 export function configureRaider(body,blueprint){
   const {classId,role,guns}=blueprint,{scale,shield,hp,cost}=frames[classId]
-  const mass=cost**2*.6+1,sections=shapes[classId].map(([d,r])=>[d*scale,r*scale])
-  const extent=Math.max(...sections.map(([d,r])=>Math.abs(d)+r))
+  const mass=cost**2*.6+1,sections=patrolProfiles[classId].contact.map(q=>q.map(n=>n*scale))
+  const extent=Math.max(...sections.map(([d,r,x=0])=>Math.hypot(d,x)+r))
   const [offset,y,z]=bows[classId]
   const ports=guns.map((kind,i)=>({kind,x:i?offset:-offset,y,z,cooldown:i*.24,duration:0}))
-  const deck=deckProfile(body.kind)
+  const deck=deckProfile(body.kind,{classId})
   const turrets=blueprint.turrets.map((model,index)=>{
     const [x,y,z]=(classId==='cruiser'?towers:forward)[index]
     const rig=turretProfile('player',{kind:model||'empty'})
@@ -35,7 +28,10 @@ export function configureRaider(body,blueprint){
       elevation:elevate(),liftAt:elevate,deck,port:0,kick:0,cooldown:index*.37}
   })
   return Object.assign(body,{classId,role,guns,ports,spin:body.spin??1,sections,scale,mass,hp,max:hp,shield,shieldMax:shield,
-    extent,r:Math.max(...sections.map(([,r])=>r)),inertia:mass*extent*extent*.34,
+    // Keep sensor activation tied to the longitudinal hull, independent of
+    // the greater swept radius needed to collide with an outboard wing.
+    sensorReach:-patrolProfiles[classId].nose*scale,
+    extent,r:Math.max(...sections.map(([,r,x=0])=>Math.abs(x)+r)),inertia:mass*extent*extent*.34,
     yawRate:frames[classId].turn/(body.kind==='scout'?1.71:.74),
     turrets,parts:[...turrets.filter(t=>!t.empty),...body.engines,...body.rcs]})
 }

@@ -149,16 +149,19 @@ function schedule(g,dt){
   if(g.remote)return
   if(c.personnel?.trips.length){
     g.civilians=[...l.flights,...c.personnel.trips.map(t=>({...tripPosition(t),id:'F'+t.id,type:'civilian',
-      name:t.ship,angle:0,to:'B2',status:'Рейс флота'}))]
+      name:t.ship,to:'B2',status:'Рейс флота'}))]
   }else g.civilians=l.flights
 }
+export const windSign=t=>Math.floor(t/8)%2?-1:1
+export const frontPhase=t=>t%12
+
 export function drift(zones,p,t,dt){
   for(const z of zones){
     if(z.kind!==0&&z.kind!==3)continue
     const d=distance(p,z)
     if(d>=z.r||!d)continue
     const a=Math.sin(Math.PI*d/z.r)*.15*dt
-    if(z.kind===3)p.vx+=a*(Math.floor(t/8)%2?-1:1)
+    if(z.kind===3)p.vx+=a*windSign(t)
     else{p.vx+=(z.x-p.x)*a/d;p.vz+=(z.z-p.z)*a/d}
   }
 }
@@ -176,14 +179,14 @@ function weatherStep(g,dt){
     const gap=surface(p,zone).distance-zone.r
     const timeAhead=Math.max(6,Math.hypot(p.vx,p.vz)/Math.max(.25,p.acceleration*8.3*(p.loadout.engine.brake??1)))
     const edge=clearance(p,{x:p.x+p.vx*timeAhead,z:p.z+p.vz*timeAhead},zone)-p.extent
-    const phase=g.time%12
+    const phase=frontPhase(g.time)
     if(gap<0){
       if(zone.kind===1&&phase<3)g.blind=true
       if(zone.kind===2)g.fog=true
     }
     if(gap<10||edge<=0){
       g.weatherHint=zone.name+' · '+(zone.kind===0?'Снос к центру':zone.kind===1?(phase<3?'Телеметрия · нет связи '+Math.floor(phase)+' с':'Импульс через '+Math.ceil(12-phase)+' с'):
-        zone.kind===2?'Видимость 600 м':(Math.floor(g.time/8)%2?'←':'→')+' · смена через '+Math.ceil(8-g.time%8)+' с')
+        zone.kind===2?'Видимость 600 м':(windSign(g.time)<0?'←':'→')+' · смена через '+Math.ceil(8-g.time%8)+' с')
       if(g.weatherId!==zone.id){
         g.weatherId=zone.id
         g.say?.(c.personnel?.crew?.tim?.ship===(c.ship??'frigate')?6:4,'weather-'+zone.id+'-'+Math.floor(g.time/30),zone)

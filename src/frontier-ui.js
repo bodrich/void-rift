@@ -62,14 +62,14 @@ export class FrontierUI extends ConsolePanel{
       page=g.points.map(p=>'<div class="line"><div>'+esc(p.id+' · '+p.name)+'<br><small>До врат · '+lengthText(distance(p,gate))+'</small></div>'+btn('go:'+p.id,'Взять курс')+'</div>').join('')+
         '<p>«Атлас» · G1 → B1, '+lengthText(distance(BY_ID.G1,BY_ID.B1.approach))+'. Приём стекла сейчас '+marketPrice(c,'B1','glass').sell+' CR. Цена может измениться в пути.</p>'
     }
-    const tools=(c.docked?btn('launch','Вылет','main'):'')+btn('chart','Карта')+btn('profiles','Профили')+btn('home','Меню')
+    const tools=(c.docked?btn('launch','Вылет','main')+btn('hold','Трюм'):'')+btn('chart','Карта')+btn('profiles','Профили')+btn('home','Меню')
     this.render(page,tabs,tools,message||(docked?'Стоянка · '+id+' / '+c.credits+' CR':'Связь · сделки только в доке'))
   }
   act(cmd){
     const [op,arg]=cmd.split(':'),g=this.g,c=g.campaign,h=this.hooks
     if(op==='tab'){this.tab=arg;this.refresh();return}
     if(op==='back'){if(c.docked){this.tab='expedition';this.refresh('Выберите вылет или карту.')}else this.close();return}
-    if(['home','chart','profiles','launch'].includes(op)){
+    if(['home','chart','profiles','launch','hold'].includes(op)){
       if(op==='home'||op==='launch'||!c.docked)this.close()
       h[op]?.()
       return

@@ -156,7 +156,7 @@ float stencil(vec2 p,float aa) {
 // assembly uniformly. A narrow glancing lobe travels over the metal fins.
 vec3 driveLight(vec3 base,vec3 viewR,float pixelSize){
   float t=drive.y,force=drive.x;
-  vec3 cool=exhaustTint*1.26;
+  vec3 cool=exhaustTint*.94;
   vec3 hot=pilotHull?vec3(1.22,1.45,1.91):vec3(1.71,.61,.23);
   vec3 normal=normalize(localN);
   vec3 glossy=normalize(transpose(mat3(modelMatrix))*transpose(mat3(viewMatrix))*viewR);
@@ -169,7 +169,7 @@ vec3 driveLight(vec3 base,vec3 viewR,float pixelSize){
     if(dot(u,u)>12.)continue;
     float d=length(u.xy);
     float rad=atan(u.y,u.x);
-    float flicker=.98+.04*sin(t*26.+engine.x*8.)+.03*cos(t*15.+engine.x);
+    float flicker=.985+.015*sin(t*5.+engine.x*8.);
     if(coat.a==4.&&d<.66){
       // Six ceramic injectors around a pilot light. Integrate the energy
       // of the pattern as the ports shrink below a pixel at tactical range.
@@ -177,13 +177,13 @@ vec3 driveLight(vec3 base,vec3 viewR,float pixelSize){
       float port=length(d*vec2(cos(theta),sin(theta))-vec2(.385,0.));
       float aa=.53*pixelSize/engine.w;
       float rim=exp(-abs(d-.585)*42.);
-      float mask=1.-smoothstep(.082-aa,.124+aa,port);
-      float halo=exp(-port*8.);
+      float mask=1.-smoothstep(.065-aa,.098+aa,port);
+      float halo=exp(-port*11.);
       float iris=exp(-abs(port-.148)*48.);
       float pilot=exp(-d*d*53.);
-      float intensity=.85+.32*force;
-      float detail=mix(mask*1.38+iris*.17,.72,smoothstep(.06,.24,aa));
-      return (hot*(pilot+detail)*intensity+cool*(.167+rim*.78+halo*1.45+pilot))*flicker;
+      float intensity=.55+.19*force;
+      float detail=mix(mask*1.12+iris*.17,.51,smoothstep(.06,.24,aa));
+      return (hot*(pilot*1.47+detail)*intensity+cool*(.049+rim*.56+halo*.8+pilot*.52))*flicker;
     }
     vec2 axis=u.xy/max(d,.001);
     vec3 delta=vec3(axis*.736,.24)-u;
@@ -193,8 +193,8 @@ vec3 driveLight(vec3 base,vec3 viewR,float pixelSize){
     float leak=exp(-abs(d-1.08)*6.-abs(u.z+.46)*6.);
     float window=exp(-abs(d-.77)*5.-abs(u.z+.04)*2.7);
     float occlusion=smoothstep(-2.7,-.04,u.z);
-    float flux=light*(.27+.44*force)/(1.+dot(delta,delta)*1.96);
-    spill+=cool*(flux*occlusion+leak*.267+window*.329)*flicker;
+    float flux=light*(.14+.24*force)/(1.+dot(delta,delta)*1.96);
+    spill+=cool*(flux*occlusion+leak*.093+window*.126)*flicker;
   }
   return base+spill;
 }

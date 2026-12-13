@@ -1,6 +1,7 @@
 import {validPuzzles} from './puzzles.js'
 import {validQuests} from './quests.js'
-import {berth} from './fleet.js'
+import {portAxis,portBeacon,portStation} from './sector.js'
+import {berth,shipSpec} from './fleet.js'
 import {validView} from './flight-camera.js'
 import {getLoadout,validInventory} from './inventory.js'
 import {validateWorld} from './simulation.js'
@@ -14,6 +15,17 @@ import {systems} from './systems.js'
 
 const VERSION=1
 export const SAVE_KEY='void-rift-campaign',PREVIOUS=SAVE_KEY+'-previous'
+
+// Only transform a parsed copy, never the live campaign or the raw backup.
+// The old four-length cruiser parked 13.9582 units behind the local beacon.
+export function migrateBerth(c){
+  const p=c?.world?.player
+  if(c?.docked!==true||!p||typeof c.ship!=='string'||(c.port!==undefined&&typeof c.port!=='string')||p.ship!==c.ship||shipSpec(c)?.classId!=='cruiser'||
+    p.vx!==0||p.vz!==0||!portStation(c.port)||!Number.isFinite(p.x)||!Number.isFinite(p.z))return
+  const dock=portBeacon(c.port),axis=portAxis(c.port)
+  if(Math.hypot(p.x-dock.x+axis.x*13.9582,p.z-dock.z+axis.z*13.9582)<=1e-6)
+    Object.assign(p,berth(c))
+}
 
 function validPilot(c){
   const p=c.world.player
@@ -55,6 +67,7 @@ function decode(raw){
       if(data.minerals===undefined)data.minerals=[]
       if(data.previousTurrets===undefined)data.previousTurrets=null
     }
+    if(record?.version===VERSION)migrateBerth(record.data)
     if(record?.version===VERSION&&Number.isSafeInteger(record.sequence)&&record.sequence>0&&
        validProfile(record.data))return record
   }catch{}

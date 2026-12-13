@@ -1,15 +1,8 @@
 import * as T from 'three'
 import {patrolPose} from './patrol.js'
 
-// Full local length/beam and conservative sphere around the pilot point.
-// Keep the latter asymmetric enough to include a long bow and cargo pods.
-const hullSize={scout:[6.2,6.1],frigate:[7.9,5.6],corvette:[7.2,6.2],cruiser:[10.2,6.2]}
-const outlines={
-  scout:[[0,-.85],[.35,-1],[.29,-.36],[1,-.27],[.69,.53],[.27,.35],[0,.79]],
-  frigate:[[0,-1],[.31,-.47],[.84,-.56],[1,.04],[.48,.39],[.29,.66],[0,.73]],
-  corvette:[[0,-.58],[.59,-1],[.82,-.67],[1,.11],[.89,.71],[.38,.63],[0,.75]],
-  cruiser:[[0,-1],[.27,-.85],[.53,-.68],[.89,-.45],[1,.13],[.8,.47],[.39,.27],[0,.45]]
-}
+import {patrolProfiles} from './patrol-profiles.js'
+
 const ease=T.MathUtils.smoothstep
 const sphere=new T.Sphere(),projection=new T.Matrix4()
 export function cameraFrustum(camera,target=new T.Frustum()){
@@ -22,7 +15,7 @@ export function inFrame(frustum,p){
 }
 const direction=new T.Vector3()
 export function screenSpan(camera,height,body,pose=body){
-  const [length,width]=hullSize[body.classId]??[7,6]
+  const {length,beam:width}=patrolProfiles[body.classId]??{length:7,beam:6}
   const s=Math.sin(pose.angle),c=Math.cos(pose.angle)
   const projected=(dx,dz)=>{
     direction.set(pose.x+dx,0,pose.z+dz).project(camera)
@@ -41,22 +34,39 @@ export function detailLevel(pixels,retained){
 // One instanced batch per silhouette. Colours in the three channels of
 // instanceColor encode transition, deck detail and actual drive activity.
 function silhouettes(kind){
-  const vertices=[],tones=[],outline=outlines[kind],long=kind==='cruiser'?7.1:kind==='frigate'?5.1:3.8
+  const vertices=[],tones=[],profile=patrolProfiles[kind]
   function face(tone,...points){
     for(const [x,z,y=0] of points){
-      vertices.push(x*3,y,z*long)
+      vertices.push(x,y,z)
       tones.push(tone)
     }
   }
-  for(const s of [-1,1]){
-    for(let i=1;i<outline.length;i++){
-      const a=outline[i-1],b=outline[i]
-      face(i%2,[0,0,.88],[s*a[0],a[1]],[s*b[0],b[1]])
+  // Draw each adjacent pair as its own convex strip. A fan from the
+  // centre would bridge the open bays in the cruiser and scout.
+  function strip(rows,sign,tone){
+    if(!rows)return
+    let previous
+    for(const [z,w,,h,x=0] of rows){
+      const a=[x*sign-w,z,h*.55],b=[x*sign+w,z,h]
+      if(previous){
+        face(tone,previous[0],previous[1],a)
+        face(tone,a,previous[1],b)
+      }
+      previous=[a,b]
     }
-    face(2,[0,-.62,.69],[s*.26,.13,.85],[0,.42,.66])
-    const stern=outline.at(-1)[1]-.11
-    face(3,[.31*s,stern,.39],[0,stern,.32],[.18*s,stern+.44,.03])
   }
+  strip(profile.core,1,0)
+  for(const s of [-1,1]){
+    strip(profile.wing,s,1)
+    strip(profile.bridge,s,0)
+    strip(profile.aft,s,0)
+  }
+  for(const [x,y,z,r] of profile.drives){
+    const end=z+.068*r
+    face(3,[x-r,end,y],[x+r,end,y],[x,end-1.7*r,y+r])
+  }
+  const prow=profile.core[0][0]*.78
+  face(2,[0,prow,.71],[-.27,.22,.87],[.27,.22,.87])
   const geo=new T.BufferGeometry()
   geo.setAttribute('position',new T.Float32BufferAttribute(vertices,3))
   geo.setAttribute('tone',new T.Float32BufferAttribute(tones,1))
@@ -90,7 +100,7 @@ export class Traffic extends T.Group{
   ink=new T.Color()
   constructor(){
     super()
-    this.batches=Object.fromEntries(Object.keys(hullSize).map(k=>[k,silhouettes(k)]))
+    this.batches=Object.fromEntries(Object.keys(patrolProfiles).map(k=>[k,silhouettes(k)]))
     const geo=new T.BufferGeometry()
     for(const [k,n] of [['position',3],['energy',2]])geo.setAttribute(k,
       new T.BufferAttribute(new Float32Array(160*n),n).setUsage(T.DynamicDrawUsage))

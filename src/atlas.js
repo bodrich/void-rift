@@ -1,3 +1,4 @@
+import {railDrop} from './port-routes.js'
 import {CivilianScene} from './civilian-scene.js'
 import * as T from 'three'
 import {cladding,gate,station,wreck,rescueTug} from './landmarks.js'
@@ -14,21 +15,23 @@ export class Atlas extends T.Group{
   constructor(game,orbit,map){
     super()
     this.civilians=new CivilianScene(this)
+    this.rings=orbit.station
     const metal=this.metal=cladding(orbit.clock)
+    const ports=cladding(orbit.clock,true)
     for(const o of game.points){
       if(o.type==='patrol'||o.type==='field')continue
       const group=new T.Group()
       group.position.set(o.x,o.type==='station'&&o.id!=='B2'?-8:0,o.z)
       this.add(group)
       const animate=o.type==='gate'?gate(group,metal,map):
-        o.type==='station'?station(group,metal,map,o.id):wreck(group,metal,map,o)
+        o.type==='station'?station(group,ports,map,o.id):wreck(group,metal,map,o)
       this.landmarks.push({group,animate,id:o.id})
     }
     const box=new T.BufferGeometry().setFromPoints([[-1,-1],[1,-1],[1,1],[-1,1]].map(
       ([x,z])=>new T.Vector3(x*BOUNDS.x,0,z*BOUNDS.z)))
     const edge=this.edge=new T.LineLoop(box,new T.LineDashedMaterial({color:0xff853c,transparent:true,opacity:.74,dashSize:.6,gapSize:.41}))
     edge.computeLineDistances();this.add(edge)
-    this.tug=rescueTug(this,metal,map)
+    this.tug=rescueTug(this)
     this.tug.visible=false
     // A fixed set of eight surface meshes and eight corresponding hulls
     // serves every field. Fine fragments share one draw per field.
@@ -60,8 +63,8 @@ export class Atlas extends T.Group{
       this.landmarks.push({id:field.id,group:mesh})
     }
   }
-  deckLights(p,t){
-    const station=STATIONS.find(o=>distance(p,o.approach)<22)
+  deckLights(game,t){
+    const station=STATIONS.find(o=>(!game.remote||game.locations.has(o.id))&&distance(game.player,o.approach)<22)
     if(!station)return
     const axis=portAxis(station.id),dock=station.approach
     const lights=rayState.localLights.value
@@ -70,16 +73,16 @@ export class Atlas extends T.Group{
       if(lamp.w)continue
       const dx=i<2?-3.2:1.8,dz=i%2?2.98:-2.98
       const x=dock.x+axis.x*dx-axis.z*dz,z=dock.z+axis.z*dx+axis.x*dz
-      const pulse=.5+.5*Math.sin(x*1.31-t*3.4)
-      lamp.set(x,-.27,z,.68+.45*pulse)
+      const pulse=.5+.5*Math.sin((dx-8)*1.31-t*3.4)
+      lamp.set(x,-1.89-railDrop(8-dx),z,.60+.38*pulse)
       rayState.lightTint.value[index].setHex(i===2?0xff347f:0x16cfff)
     }
   }
-  update(game,camera,time,photo=false){
-    this.civilians?.update(game)
+  update(game,camera,time,photo=false,height=720){
     const p=game.player,eye=camera.position
     const focus=photo?eye:p
     const planes=cameraFrustum(camera,this.planes)
+    this.civilians?.update(game,camera,planes,height)
     // Long lenses on capital ships can sit several kilometres behind the
     // play area. Keep nearby obstacles and navigation markers in that shot.
     const visibleDistance=o=>Math.min(distance(eye,o),distance(focus,o))
@@ -102,7 +105,14 @@ export class Atlas extends T.Group{
       // distance cutoffs. Keep its full envelope including the upper mast.
       const site=BY_ID[id]
       group.visible=id==='G1'||inFrame(planes,{...group.position,r:animate?site.r*3+8:site.r*2.3+27})
-      if(group.visible&&animate)animate(time,d,game,game.locations?.get(id)??game.points.find(o=>o.id===id))
+      if(site.type==='station'){
+        // Retarget prebuilt variants even when the arrival camera faces away.
+        const point=game.locations?.get(id)??site
+        if(group.visible||group.userData.activePort!==point.id){
+          const lod=animate(time,d,game,point,camera,height)
+          if(id==='B2')this.rings.userData.detail(lod,group.userData.pixels)
+        }
+      }else if(group.visible&&animate)animate(time,d,game,game.locations?.get(id)??game.points.find(o=>o.id===id))
     }
     for(const mesh of this.stones.values()){
       const d=visibleDistance(mesh.position)
@@ -116,7 +126,7 @@ export class Atlas extends T.Group{
     this.tug.visible=game.towHeight!=null
     if(this.tug.visible){
       this.tug.position.set(p.x,game.towHeight,p.z)
-      if(p.vx||p.vz)this.tug.rotation.y=Math.atan2(-p.vx,-p.vz)
+      if(p.vx||p.vz)this.tug.rotation.y=Math.atan2(p.vx,p.vz)
     }
   }
 }

@@ -1,3 +1,4 @@
+import {capitalFrame} from './hull-catalog.js'
 import {shipSpec} from './fleet.js'
 // Equipment meshes use the same fabrication tools and brushed metal finish
 // as the pressure hull. Dimensions are in local (unscaled) ship coordinates.
@@ -241,7 +242,7 @@ export function addFittings(b,loadout){
     }
     if(nozzles===8){
       b.box(side*.823,0,4.978,1.411,.855,.312,titanium)
-      b.box(side*(shipSpec(loadout).scale>=4?2.08:2.298),0,5.123,1.563,.89,.526,iron)
+      b.box(side*(capitalFrame(shipSpec(loadout))?2.08:2.298),0,5.123,1.563,.89,.526,iron)
     }
   }
 }
