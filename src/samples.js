@@ -23,7 +23,7 @@ const transients=new Promise(resolve=>{
 
 // CC0 samples by Kenney and Synth-thetic. See docs/sound.md for sources.
 // Keep the synthesized layer available even on browsers without Vorbis.
-const sources=import.meta.glob(['./audio/*.ogg','!./audio/laser*.ogg','!./audio/forceField*.ogg'],{eager:true,query:'?url',import:'default'})
+const sources=import.meta.glob('./audio/*.ogg',{eager:true,query:'?url',import:'default'})
 const records=Object.entries(sources).map(([path,url])=>{
   // Request each asset once, before a flight can visit its first landmark.
   const bytes=fetch(url).then(res=>res.ok?res.arrayBuffer():null).catch(()=>null)

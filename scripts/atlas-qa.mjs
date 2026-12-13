@@ -1,5 +1,5 @@
 // Local Vite only. The test bridge is added to this tab's response in memory.
-// Run each scenario with a fresh browser context. See docs/atlas-validation.md.
+// Run each scenario with a fresh browser context.
 import assert from 'node:assert/strict'
 import {pathToFileURL} from 'node:url'
 import {mkdir,writeFile,mkdtemp,unlink,rmdir} from 'node:fs/promises'
