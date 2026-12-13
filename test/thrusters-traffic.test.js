@@ -77,7 +77,7 @@ function viewAt(p,w,h,inclination,range,bearing=0){
 test('S1 to R3, the same remote patrol remains visible during the entire transition to local simulation',()=>{
   const g=world(),p=g.player,e=g.groupsById.R3.members[0],traffic=new Traffic()
   const contact=(distance(START,e)-44-p.extent-e.sensorReach)*20
-  for(let m=0;m<=358;m++){
+  for(let m=Math.floor(contact)-179;m<=contact+179;m++){
     const f=m/(distance(START,e)*20)
     p.x=START.x+(e.x-START.x)*f;p.z=START.z+(e.z-START.z)*f
     g.populate()
@@ -137,12 +137,12 @@ test('V01–V03 distant port, ruins, field debris and rock stay visible across t
   rock.position.set(q.x,0,q.z)
   rock.scale.setScalar(q.r)
   atlas.stones.set(q.id,rock)
-  for(const [target,x,z] of [
-    [atlas.landmarks[0].group,106.25,159],[atlas.landmarks[1].group,-201.25,-156],
-    [atlas.landmarks[2].group,-53.25,2],[rock,q.x+180,q.z]
+  for(const [target,dx] of [
+    [atlas.landmarks[0].group,267],[atlas.landmarks[1].group,-270],
+    [atlas.landmarks[2].group,126],[rock,180]
   ]){
     for(const offset of [-.025,.025]){
-      Object.assign(p,{x:x+offset,z})
+      Object.assign(p,{x:target.position.x+dx+offset,z:target.position.z})
       const check=range=>Atlas.prototype.update.call(atlas,g,viewAt(p,1280,720,79,range).camera,0)
       check(53)
       assert.ok(target.visible)

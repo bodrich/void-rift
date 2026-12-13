@@ -1,4 +1,5 @@
 import {clamp,distance} from './flight.js'
+import {chartPosition,WEATHER_CENTRES} from './sector.js'
 import {gap} from './quest-signals.js'
 import {at,freeSpace,materials,purchaseGoods,sellGoods,marketPrice} from './trade.js'
 import {postFinance} from './finance.js'
@@ -68,14 +69,15 @@ function missionRoute(g,side){
     return [target('SF1','Отражение I · Фар',a.x+6,a.z-21),
       target('SF2','Отражение II · Лин',a.x-16,a.z+13),
       target('SF3','Отражение III · ночная дуга',b.x-11,b.z+23),
-      target('SF4','Провести картографов · '+routeLabel('solveig',side),56+(side?20:-20),-85),
+      target('SF4','Провести картографов · '+routeLabel('solveig',side),WEATHER_CENTRES.SA1.x+(side?20:-20),WEATHER_CENTRES.SA1.z),
       find('SB2')]
   }
   if(g.campaign.system==='cinnabar'){
     const a=find('KY1')
     if(!a)return []
-    const legs=side?[target('KF1','Холодный створ',a.x+18,a.z-19),target('KF2','Ремонтная ферма · охлаждение',-118,64)]:
-      [target('KF3','Затишье между лунами',-96,104)]
+    const farm=chartPosition(-118,64)
+    const legs=side?[target('KF1','Холодный створ',a.x+18,a.z-19),target('KF2','Ремонтная ферма · охлаждение',farm.x,farm.z)]:
+      [target('KF3','Затишье между лунами',WEATHER_CENTRES.KA1.x,WEATHER_CENTRES.KA1.z)]
     return [...legs,find('KB2')]
   }
   return []

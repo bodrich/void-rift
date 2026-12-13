@@ -43,12 +43,12 @@ test('25.1 | S1 to B2 uses simulation controls and stops before docking',()=>{
   const g=sector(),port=g.points.find(o=>o.id==='B2')
   assert.ok(engage(g,null))
   assert.equal(engage(g,port),'')
-  for(let i=0;i<3600&&g.autopilot;i++)g.step(1/120,assist(g,{}))
+  for(let i=0;i<60*120&&g.autopilot;i++)g.step(1/120,assist(g,{}))
   assert.equal(g.autopilot,null)
   assert.ok(approach(g)?.allowed)
   assert.ok(!g.campaign.docked)
   assert.ok(Math.hypot(g.player.vx,g.player.vz)<.51)
-  assert.ok(g.time>10)
+  assert.ok(g.time>40&&g.time<50)
 })
 test('25.1 | weather confirmation, bypasses and immediate manual control',()=>{
   const g=sector(),p=g.player,o={type:'pin',id:'M1',x:p.x+50,z:p.z}

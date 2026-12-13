@@ -1,8 +1,10 @@
-// The chart is 905 × 1280 at 10 metres per source pixel. Coordinates below
-// are in that chart's frame. All exported positions are in simulation units.
+// The 905 × 1280 chart now spans 30 metres per source pixel. Scale only
+// chart coordinates and bounds. Local offsets and radii stay in game units.
 import {clamp,distance} from './flight.js'
 
-export const BOUNDS=Object.freeze({x:246.25,z:340})
+export const CHART_SCALE=3
+export const chartPosition=(x,z)=>({x:x*CHART_SCALE,z:z*CHART_SCALE})
+export const BOUNDS=Object.freeze(chartPosition(246.25,340))
 // Independent streams keep the same encounter reproducible across a
 // reload regardless of the number of particles, shots or music cues.
 export function encounterRandom(seed,key){
@@ -15,7 +17,7 @@ export function encounterRandom(seed,key){
     return ((x^(x>>>14))>>>0)/4294967296
   }
 }
-const chart=(u,v)=>({x:(u-452.5)/2,z:(v-640)/2})
+const chart=(u,v)=>chartPosition((u-452.5)/2,(v-640)/2)
 const offset=(p,x,z)=>({x:p.x+x,z:p.z+z})
 export const START={id:'S1',...chart(160,455)}
 const patrols=[
@@ -25,25 +27,27 @@ const patrols=[
 ].map(([u,v,scouts,heavies,axis],i)=>({
   id:'R'+(i+1),type:'patrol',name:'Патруль '+(i+1),...chart(u,v),scouts,heavies,axis,r:9
 }))
+// Derive the unit axes before adding large chart coordinates. Subtracting
+// the beacon from its station can round a 40 m/s approach over the limit.
+const portAxes=[[1,-1],[1,0],[-1,1],[1,1]].map(([x,z])=>{
+  const d=Math.hypot(x,z)
+  return {x:x/d,z:z/d}
+})
 export const STATIONS=[
   [726,85,'Дозор'],[381,421,'Атлас'],[131,958,'Литейная'],[761,1156,'Меридиан']
 ].map(([u,v,name],i)=>({
   id:'B'+(i+1),type:'station',name,...chart(u,v),safe:i===1?25:14,r:i===1?10:7
 }))
-export const DOCK=offset(STATIONS[1],-8,0)
-STATIONS[1].approach=DOCK
 // A single approach point drives the chart, coupler, geometry and salvage.
-for(const [index,x,z] of [[0,-1,1],[2,1,-1],[3,-1,-1]]){
-  const p=STATIONS[index],d=8*Math.SQRT1_2
-  p.approach=offset(p,d*x,d*z)
+for(const [i,p] of STATIONS.entries()){
+  const {x,z}=portAxes[i]
+  p.approach=offset(p,-8*x,-8*z)
 }
+export const DOCK=STATIONS[1].approach
 export const localStation=id=>({SB1:'B1',KB1:'B1',SB2:'B3',KB2:'B3'})[id]??id
 export const portStation=(id='B2')=>STATIONS.find(s=>s.id===localStation(id))
 export const portBeacon=id=>portStation(id).approach
-export const portAxis=id=>{
-  const s=portStation(id)
-  return {x:(s.x-s.approach.x)/8,z:(s.z-s.approach.z)/8}
-}
+export const portAxis=id=>portAxes[STATIONS.indexOf(portStation(id))]
 export const rescuePort=c=>({solveig:'SB1',cinnabar:'KB1'})[c.system]??'B2'
 
 // The vector (dx,dz) defines an open, traversable diameter of the field.
@@ -74,6 +78,10 @@ const ruins=[
 export const GATE={id:'G1',type:'gate',name:'Варп-врата',...chart(379,735),r:30,inner:21.25}
 export const POINTS=[...patrols,...STATIONS,...fields,...ruins,GATE]
 export const BY_ID=Object.fromEntries(POINTS.map(p=>[p.id,p]))
+export const WEATHER_CENTRES={
+  A1:chart(749,937),SA1:chartPosition(56,-85),
+  KA1:chartPosition(-96,104),KA2:chartPosition(-101,43)
+}
 
 function segmentGap(a,b,p){
   const x=b.x-a.x,z=b.z-a.z

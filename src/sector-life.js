@@ -1,4 +1,4 @@
-import {BY_ID,BOUNDS,encounterRandom} from './sector.js'
+import {BY_ID,BOUNDS,WEATHER_CENTRES,encounterRandom} from './sector.js'
 import {distance,heading,clamp,turn,surface} from './flight.js'
 import {clearance} from './guidance.js'
 import {scrap} from './cargo.js'
@@ -51,8 +51,8 @@ export function initLife(g){
   const c=g.campaign
   const l=c.life??={reputation:blank(),discounts:blank(),reasons:{},decisions:{},
     next:0,misses:0,roll:0,number:0,last:-1,flights:routes.map((_,i)=>vessel(i)),deliveries:[],reports:[],radio:[],
-    zones:[phenomenon('A1',0,BY_ID.P6.x-35,BY_ID.P6.z+2),phenomenon('SA1',1,56,-85,'solveig'),
-      phenomenon('KA1',0,-96,104,'cinnabar'),phenomenon('KA2',3,-101,43,'cinnabar')]}
+    zones:[['A1',0,'atlas'],['SA1',1,'solveig'],['KA1',0,'cinnabar'],['KA2',3,'cinnabar']]
+      .map(([id,kind,system])=>phenomenon(id,kind,WEATHER_CENTRES[id].x,WEATHER_CENTRES[id].z,system))}
   g.reputation=(...args)=>reputation(c,...args)
   g.driftAt=(p,t,dt)=>drift(g.anomalies,p,t,dt)
   g.civilians=g.remote?[]:l.flights

@@ -67,6 +67,9 @@ test('ruin dwell and spatial filtering follow the ship through one world',()=>{
   wait(c,4.9,'A2');assert.equal(c.theme,'C1')
   wait(c,.3,'A2');assert.equal(c.theme,'A2')
   g.player={...BY_ID.B4,x:BY_ID.B4.x+10,z:BY_ID.B4.z+12}
+  assert.deepEqual(nearSources(g,0).map(entry=>entry.o.id),['B4'])
+  // Place a second source in earshot to check both stereo channels.
+  g.points=[BY_ID.B4,{...BY_ID.Y9,x:BY_ID.B4.x+23,z:BY_ID.B4.z+26.5}]
   const before=nearSources(g,0),after=nearSources(g,Math.PI)
   assert.equal(before.length,2)
   for(const [i,entry] of before.entries()){

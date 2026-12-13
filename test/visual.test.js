@@ -7,7 +7,7 @@ import {plan} from '../src/quest-steps.js'
 import {dialLayout} from '../src/dial.js'
 import {box,overlaps,placePin} from '../src/hud-layout.js'
 import {chartLabels} from '../src/chart-labels.js'
-import {BOUNDS,POINTS,START} from '../src/sector.js'
+import {BOUNDS,CHART_SCALE,POINTS,START} from '../src/sector.js'
 import {riskRadius,risks} from '../src/course.js'
 import {buyCard,offers} from '../src/shop.js'
 import {createCampaign} from '../src/inventory.js'
@@ -16,7 +16,7 @@ import {FLEET} from '../src/fleet.js'
 test('sector labels fit compact charts without covering symbols or each other',()=>{
   for(const [width,height] of [[320,295],[375,245],[350,276],[390,479]]){
     const u=Math.min((width-44)/BOUNDS.x,(height-42)/BOUNDS.z)/2
-    const position=({x,z,id})=>({x:width/2+x*u,y:height/2+z*u,r:id==='B2'?15:Math.max(7,u*16),id})
+    const position=({x,z,id})=>({x:width/2+x*u,y:height/2+z*u,r:id==='B2'?15:Math.max(7,u*CHART_SCALE*16),id})
     const points=POINTS.map(position)
     const reserved=[...points,{...position(START),r:10},{x:24,y:height-23,r:22}]
     const label=chartLabels(width,height,10,reserved)

@@ -311,9 +311,9 @@ function face(g,angle){
   const p=g.player
   for(let i=0;i<2200;i++){
     const delta=turn(p.angle,angle)
-    if(Math.abs(delta)<.003&&!p.omega)return
+    if(Math.abs(delta)<.001&&!p.omega)return
     const coast=p.omega*Math.abs(p.omega)/(2*2.52*p.yawRate)
-    const steer=Math.abs(delta-coast)<.002?0:Math.sign(delta-coast)
+    const steer=Math.abs(delta-coast)<.0007?0:Math.sign(delta-coast)
     g.step(dt,{steer,brake:true})
   }
   assert.fail('Unable to align '+p.ship)
@@ -322,7 +322,8 @@ function fly(g,goal){
   const p=g.player
   face(g,heading(p,goal))
   let stopping=false
-  for(let i=0;i<4000;i++){
+  const limit=(distance(p,goal)/(7.55*p.loadout.engine.speed)+10)/dt
+  for(let i=0;i<limit;i++){
     const speed=Math.hypot(p.vx,p.vz)
     const d=distance(p,goal)
     if(stopping&&!speed){
@@ -417,11 +418,13 @@ test('starter flies S1 → B2 then leaves for R6 and returns to B2 to install a 
 
 test('dreadnought reaches the R8 perimeter from its outer pier through G1 and returns intact',t=>{
   const c=rig('dreadnought'),g=launch(c)
-  const north={x:GATE.x,z:GATE.z-65},south={x:GATE.x,z:BY_ID.R8.z}
+  const north={x:GATE.x,z:GATE.z-65},south={x:GATE.x,z:GATE.z+65}
   fly(g,north)
   clearPatrol(g,'R8')
   fly(g,south)
+  fly(g,BY_ID.R8)
   assert.ok(distance(g.player,BY_ID.R8)<8)
+  fly(g,south)
   fly(g,north)
   assert.equal(dock(g).ship,'dreadnought')
   t.diagnostic('B2 → G1 → R8 → G1 → B2 '+g.time.toFixed(2)+' s')
@@ -521,8 +524,8 @@ test('36 · old named ships retain fittings on both sides of a B2 transfer',()=>
     if(key==='flight'){
       assert.equal(g.player.hp,c.world.player.hp)
       assert.equal(g.player.engines[0].hp,g.player.engines[0].max-10)
-      assert.equal(g.player.x,54)
-      assert.equal(g.player.z,-37)
+      assert.equal(g.player.x,BY_ID.Y4.x-6.25)
+      assert.equal(g.player.z,BY_ID.Y4.z+9)
       Object.assign(g.player,berth(c),{angle:Math.PI/2,vx:0,vz:0})
       g.player.x-=4
       assert.ok(approach(g).allowed)

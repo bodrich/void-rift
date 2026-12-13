@@ -4,7 +4,7 @@ import {shipSpec,berth,HULLS,FLEET} from './fleet.js'
 import {Battle,hull,pilotHull} from './battle.js'
 import {distance,heading,clamp,turn,intercept,integrate,surface} from './flight.js'
 import {portAxis} from './sector.js'
-import {POINTS,STATIONS,BOUNDS,START,DOCK,GATE,Obstacles,createRocks} from './sector.js'
+import {POINTS,STATIONS,BOUNDS,CHART_SCALE,START,DOCK,GATE,Obstacles,createRocks} from './sector.js'
 import {jetsAt,covers} from './flight.js'
 import {bindWatches,validWatch,createWatch} from './watch.js'
 import {cancelOrders,freshContact,tickOrders,orderedFlight,finishMember,requestPassage,settle,outbound} from './patrol-orders.js'
@@ -223,7 +223,7 @@ function validGroups(groups){
 }
 
 export function validateWorld(world){
-  if(!world||!validSignals(world.signals)||!nonnegative(world.time)||!integer(world.kills)||!nonnegative(world.resultTime)||
+  if(world?.chartScale!==CHART_SCALE||!validSignals(world.signals)||!nonnegative(world.time)||!integer(world.kills)||!nonnegative(world.resultTime)||
     !['','lost'].includes(world.end))return false
   const {player:p,groups,points}=world
   if(!p||p.ship!==undefined&&(typeof p.ship!=='string'||!Object.hasOwn(HULLS,p.ship)))return false
@@ -275,7 +275,7 @@ export class SectorBattle extends Battle{
   snapshot(){
     const p=this.player
     return this.campaign.world={
-      time:this.time,kills:this.kills,end:this.end,resultTime:this.resultTime,
+      chartScale:CHART_SCALE,time:this.time,kills:this.kills,end:this.end,resultTime:this.resultTime,
       signals:structuredClone(this.signals),
       player:{...record(p,motion),ship:p.ship,boost:p.boost,primary:subset(p.primary,[...gunFields,'overheated']),
         ...(p.primaries[1]?{secondary:subset(p.primaries[1],[...gunFields,'overheated'])}:{})},

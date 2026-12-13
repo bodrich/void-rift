@@ -23,18 +23,19 @@ function memory(){
   }}
 }
 
-test('a fresh chart conceals ruins, exposes the R6 shortcut and estimates the flight to a berth',()=>{
+test('a fresh chart conceals ruins, distinguishes R6 from the Y5 course and estimates the flight to a berth',()=>{
   const g=sector(),p=g.player
   assert.equal(title(BY_ID.P3),'Неизвестный сигнал')
   assert.equal(title({...BY_ID.P3,visited:true}),BY_ID.P3.name)
   assert.equal(waypoint(BY_ID.B2),DOCK)
-  assert.ok(Math.abs(eta(p,BY_ID.B2)-16)<.15)
+  assert.ok(Math.abs(eta(p,BY_ID.B2)-45.6)<.15)
   assert.ok(eta(p,DOCK)<eta(p,BY_ID.B2))
   const short=eta(p,{x:p.x+1,z:p.z})
   assert.ok(short>0&&short<1)
   assert.equal(eta({...p,vx:-4},DOCK),null)
   assert.ok(eta({...p,overdrive:true},DOCK)<eta(p,DOCK))
-  assert.deepEqual(risks(DOCK,waypoint(BY_ID.Y5),g.points).map(o=>o.id),['R6'])
+  assert.deepEqual(risks(DOCK,BY_ID.R6,g.points).map(o=>o.id),['R6'])
+  assert.deepEqual(risks(DOCK,waypoint(BY_ID.Y5),g.points),[])
   assert.equal(risks(START,DOCK,g.points).length,0)
   assert.equal(risks(START,waypoint(BY_ID.Y5),g.points).length,0)
   assert.equal(boundary(START),'')

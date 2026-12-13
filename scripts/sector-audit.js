@@ -18,6 +18,7 @@ export const links=routes.flatMap(route=>{
   return ids.slice(1).map((id,i)=>[ids[i],id])
 })
 export const engines=['quad','twin','octa']
+export const legLimit=60
 const dt=1/120
 function loadout(engine){
   const fit=createFit()
@@ -36,7 +37,7 @@ export function graph(){
       edges.push({from:p.id,to:q.id,d,seconds})
       for(const [x,y] of [[p,q],[q,p]]){
         if(!nearest[x.id]||nearest[x.id].d>d)nearest[x.id]={adjacent:y.id,d,seconds}
-        if(seconds<=20)(adjacent[x.id]??=[]).push(y.id)
+        if(seconds<=legLimit)(adjacent[x.id]??=[]).push(y.id)
       }
     }
   }
@@ -63,7 +64,7 @@ export function flights(){
       p.bounds=BOUNDS
       const before=performance.now()
       let steps=0,brake=false,speed=0,collisions=0
-      while(steps<25/dt){
+      while(steps<(legLimit+5)/dt){
         brake||=distance(p,end)<=speed*speed/16.6
         integrate(p,dt,1,0,0,brake,false)
         for(const o of terrain.query(p.previous,p,3.4))if(resolve(p,o))collisions++
@@ -112,13 +113,13 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   assert.equal(edges.length,496)
   assert.equal(reachable.size,32)
   assert.equal(rows.length,186)
-  assert.ok(rows.every(r=>r.error<=1&&r.speed<=.1&&!r.collisions&&r.seconds<=20))
+  assert.ok(rows.every(r=>r.error<=1&&r.speed<=.1&&!r.collisions&&r.seconds<=legLimit))
   console.log('# Контрольный полёт по сектору «Атлас»\n')
   console.log('Измерено в Node.js '+process.version+' ('+process.platform+' / '+process.arch+
     ') командой `node scripts/sector-audit.js`. Шаг физики 1/120 с. Прогоны без графики и звука.\n')
   console.log('## Связность\n')
   console.log('Проверены все '+edges.length+' пар по центрам. Из B2 на «Орбите» доступны '+reachable.size+
-    ' метки по цепочке перелётов до 20 с.\n')
+    ' метки по цепочке перелётов до '+legLimit+' с.\n')
   console.log('| Метка | Ближайшая | Метры | Расчёт, с |\n|---|---|---:|---:|')
   for(const p of POINTS){
     const n=nearest[p.id]

@@ -8,7 +8,7 @@ import {systemName} from './save-vault.js'
 import {legend,waypoint,title,lengthText,eta,risks,riskRadius} from './course.js'
 import {coupler} from './fleet.js'
 import {chartLabels,separateTraffic} from './chart-labels.js'
-import {BOUNDS,START} from './sector.js'
+import {BOUNDS,CHART_SCALE,START} from './sector.js'
 import {clamp,distance} from './flight.js'
 import {surveyed} from './mining.js'
 import {patrolSummary} from './patrol.js'
@@ -221,7 +221,7 @@ export class Chart {
   zoom(factor,x,y){
     const b=this.plot.getBoundingClientRect()
     const mult=this.scale
-    this.scale=clamp(mult*factor,1,14)
+    this.scale=clamp(mult*factor,1,14*CHART_SCALE)
     if(x!=null){
       this.cx+=(x-b.left-b.width/2)*(1-mult/this.scale)/this.unit
       this.cz+=(y-b.top-b.height/2)*(1-mult/this.scale)/this.unit
@@ -310,7 +310,8 @@ export class Chart {
     if(g.target&&!points.includes(g.target)){const ix=points.findIndex(o=>o.id===g.target.id);if(ix!==-1)points[ix]=g.target;else points.push(g.target)}
     if(this.selected&&!points.includes(this.selected))this.card(g.target)
     const {selected}=this
-    const grid=u*(this.scale>3?10:50)
+    const gridUnits=this.scale>3*CHART_SCALE?10:this.scale>3?50:50*CHART_SCALE
+    const grid=u*gridUnits
     let s=`<defs><pattern id="grid" width="${grid}" height="${grid}" x="${X(0)}" y="${Y(0)}" patternUnits="userSpaceOnUse">
       <path d="M0 ${grid}V0H${grid}" fill="none" stroke="#63caff3a"/><circle r="1.8" fill="#8cedff99"/></pattern></defs>
       <rect width="100%" height="100%" fill="url(#grid)"/>
@@ -355,9 +356,10 @@ export class Chart {
       s+=path(p,dest,'#ffcf7c','8 5')
       for(const actor of task.row.convoy?.actors??[])s+=ring(actor,6,'#ffcf7c')
     }
-    const size=clamp(u*1.21,.54,1.28),font=clamp(u*13,10,Math.max(12,Math.min(20,h*.018)))
+    const symbolUnit=u*CHART_SCALE
+    const size=clamp(symbolUnit*1.21,.54,1.28),font=clamp(symbolUnit*13,10,Math.max(12,Math.min(20,h*.018)))
     plot.style.setProperty('--label-size',font+'px')
-    const radius=clamp(u*16,7,13)
+    const radius=clamp(symbolUnit*16,7,13)
     this.locations=points.map(o=>({o,x:X(o.x),y:Y(o.z),r:o===selected||o===g.target?15:radius}))
     separateTraffic(this.locations,w,h)
     for(const {origin,x,y} of this.locations)if(origin)s+=`<path d="M${origin.x} ${origin.y}L${x} ${y}" stroke="#a9dfff" stroke-dasharray="2 2" opacity=".7"/>`
@@ -392,7 +394,7 @@ export class Chart {
     const a=180-p.angle*180/Math.PI
     s+=path(p,{x:p.x+p.vx*4/u,z:p.z+p.vz*4/u},'#b4eeff')
     s+=`<g transform="translate(${X(p.x)} ${Y(p.z)}) rotate(${a})"><path d="M0 -27V0" stroke="white" stroke-dasharray="2 3"/><path d="M0 -10L6 6L0 3L-6 6Z" fill="white" stroke="#04213d" stroke-width="1.5"/></g>
-      <g transform="translate(14 ${h-18})"><path stroke="#8deaff" d="M0 -4V0H${grid}V-4" fill="none"/><text y="-8" fill="#bde7ff">${this.scale>3?'200 м':'1 км'}</text></g>`
+      <g transform="translate(14 ${h-18})"><path stroke="#8deaff" d="M0 -4V0H${grid}V-4" fill="none"/><text y="-8" fill="#bde7ff">${gridUnits<50?gridUnits*20+' м':gridUnits/50+' км'}</text></g>`
     if(this.pickPin)s+=ring(this.pickPin.x!=null?this.pickPin:p,10,'#bcffdd')
     s+=questLayer(this,{X,Y,path,ring})
     plot.innerHTML=s

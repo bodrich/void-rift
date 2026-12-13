@@ -1,5 +1,5 @@
 import {command,createWatch} from './watch.js'
-import {BOUNDS,GATE,STATIONS,encounterRandom} from './sector.js'
+import {BOUNDS,CHART_SCALE,GATE,STATIONS,encounterRandom} from './sector.js'
 import {patrolPose} from './patrol.js'
 import {raiderAttack} from './patrol-combat.js'
 import {claimReward} from './economy.js'
@@ -9,6 +9,8 @@ import {heading,distance,integrate,turn,clamp,intercept,surface,covers} from './
 
 const keyPoint=o=>({x:o.x,z:o.z})
 const range=g=>g.type==='field'?g.r+38:45
+// Reinforcements travel between locations. A patrol's own chase stays local.
+const aidRange=g=>range(g)*CHART_SCALE
 const restricted=g=>!g||g.truceUntil||g.decoyUntil||!g.members.length
 const live=e=>e.engines.some(j=>j.hp>0)
 const crew=(g,id)=>g.members.find(e=>e.id===id)
@@ -155,7 +157,7 @@ function help(game,g){
   for(const other of game.groups){
     if(other===g||badAid(other)||other.state!=='patrol'||other.members.length<2||
       other.faction!==g.faction||game.questActive?.(other.id)||
-      distance(other,g)>range(other)+range(g)||distance(other,g.lastKnown)>range(other))continue
+      distance(other,g)>aidRange(other)+aidRange(g)||distance(other,g.lastKnown)>aidRange(other))continue
     for(const e of other.members){
       if(e.role==='hauler'||e.ticket.commander||e.ticket.aid||e.escort||e.quest||e.disabled||
         e.hp<e.max*.35||!live(e)||!clearSegment(game,e,g.lastKnown,e.r))continue
@@ -184,13 +186,13 @@ function signal(game,g,dt){
   }
   if((call.time-=dt)>0)return
   delete w.call
-  helper.ticket.aid={to:g.id,generation:g.generation,...keyPoint(call),until:game.time+22}
+  helper.ticket.aid={to:g.id,generation:g.generation,...keyPoint(call),until:game.time+22*CHART_SCALE}
   alert(game,helper.id+' · Поддержка',g.id)
 }
 function assist(game,g,e,dt){
   const t=e.ticket,aid=t.aid,dest=game.groupsById[aid.to]
   if(!dest||game.safe||restricted(g)||restricted(dest)||dest.state!=='chase'||
-    dest.generation!==aid.generation||game.time>=aid.until||distance(e,g)>range(g)-1||
+    dest.generation!==aid.generation||game.time>=aid.until||distance(e,g)>aidRange(g)-1||
     g.state!=='patrol'||e.hp<=.35*e.max)aid.returning=true
   if(aid.returning){
     const q=patrolPose(g,e.index,game.time)
@@ -199,7 +201,7 @@ function assist(game,g,e,dt){
     return
   }
   const p=surface(game.player,e)
-  if(p.distance<26&&!game.blocked(e,p)&&distance(g,p)<range(g))raiderAttack(game,g,e,dt)
+  if(p.distance<26&&!game.blocked(e,p)&&distance(g,p)<aidRange(g))raiderAttack(game,g,e,dt)
   else seek(e,aid,dt)
 }
 function regroup(game,g,goal){

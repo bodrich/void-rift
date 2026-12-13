@@ -101,7 +101,7 @@ test('37 · old dreadnought crosses the contact boundary twice, including a came
   const contact=length-20*(44+p.extent+e.sensorReach)
   const r=28.8*p.scale/.505
   for(let i=0;i<=716;i++){
-    const m=Math.min(i,716-i),f=m/length,yaw=i*Math.PI/358
+    const m=Math.floor(contact)-179+Math.min(i,716-i),f=m/length,yaw=i*Math.PI/358
     p.x=START.x+(e.x-START.x)*f;p.z=START.z+(e.z-START.z)*f
     g.populate()
     camera.position.set(p.x+r*.574*Math.sin(yaw),r*.819,p.z+r*.574*Math.cos(yaw))

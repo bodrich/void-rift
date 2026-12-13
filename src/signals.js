@@ -1,4 +1,5 @@
 import {distance,heading,turn,clamp,surface} from './flight.js'
+import {chartPosition} from './sector.js'
 import {postFinance} from './finance.js'
 import {inAtlas,signalPoint} from './quest-signals.js'
 
@@ -10,7 +11,7 @@ export const dossiers=[
   {id:2,name:'Рефрен',reward:1800,hp:740,threshold:.25,level:'IV · наблюдение',theme:'Обратный хор',
     hints:['Два попадания в корабль с непрерывным следом рассеют отражения.','Пройдите три сектора по порядку. Корпус откроется на 8 с.','Найдите непрерывный след. Стреляйте в подсвеченный борт.']}
 ]
-const clearings=[[-178,-108],[-130,92],[38,84],[-114,-120]].map(([x,z],index)=>({x,z,index}))
+const clearings=[[-178,-108],[-130,92],[38,84],[-114,-120]].map(([x,z],index)=>({...chartPosition(x,z),index}))
 export const newSignals=()=>({won:[],attempts:[0,0,0],active:null})
 const point=p=>Number.isFinite(p?.x)&&Number.isFinite(p?.z)
 const count=n=>Number.isSafeInteger(n)&&n>=0

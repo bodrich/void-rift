@@ -1,4 +1,4 @@
-import {BOUNDS,BY_ID,START,DOCK,encounterRandom} from './sector.js'
+import {BOUNDS,BY_ID,START,DOCK,chartPosition,encounterRandom} from './sector.js'
 import {distance,intercept,toLocal,clamp,surface} from './flight.js'
 import {scrap,validScrap} from './cargo.js'
 import {Vector3,Euler} from 'three'
@@ -11,7 +11,7 @@ const sites={
   Y1:['cable'],Y3:['glass'],Y5:['cable'],Y6:['cable'],Y8:['cable'],Y9:['cable'],G1:['prism'],
   T1:['panel','tank','cable'],T2:['cable','panel','log']
 }
-const lanes={T1:{x:-68,z:-168},T2:{x:42,z:138}}
+export const lanes={T1:chartPosition(-68,-168),T2:chartPosition(42,138)}
 const slots=Object.entries(sites).flatMap(([source,list])=>list.map((kind,i)=>({source,kind,i})))
 function placement(g,slot,cycle,others){
   const {source,kind,i}=slots[slot]

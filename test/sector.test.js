@@ -1,7 +1,7 @@
 import {solveArchive} from '../scripts/archive-fixture.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {graph,links,flights,starts} from '../scripts/sector-audit.js'
+import {graph,links,flights,starts,legLimit} from '../scripts/sector-audit.js'
 import {BY_ID,BOUNDS,DOCK,GATE,POINTS,START,STATIONS,Obstacles,createRocks} from '../src/sector.js'
 import {SectorBattle,validateWorld} from '../src/simulation.js'
 import {distance,integrate,intercept} from '../src/flight.js'
@@ -22,19 +22,22 @@ function snapshot(g){
 test('chart and all 496 pairs, then 186 measured flights with actual colliders',()=>{
   assert.equal(POINTS.length,32)
   assert.equal(Object.keys(BY_ID).length,32)
-  assert.deepEqual(START,{id:'S1',x:-146.25,z:-92.5})
+  assert.deepEqual(START,{id:'S1',x:-438.75,z:-277.5})
+  assert.deepEqual(BOUNDS,{x:738.75,z:1020})
+  assert.equal(distance(DOCK,BY_ID.B2),8)
+  assert.equal(distance(BY_ID.P3.cache,BY_ID.P3),8)
   const {edges,nearest,reachable}=graph()
   assert.equal(edges.length,496)
   assert.equal(reachable.size,32)
   assert.equal(links.length,31)
   assert.equal(new Set(links.flat()).size,32)
   assert.equal(nearest.Y7.adjacent,'P8')
-  assert.equal(Math.round(nearest.Y7.d*20),2148)
-  assert.ok(Object.values(nearest).every(n=>n.seconds<=20))
+  assert.equal(Math.round(nearest.Y7.d*20),6443)
+  assert.ok(Object.values(nearest).every(n=>n.seconds<=legLimit))
   const rows=flights()
   assert.equal(rows.length,186)
   for(const row of rows){
-    assert.ok(!row.collisions&&row.error<=1&&row.speed<=.1&&row.seconds<=20,JSON.stringify(row))
+    assert.ok(!row.collisions&&row.error<=1&&row.speed<=.1&&row.seconds<=legLimit,JSON.stringify(row))
   }
 })
 
@@ -269,7 +272,7 @@ test('world snapshots preserve damage, movement and missing modules, rejecting c
   assert.equal(restored.player.vx,g.player.vx)
   const state=snapshot(g)
   for(const corrupt of [
-    w=>w.player.x=NaN,w=>w.player.z=400,w=>w.player.hp=-1,w=>w.player.turrets.pop(),
+    w=>w.player.x=NaN,w=>w.player.z=BOUNDS.z+1,w=>w.player.hp=-1,w=>w.player.turrets.pop(),
     w=>w.groups[0].members[1].index=0,w=>w.groups[2].members[0].hp=-5,
     w=>w.groups[3].state='cleared',w=>w.points[2].opened=true,w=>w.time=Infinity
   ]){

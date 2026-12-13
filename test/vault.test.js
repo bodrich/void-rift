@@ -5,7 +5,7 @@ import {SAVE_KEY,PREVIOUS} from '../src/profile.js'
 import {sector,snapshot} from '../scripts/campaign-fixture.mjs'
 import {oldFleet} from '../scripts/fleet-fixture.mjs'
 import {berth,coupler} from '../src/fleet.js'
-import {portBeacon} from '../src/sector.js'
+import {BY_ID,START,portBeacon} from '../src/sector.js'
 
 class Store extends Map{
   getItem(k){return this.get(k)??null}
@@ -106,16 +106,23 @@ test('G10/G11 | preflight rejects a stale order before creating a receipt and ex
   assert.equal(other.data.credits,c.credits-42)
 })
 
-test('36 · old exports move only a stationary cruiser at the former berth, checksum first',()=>{
+test('36 · old exports move to the expanded chart once, checksum first',()=>{
   for(const [name,file] of Object.entries(oldFleet.exports)){
-    const expected=JSON.parse(file).snapshot,c=expected.data
-    if(/^[SK]?B[1-4]$/.test(name)||name==='named'){
-      Object.assign(c.world.player,berth(c))
+    const original=JSON.parse(file).snapshot,saved=importSnapshot(file),c=saved.data
+    assert.equal(c.world.chartScale,3)
+    if(c.docked){
+      const dock=berth(c)
+      assert.ok(Math.hypot(c.world.player.x-dock.x,c.world.player.z-dock.z)<1e-6)
       const node=coupler(c.world.player),q=portBeacon(c.port)
       assert.ok(Math.hypot(node.x-q.x,node.z-q.z)<1e-6)
     }
-    const saved=importSnapshot(file)
-    assert.deepEqual(saved,expected,name)
+    const scrap=c.scrap.find(o=>o.id.startsWith('salvage-S1-'))
+    assert.ok(Math.abs(scrap.x-START.x-7.8)<1e-6)
+    const member=c.world.groups[0].members[0],before=original.data.world.groups[0].members[0]
+    assert.ok(Math.abs(member.x-before.x-2*BY_ID.R1.x/3)<1e-6)
+    // Coordinates and the chart revision are the only changes.
+    const unchanged=row=>JSON.parse(JSON.stringify(row,(k,v)=>['x','z','chartScale'].includes(k)?undefined:v))
+    assert.deepEqual(unchanged(saved),unchanged(original),name)
     const twice=importSnapshot(exportSnapshot(importSnapshot(exportSnapshot(saved))))
     assert.deepEqual(twice,saved,name)
   }

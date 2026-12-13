@@ -1,4 +1,4 @@
-import {Profiles,migrateBerth,validProfile,SAVE_KEY,PREVIOUS} from './profile.js'
+import {Profiles,migrateProfile,validProfile,SAVE_KEY,PREVIOUS} from './profile.js'
 import {shipSpec} from './fleet.js'
 
 const ROOT='void-rift-vault-2'
@@ -28,7 +28,7 @@ export function exportSnapshot(snapshot){
   return JSON.stringify({...body,checksum:checksum(JSON.stringify(body))})
 }
 function verify(r){
-  migrateBerth(r?.data)
+  try{migrateProfile(r?.data)}catch{return false}
   return typeof r?.date==='string'&&Number.isFinite(Date.parse(r.date))&&
     Number.isSafeInteger(r.sequence)&&r.sequence>0&&typeof r.name==='string'&&r.name.length<=48&&validProfile(r.data)
 }

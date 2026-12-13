@@ -168,7 +168,7 @@ test('search follows drill noise behind a rock, then ends, including after a sav
   assert.deepEqual(guard.lastKnown,{x:rock.x,z:rock.z})
   assert.equal(guard.reaction,y.reaction)
   at(h,START)
-  h.step(22)
+  h.step(30)
   assert.equal(guard.state,'patrol')
 })
 
@@ -208,6 +208,13 @@ test('all nine guards return without repairs, the B4 perimeter and G1 stay open'
 
 test('neighbouring patrols keep separate identities, pursuit and peaceful outcomes',()=>{
   const g=world(),{R4:a,P4:b}=g.groupsById
+  // The real midpoint is now outside both patrols. Bring the two orbits
+  // together for the simultaneous pursuit scenario.
+  at(g,{x:(a.x+b.x)/2,z:(a.z+b.z)/2})
+  g.step(1.05)
+  assert.equal(a.state,'patrol')
+  assert.equal(b.state,'patrol')
+  b.x=a.x+32.5;b.z=a.z+47
   at(g,{x:(a.x+b.x)/2,z:(a.z+b.z)/2})
   g.engage(a);g.engage(b)
   g.step(1.05)
