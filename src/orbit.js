@@ -32,8 +32,9 @@ export class Orbit extends T.Group{
     sky.colorSpace=T.SRGBColorSpace
     sky.wrapS=T.RepeatWrapping
     this.lens=new T.Vector4(0,0,0,0)
+    this.haze={value:0}
     this.sky=new T.Mesh(new T.SphereGeometry(1200,112,80),new T.ShaderMaterial({
-      side:T.BackSide,depthWrite:false,uniforms:{...lighting,lens:{value:this.lens},sky:{value:sky},field:{value:map}},
+      side:T.BackSide,depthWrite:false,uniforms:{...lighting,obscurity:this.haze,lens:{value:this.lens},sky:{value:sky},field:{value:map}},
       vertexShader:`
         varying vec2 uvSky;
         varying vec3 d;
@@ -47,6 +48,7 @@ export class Orbit extends T.Group{
         varying vec3 d;
         uniform sampler2D sky,field;
         uniform vec4 lens;
+        uniform float obscurity;
         void main(){
           vec3 q=normalize(d);
           vec2 tc=uvSky;
@@ -86,7 +88,16 @@ export class Orbit extends T.Group{
           float band=exp(-abs(q.z*.33+q.y*.68-.094*sin(5.*q.x)-.21)*8.);
           blue+=band*(.28+n)*chroma.b*vec3(.52,.068,.69);
           vec3 deep=mix(vec3(.005,.019,.076),vec3(.063,.019,.013),warmth);
-          gl_FragColor=vec4(deep+mix(blue,amber,warmth)*fade+halo*vec3(.49,.14,1.),1.);
+          vec3 skyColor=deep+mix(blue,amber,warmth)*fade+halo*vec3(.49,.14,1.);
+          if(region<-.5){
+            float lace=pow(max(.0,1.-abs(q.x+.38*q.z-.4*n)*2.),4.);
+            skyColor=vec3(.004,.026,.051)+blue*vec3(.3,.94,.78)+vec3(.04,.44,.41)*lace*density*(1.+wisp);
+          }else if(region>.5){
+            float dustArc=exp(-abs(q.z+q.y*.7+.12*sin(q.x*6.+n)) * 11.);
+            skyColor=vec3(.056,.004,.019)+amber*vec3(.79,.37,.56)+vec3(.791,.141,.01)*dustArc*density;
+          }
+          vec3 storm=vec3(.018,.008,.06)+vec3(.055,.064,.12)*smoothstep(.15,.84,n);
+          gl_FragColor=vec4(mix(skyColor,storm,obscurity*.9),1.);
         }`
     }))
     // Fine stars are geometry, independent of the angular resolution of the gas.
@@ -103,7 +114,7 @@ export class Orbit extends T.Group{
     starsGeo.setAttribute('position',new T.Float32BufferAttribute(xyz,3))
     starsGeo.setAttribute('color',new T.Float32BufferAttribute(flux,3))
     this.sky.add(new T.Points(starsGeo,new T.ShaderMaterial({
-      transparent:true,vertexColors:true,blending:T.AdditiveBlending,depthWrite:false,
+      transparent:true,vertexColors:true,blending:T.AdditiveBlending,depthWrite:false,uniforms:{obscurity:this.haze},
       vertexShader:`
         varying vec3 hue;
         void main(){
@@ -113,9 +124,10 @@ export class Orbit extends T.Group{
         }`,
       fragmentShader:`
         varying vec3 hue;
+        uniform float obscurity;
         void main(){
           vec2 q=gl_PointCoord-.5;
-          gl_FragColor=vec4(hue,exp(-dot(q,q)*13.)*.95);
+          gl_FragColor=vec4(hue,exp(-dot(q,q)*13.)*(.95-.88*obscurity));
         }`
     })))
     this.sky.rotation.set(-.95,-.17,.57,'XZY')
@@ -129,7 +141,10 @@ export class Orbit extends T.Group{
     this.add(this.yard)
     this.planet=planet(map,this.clock)
     this.moon=satellite(map)
-    this.add(this.moon)
+    this.twin=this.moon.clone()
+    this.twin.scale.setScalar(.56)
+    this.twin.visible=false
+    this.add(this.moon,this.twin)
     this.station=dock(glow)
     this.add(this.sky,this.planet,this.station)
     this.sun=primaryStar(map,this.clock)
@@ -160,6 +175,7 @@ export class Orbit extends T.Group{
   }
   sector(active){
     this.active=active
+    if(!active)this.location(null)
     const b=BY_ID.B2
     this.station.position.set(active?b.x:-20.4,active?-11:-18,active?b.z:1)
     this.station.updateMatrix()
@@ -170,6 +186,14 @@ export class Orbit extends T.Group{
     if(!active)ROCKS.forEach(({x,z,r},i)=>rayState.bodies.value[i].set(x,0,z,r))
     this.anchor(null)
   }
+  location(system){
+    this.haze.value=0
+    this.remote=system==='solveig'||system==='cinnabar'
+    this.ice=system==='solveig'
+    lighting.region.value=this.remote?(this.ice?-1:1):0
+    this.twin.visible=system==='cinnabar'
+    this.station.visible=this.yard.visible=!this.remote
+  }
   anchor(camera){
     const [planet,sun,moon]=this.space
     this.planet.position.copy(planet)
@@ -179,6 +203,13 @@ export class Orbit extends T.Group{
       this.planet.position.set(486,-285,235).add(camera.position)
       this.sun.position.copy(sun).add(camera.position)
       this.moon.position.copy(moon).add(camera.position)
+      if(this.remote){
+        const sign=this.ice?1:-1
+        this.planet.position.set(sign*304,-344,-451).add(camera.position)
+        this.moon.position.set(-sign*143,-351,-431).add(camera.position)
+        this.twin.position.set(193,-340,-462).add(camera.position)
+        this.sun.position.set(-sign*432,-556,-865).add(camera.position)
+      }
     }
     lighting.bounceSource.value=this.planet.position
     lighting.starPosition.value=this.sun.position
@@ -190,7 +221,7 @@ export class Orbit extends T.Group{
     const {x,z}=BY_ID.P6,eye=camera.position
     const d=Math.hypot(x-eye.x,z-eye.z,eye.y+2.6)
     this.lens.w=0
-    if(this.active&&d<115){
+    if(this.active&&!this.remote&&d<115){
       const dir=this.pole??=new T.Vector3()
       dir.set(x-eye.x,-2.6-eye.y,z-eye.z).normalize().applyMatrix3(rayState.worldToSky.value)
       this.lens.set(dir.x,dir.y,dir.z,Math.min(.85,8/d)*(1-T.MathUtils.smoothstep(d,75,115)))
@@ -201,6 +232,7 @@ export class Orbit extends T.Group{
     this.clock.value=time
     this.planet.userData.surface.rotation.y=time*.0014
     this.moon.rotation.y=time*.003
+    this.twin.rotation.y=-time*.005+.64
     this.rocks.forEach((m,i)=>{m.rotation.y=time*.031*(i%3-1.45)+i})
   }
 }

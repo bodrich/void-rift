@@ -5,93 +5,12 @@ import {accept,available,countQuests,current,defer,initQuests,questStep,requirem
   stash,submit,target,validQuests,command} from '../src/quests.js'
 import {plan} from '../src/quest-steps.js'
 import {validProfile,Profiles} from '../src/profile.js'
-import {SectorBattle} from '../src/simulation.js'
-import {getLoadout,createCampaign,transact} from '../src/inventory.js'
-import {Mining} from '../src/mining.js'
+import {getLoadout,transact} from '../src/inventory.js'
 import {cargoUsed,scrap} from '../src/cargo.js'
 import {BY_ID,DOCK} from '../src/sector.js'
-import {createPuzzle,finishPuzzle,play,check,guide} from '../src/puzzles.js'
 import {beginRecovery,completeRecovery} from '../src/economy.js'
 
-function sector(c={...createCampaign(),docked:false,seed:1876,target:null}){
-  const g=new SectorBattle((event,o)=>{
-    if(event==='archive'||event==='defeat')g.mining.reward(event,o)
-  },getLoadout(c),c)
-  g.mining=new Mining(g)
-  initQuests(g)
-  return g
-}
-function pier(g){
-  Object.assign(g.player,DOCK)
-  g.campaign.docked=true
-  initQuests(g)
-}
-function tick(g,dt,input){
-  g.time+=dt
-  questStep(g,dt,input)
-}
-function snapshot(g){
-  g.snapshot()
-  const c=JSON.parse(JSON.stringify(g.campaign))
-  assert.ok(validQuests(c),'quest integrity '+g.campaign.quests.tracked)
-  assert.ok(validProfile(c),'save integrity '+g.campaign.quests.tracked)
-  return c
-}
-function open(g,id){
-  const o=g.ruins.find(site=>site.id===id)
-  if(o.opened)return
-  const p=(g.campaign.puzzles??={})[id]=createPuzzle(id)
-  for(let i=0;i<64&&check(p);i++)play(p,guide(p))
-  assert.ok(finishPuzzle(g,o,p),id)
-  tick(g,.25)
-}
-function stations(g,preopen){
-  pier(g)
-  g.campaign.docked=false
-  for(const point of g.points){
-    if(['station','field'].includes(point.type)){
-      g.player.x=point.x;g.player.z=point.z
-      tick(g,.24)
-    }
-    if(preopen&&point.type==='ruin')open(g,point.id)
-  }
-}
-function completeStep(g,variant=0){
-  const c=current(g),{step:s,q,row}=c
-  const before=row.step,label=q.id+' / '+before+' / '+s.label
-  if(s.type==='archive')open(g,s.place)
-  if(s.place){
-    const end=target(g,c),p=g.player
-    if(s.type==='escort'){
-      const x=p.x,z=p.z,n=Math.ceil(Math.hypot(end.x-x,end.z-z)*2)
-      for(let i=1;i<=n;i++){
-        p.x=x+(end.x-x)*i/n;p.z=z+(end.z-z)*i/n
-        tick(g,.1)
-      }
-    }else{
-      p.x=end.x;p.z=end.z
-    }
-  }
-  if(s.hold){
-    if(s.window)tick(g,7-g.time%7)
-    for(let i=0;i<Math.round(120*s.hold);i++)tick(g,1/120,{capture:true})
-  }else{
-    let answer=s.answer
-    if(s.type==='choice'){
-      const values=Object.keys(s.options)
-      answer=values[variant%values.length]
-    }
-    if(s.answer!==undefined){
-      assert.ok(submit(g,q.id,before,'?'),label)
-      assert.equal(row.step,before)
-    }
-    assert.equal(submit(g,q.id,before,answer),'',label)
-  }
-  assert.equal(row.step,before+1,label)
-  const balance=g.campaign.credits
-  assert.ok(submit(g,q.id,before,null),'duplicate '+label)
-  assert.equal(g.campaign.credits,balance)
-}
+import {sector,pier,tick,snapshot,open,stations,meet,completeStep} from '../scripts/campaign-fixture.mjs'
 
 test('73 distinct contracts with local channels, checked objectives and independent receipts',()=>{
   assert.deepEqual(QUESTS.map(q=>q.id),Array.from({length:73},(_,i)=>'Q'+String(i+1).padStart(3,'0')))
@@ -110,10 +29,10 @@ test('73 distinct contracts with local channels, checked objectives and independ
   assert.equal(available(b).length,0)
   assert.ok(!accept(g,'Q002'))
   pier(g)
-  assert.equal(available(b).length,9)
+  assert.deepEqual(available(b).map(q=>q.id),['Q001','Q033','Q035'])
   assert.ok(accept(g,'Q001'))
   assert.ok(accept(g,'Q033'))
-  assert.ok(accept(g,'Q034'))
+  assert.ok(!accept(g,'Q034'))
   assert.ok(defer(g,'Q033'))
   assert.ok(accept(g,'Q001'))
   completeStep(g)
@@ -137,7 +56,8 @@ for(const variant of [0,1,2])test('full campaign, reload at each handoff, ending
   }
   const balance=g.campaign.credits
   for(const q of QUESTS){
-    assert.ok(accept(g,q.id),q.id)
+    if(q.n>24)meet(g,q.id)
+    else assert.ok(accept(g,q.id),q.id)
     while(current(g)){
       completeStep(g,variant)
       const data=snapshot(g)
@@ -171,7 +91,7 @@ test('sealed panels survive interrupted capture, full hold, recovery and storage
   const g=sector()
   stations(g)
   const c=g.campaign
-  assert.ok(accept(g,'Q038'))
+  meet(g,'Q038')
   for(let i=0;i<4;i++)completeStep(g)
   c.cargo.push(scrap('yard-load','cable',23,'Y8'))
   tick(g,2,{capture:true})
@@ -207,7 +127,7 @@ test('sealed panels survive interrupted capture, full hold, recovery and storage
 test('convoy waits, loses contact and rejoins at its own checkpoint without moving the pilot',()=>{
   const g=sector()
   stations(g)
-  accept(g,'Q027')
+  meet(g,'Q027')
   completeStep(g)
   assert.ok(command(g,'Q027','wait'))
   const c=current(g),base=c.row.convoy.base
@@ -244,7 +164,7 @@ test('all six epilogues commit independently from the same hearing and permit po
     assert.deepEqual(c.quests.cases.Q024.choices,{ending,cup})
     assert.equal(c.credits-before.credits,700)
     assert.equal(countQuests(c.quests),24)
-    assert.ok(accept(after,'Q064'))
+    meet(after,'Q064')
     assert.ok(!accept(after,'Q024'))
   }
 })
@@ -262,7 +182,7 @@ test('an old profile restores local offers from its scans and opened archives al
   const balance=c.credits
   initQuests(resumed)
   assert.equal(c.credits,balance)
-  assert.ok(accept(resumed,'Q064'))
+  meet(resumed,'Q064')
   assert.ok(!accept(resumed,'Q063'))
   const forged=snapshot(resumed)
   forged.quests.contacts.push('P7')
@@ -272,7 +192,7 @@ test('an old profile restores local offers from its scans and opened archives al
 test('local pursuit suspends quiet reads and a second tracked case cannot mask boost on Y5',()=>{
   const g=sector()
   stations(g)
-  accept(g,'Q071')
+  meet(g,'Q071')
   completeStep(g);completeStep(g);completeStep(g);completeStep(g)
   const c=current(g),group=g.groupsById.Y7
   const pos=target(g,c)
@@ -283,9 +203,9 @@ test('local pursuit suspends quiet reads and a second tracked case cannot mask b
   group.state='cleared'
   tick(g,3)
   assert.equal(c.row.status,'done')
-  accept(g,'Q037')
+  meet(g,'Q037')
   completeStep(g)
-  accept(g,'Q033')
+  meet(g,'Q033')
   g.player.overdrive=true
   tick(g,.1,{boost:true})
   assert.equal(g.campaign.quests.cases.Q037.step,0)

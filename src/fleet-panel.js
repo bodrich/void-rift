@@ -1,3 +1,8 @@
+import {conditions,searchHulls,comparison,volumeFor} from './fleet-search.js'
+import {busy,remaining} from './fleet-career.js'
+import {trait} from './fleet-effects.js'
+import {normalizeYard} from './fleet-paint.js'
+import {Workshop} from './fleet-workshop.js'
 import './fleet.css'
 import {FLEET,HULLS,VARIANTS,moduleNames,ownShip,shipSpec} from './fleet.js'
 import {defaultLoadout} from './equipment.js'
@@ -46,7 +51,7 @@ function transferable(c,target){
   for(const slot of target.slots){
     if(next.installed[slot.key])continue
     for(const [key,hull] of Object.entries(donors)){
-      if(key===target.key)continue
+      if(key===target.key||busy(c,key))continue
       const entries=Object.entries(hull.installed)
       const items=entries.sort(([a],[b])=>Number(b===slot.key)-Number(a===slot.key))
       const item=items.map(([,id])=>findItem(c,id)).find(item=>item&&!used.has(item.id)&&matches(slot,item))
@@ -68,10 +73,9 @@ const filters={
   role:['Назначение',['Все роли',...new Set(VARIANTS.frigate.map(s=>s.role))]],
   order:['Сортировка',['По цене ↑','По трюму ↓','По прочности ↓','По гнёздам ↓','По развороту ↑']]
 }
-const orderBy=[s=>s.price,s=>-s.capacity,s=>-s.hp,s=>-s.modules.length,s=>s.turn]
 const label=s=>s.model??'Базовый'
 const tint=s=>HULL_RARITIES[s.rarity]?.color??'#d7ebff'
-const status=(c,s)=>s===shipSpec(c)?'Выбран':ownShip(c,s.key)?'В ангаре':money(s.price)
+const status=(c,s)=>busy(c,s.key)?'В пути':s===shipSpec(c)?'Выбран':ownShip(c,s.key)?(s.prototypeId?'Построен':'В ангаре'):s.prototypeId?'Чертёж':money(s.price)
 function details(spec,active){
   const row=(title,property,unit='',lower=false)=>{
     const value=spec[property],delta=value-active[property]
@@ -94,6 +98,7 @@ function details(spec,active){
   ]
   return '<small style="color:'+tint(spec)+'">'+origin+'</small><h4>'+(spec.model??spec.name)+'</h4>'+
     '<div class="hull-role">'+spec.role+' · '+Math.round(spec.length)+' м</div>'+
+    (trait(spec)?'<p class="yard-perk">'+trait(spec).label+'</p>':'')+
     (spec===active?'':'<small>Сравнение · '+active.name+'</small>')+
     '<dl>'+rows.map(([key,value])=>'<div><dt>'+key+'</dt><dd>'+value+'</dd></div>').join('')+'</dl>'
 }
@@ -103,64 +108,133 @@ export class FleetPanel{
   stock=0
   role=0
   order=0
-  constructor(box,c,shop=false){
-    this.box=box
-    this.c=c
+  query=''
+  constraints=new Set()
+  volume='actual'
+  quantity=30
+  constructor(box,c,shop=false,commit=()=>{}){
+    this.box=box;this.c=c;this.commit=commit
+    normalizeYard(c)
     this.classId=shipSpec(c).classId
-    this.key=shop?this.list()[0].key:shipSpec(c).key
+    this.key=shop?this.list().find(s=>s.project).key:shipSpec(c).key
     this.solo=!!HULLS[this.key].project
-    box.oninput=event=>{if(event.target.tagName==='INPUT')this.update()}
-    box.onchange=event=>{
-      const {select}=event.target.dataset
+    box.oninput=e=>{
+      if('search' in e.target.dataset){
+        const {value,selectionStart}=e.target
+        if(!this.query)this.beforeSearch=this.key
+        this.query=value
+        if(!value)this.key=this.beforeSearch
+        this.refresh()
+        const node=box.querySelector('[data-search]')
+        node.focus();node.setSelectionRange(selectionStart,selectionStart)
+      }else if('quantity' in e.target.dataset){
+        if(e.target.validity.valid&&Number.isInteger(e.target.valueAsNumber))this.quantity=e.target.valueAsNumber
+      }else if(e.target.tagName==='INPUT')this.update()
+    }
+    box.onchange=e=>{
+      const {select}=e.target.dataset
+      if('quantity' in e.target.dataset){comparison(this);return}
       if(!select)return
-      if(select==='model')this.choose(event.target.value)
-      else{
-        this[select]=Number(event.target.value)
-        const rows=this.list()
-        this.key=rows.find(s=>s.key===this.key)?.key??rows[0]?.key??this.base()?.key
-        this.lineup=false
-        this.solo=true
-        this.render()
-      }
-      box.querySelector('[data-select="'+select+'"]').focus()
+      if(select==='volume'){this.volume=e.target.value;comparison(this)}
+      else if(select==='model')this.choose(e.target.value)
+      else{this[select]=Number(e.target.value);this.refresh()}
+      box.querySelector('[data-select="'+select+'"]')?.focus()
     }
     this.render()
   }
-  available(s){
-    if(this.stock===1)return !ownShip(this.c,s.key)&&s.price<=this.c.credits
-    return this.stock!==2||ownShip(this.c,s.key)
+  get paintView(){return this.workshop?.view}
+  cancel(){
+    if(this.workshop){this.workshop.cancel();return true}
+    if(this.comparing||this.replace){this.comparing=this.replace=false;this.render();return true}
+    return false
   }
-  base(){
-    const base=FLEET[this.classId]
-    return !this.rarity&&!this.role&&this.available(base)?base:null
+  action(d){
+    if(this.workshop)return this.workshop.act(d)
+    if('return' in d){this.cancel();return true}
+    const y=this.c.yard
+    if('paintShip' in d){this.workshop=new Workshop(this);return true}
+    if('rival' in d){this.moveRival(Number(d.rival));return true}
+    if('diff' in d)this.differences=!this.differences
+    else if('fit' in d)this.fit=!this.fit
+    else if('compare' in d)this.comparing=true
+    else if('reference' in d)y.reference=d.reference
+    else if('replace' in d){y.compare[y.compare.indexOf(d.replace)]=this.replace;this.replace=null}
+    else if('add' in d){
+      if(y.compare.length===4)this.replace=d.add
+      else if(!y.compare.includes(d.add))y.compare.push(d.add)
+    }else if('drop' in d){
+      y.compare=y.compare.filter(k=>k!==d.drop)
+      if(y.compare.length<2)this.comparing=false
+    }else if('view' in d){
+      this.comparing=false;this.reset();this.choose(d.view);return true
+    }else if('star' in d){
+      y.favorites=y.favorites.includes(this.key)?y.favorites.filter(k=>k!==this.key):[...y.favorites,this.key]
+      this.commit();this.refresh();return true
+    }else if('constraint' in d||'stars' in d||'limit' in d){
+      if('stars' in d)this.stars=!this.stars
+      else if('limit' in d)this.limitClass=!this.limitClass
+      else if(this.constraints.has(d.constraint))this.constraints.delete(d.constraint)
+      else this.constraints.add(d.constraint)
+      this.refresh();return true
+    }else if(d.hull||'reset' in d){
+      this.reset()
+      this.choose(d.hull??this.classId)
+      return true
+    }else return false
+    normalizeYard(this.c)
+    if(['add','drop','reference','replace'].some(key=>key in d))this.commit()
+    this.render()
+    return true
   }
-  list(){
-    const rank=orderBy[this.order]
-    return VARIANTS[this.classId].filter(s=>
-      (!this.rarity||s.rarity===this.rarity-1)&&(!this.role||s.role===filters.role[1][this.role])&&this.available(s))
-      .sort((a,b)=>rank(a)-rank(b)||a.price-b.price)
+  reset(){
+    this.rarity=this.role=this.stock=this.order=0
+    this.stars=this.limitClass=false;this.query=''
+    this.constraints.clear()
+  }
+  list(skip){return searchHulls({...this,role:this.role&&filters.role[1][this.role]},skip)}
+  refresh(){
+    const rows=this.list()
+    this.key=rows.find(s=>s.key===this.key)?.key??rows[0]?.key
+    this.lineup=false;this.solo=true;this.render()
   }
   choose(key){
-    this.classId=HULLS[key].classId
-    this.key=key
-    this.lineup=false
-    this.solo=!!HULLS[key].project
+    if(!this.query&&!this.stars)this.classId=HULLS[key].classId
+    this.key=key;this.lineup=false;this.solo=!!HULLS[key].project
     this.render()
   }
   catalog(rows){
-    const base=this.base(),c=this.c
+    const c=this.c
     const controls=Object.entries(filters).map(([key,[name,options]])=>
       '<select autocomplete="off" data-select="'+key+'" aria-label="'+name+'">'+options.map((text,i)=>
         '<option value="'+i+'" '+(i===this[key]?'selected':'')+'>'+text+'</option>').join('')+'</select>').join('')
+    const title=s=>s.model??s.name+' · базовый'
     const button=s=>'<button data-design="'+s.key+'" aria-pressed="'+(this.key===s.key)+'" style="--grade:'+tint(s)+'">'+
-      '<span>'+label(s)+'</span><strong>'+status(c,s)+'</strong><small>'+s.role+
-      (s.project?' · '+HULL_RARITIES[s.rarity].name+' · '+s.modules.length+' гн.':'')+'</small></button>'
-    const models=base?[base,...rows]:rows
-    const options=models.map(s=>'<option value="'+s.key+'" '+(s.key===this.key?'selected':'')+'>'+
-      label(s)+' · '+s.role+' · '+status(c,s)+'</option>').join('')
-    return '<section class="fleet-catalog"><div class="catalog-tools">'+controls+'</div>'+
+      '<span>'+(c.yard.favorites.includes(s.key)?'★ ':'')+title(s)+'</span><strong>'+status(c,s)+'</strong><small>'+s.role+
+      (s.project?' · '+FLEET[s.classId].name+' / '+s.yard.name+' · '+s.modules.length+' гн.':'')+'</small></button>'
+    const options=rows.map(s=>'<option value="'+s.key+'" '+(s.key===this.key?'selected':'')+'>'+
+      title(s)+' · '+s.role+' · '+status(c,s)+'</option>').join('')
+    const extras=Object.entries(conditions).map(([k,label])=>'<button data-constraint="'+k+'" aria-pressed="'+this.constraints.has(k)+'">'+label+
+      (k==='fit'?' · '+volumeFor(this):'')+'</button>').join('')
+    return '<section class="fleet-catalog"><div class="yard-search"><input type="search" aria-label="Поиск по всем классам" placeholder="Имя, класс, верфь" data-search value="'+escapeText(this.query)+'">'+
+      '<button data-stars aria-pressed="'+!!this.stars+'">★ Избранное</button></div>'+
+      '<div class="catalog-tools">'+controls+'</div><details class="yard-limits" '+(this.constraints.size?'open':'')+'><summary>Оснащение · '+this.constraints.size+'</summary>'+
+      extras+'<button data-reset>Сбросить</button></details>'+
+      (this.query?'<button data-limit aria-pressed="'+!!this.limitClass+'">В текущем классе · '+FLEET[this.classId].name+'</button>':'')+
       '<select autocomplete="off" data-select="model" aria-label="Модель корпуса">'+(!this.key?'<option selected disabled>Нет подходящих моделей</option>':'')+options+'</select>'+
-      '<div class="catalog-list">'+models.map(button).join('')+'</div></section>'
+      '<div class="catalog-list">'+rows.filter(s=>!s.prototypeId).map(button).join('')+
+      (rows.some(s=>s.prototypeId)?'<h4>Опытная серия</h4>'+rows.filter(s=>s.prototypeId).map(button).join(''):'')+'</div></section>'
+  }
+  toolbar(spec){
+    const {c,key}=this,y=c.yard,selected=y.compare.includes(key),star=y.favorites.includes(key)
+    if(this.replace)return '<div class="yard-tools">Заменить на '+HULLS[this.replace].name+'? '+
+      y.compare.map(k=>'<button data-replace="'+k+'">'+HULLS[k].name+'</button>').join('')+'<button data-return>Отмена</button></div>'
+    return '<div class="yard-tools"><button data-star aria-pressed="'+star+'">'+(star?'★ В избранном':'☆ В избранное')+'</button>'+
+      '<button data-'+(selected?'drop':'add')+'="'+key+'">'+(selected?'Убрать':'К сравнению')+' · '+y.compare.length+'/4</button>'+
+      (y.compare.length===1&&!y.compare.includes(shipSpec(c).key)?'<button data-add="'+shipSpec(c).key+'">+ мой корабль</button>':'')+
+      (y.compare.length>=2?'<button data-compare>Сравнить</button>':'')+
+      (ownShip(c,key)&&!busy(c,key)?'<button data-paint-ship>Окраска</button>':'')+
+      (y.compare.length?'<small>'+y.compare.map(k=>HULLS[k].model??HULLS[k].name).join(' / ')+'</small>':'')+
+      (y.warning?'<small>'+escapeText(y.warning)+'</small>':'')+'</div>'
   }
   operation(){
     const moves=[],selections=[]
@@ -204,6 +278,7 @@ export class FleetPanel{
     this.box.querySelector('[data-whole]').textContent=this.solo?'Сравнить длину':'Показать целиком'
   }
   render(){
+    if(this.comparing){comparison(this);return}
     const {c,box,key}=this,spec=HULLS[key]
     this.expected=c.receipt.id+1
     const buttons=Object.values(FLEET).map(s=>{
@@ -214,11 +289,11 @@ export class FleetPanel{
         '<small>'+state+'</small></button>'
     }).join('')
     const rows=this.list()
-    const header='<header><h3>Верфь · B2</h3><small class="model-count">Модели · '+rows.length+' / '+
-      VARIANTS[this.classId].length+'</small><strong>'+money(c.credits)+'</strong><button data-back>Закрыть · Esc</button></header>'+
+    const header='<header><h3>Верфь · B2</h3><small class="model-count">Модели · '+rows.filter(v=>v.project&&!v.prototypeId).length+' / '+
+      (this.stars||this.query&&!this.limitClass?200:40)+'</small><strong>'+money(c.credits)+'</strong><button data-back>Закрыть · Esc</button></header>'+
       '<nav aria-label="Классы кораблей">'+buttons+'</nav>'+this.catalog(rows)
     if(!spec){
-      box.innerHTML=header+'<section class="no-hulls">Нет моделей с такими условиями.<button data-hull="'+this.classId+'">Сбросить фильтры</button></section>'
+      box.innerHTML=header+'<section class="no-hulls">Нет моделей с такими условиями.'+[...this.constraints].map(k=>'<button data-constraint="'+k+'">Снять «'+conditions[k]+'» · '+this.list(k).length+'</button>').join('')+'<button data-hull="'+this.classId+'">Сбросить фильтры</button></section>'
       return
     }
     const active=shipSpec(c).key===key,owns=ownShip(c,key)
@@ -229,10 +304,11 @@ export class FleetPanel{
     const lots=c.cargo.map((item,i)=>locked(item)?'':'<label><span>'+item.name+' × '+(item.quantity??1)+
       '<small>'+escapeText(item.source)+' · '+item.volume+' ед.</small></span><input type="number" min="0" step="1" max="'+
       (item.quantity??1)+'" value="0" data-stack="'+i+'"></label>').join('')
-    const transfer=(!active&&owns)?
+    const trip=busy(c,key)
+    const transfer=(!active&&owns&&!trip)?
       (moves?'<h4 class="fleet-transfer">Перенести с других кораблей</h4>'+moves:'<p>Сборка останется на корабле.</p>')+
       (lots?'<h4>Выгрузить на B2</h4><p>Остальной груз перейдёт на выбранный корабль.</p>'+lots:''):''
-    const commit=active?'<button data-refit class="wide">К оснащению</button>':
+    const commit=trip?'<span>В пути · ещё '+remaining(trip)+' с</span>':spec.prototypeId&&!owns?'<span>Сборка · Журнал / Исследования</span>':active?'<button data-refit class="wide">К оснащению</button>':
       owns?'<div><output></output><small class="move-summary"></small></div>'+
       (moves||lots?'<button data-transfer>Груз и оснащение ↓</button>':'')+
       '<button data-board class="wide">Подтвердить пересадку</button>':
@@ -241,7 +317,7 @@ export class FleetPanel{
     const scroll=box.querySelector('.catalog-list')?.scrollTop??0
     box.innerHTML=header+
       '<section class="fleet-plan"><div class="blueprint"></div><div class="plan-controls"><button data-whole></button><button data-lineup>Весь флот</button></div></section>'+
-      '<section class="fleet-options">'+details(spec,shipSpec(c))+
+      '<section class="fleet-options">'+this.toolbar(spec)+details(spec,shipSpec(c))+
       (!owns?'<p>Без оборудования. Пересадка после покупки.</p>':'')+
       transfer+'</section><footer>'+commit+'</footer>'
     this.diagram()

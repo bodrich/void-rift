@@ -1,4 +1,9 @@
+import {tripPosition} from './fleet-career.js'
+import {gateTarget} from './quest-gate.js'
+import {jobTarget,watchActor} from './quest-contracts.js'
+import {frontierTarget} from './frontier.js'
 import * as T from 'three'
+import {inAtlas,signalPoint} from './quest-signals.js'
 import {current,target} from './quests.js'
 import {BY_ID,DOCK,START} from './sector.js'
 import {distance} from './flight.js'
@@ -71,15 +76,54 @@ export class QuestScene{
       for(const [i,z] of [8,0,-10].entries())this.marker(BY_ID.G1.x+(1-i)*(left?-6:6),1,BY_ID.G1.z+z,t,left?gold:cold)
     }
   }
+  flush(){
+    this.group.visible=!!(this.glass.count||this.hull.count)
+    for(const mesh of [this.glass,this.hull]){
+      mesh.visible=!!mesh.count
+      if(mesh.visible){mesh.instanceMatrix.needsUpdate=true;mesh.instanceColor.needsUpdate=true}
+    }
+  }
   update(g){
     const b=g.campaign?.quests
     if(!b)return this.clear()
+    this.hull.count=this.glass.count=0
+    if(!inAtlas(g.campaign)){
+      const m=g.campaign.frontier?.[g.campaign.system]?.mission,v=frontierTarget(g)
+      if(v&&distance(g.player,v)<95)this.marker(v.x,1,v.z,g.time,gold)
+      if(m?.actor&&distance(m.actor,g.player)<85)this.skiff(m.actor,g.time,cold,true)
+      return this.flush()
+    }
     const t=g.time,p=g.player,c=current(g),cases=b.cases
     const done=id=>cases[id]?.status==='done'
     const choices=id=>cases[id]?.choices??{}
     const {ending,cup}=choices('Q024')
-    this.hull.count=this.glass.count=0
+    for(const trip of g.campaign.personnel?.trips??[]){
+      const o=tripPosition(trip)
+      if(distance(o,p)<100)this.skiff(o,t,0xc793ff,true)
+    }
+    const job=jobTarget(g),actor=g.campaign.extras?.contract?.actor
+    if(job&&distance(job,p)<95)this.marker(job.x,.2,job.z,t,0xff9966)
+    if(actor&&distance(actor,p)<100)this.skiff(actor,t,0xff9966,true)
+    const gate=gateTarget(g)
+    if(gate&&distance(gate.pos,p)<96)this.marker(gate.pos.x,1,gate.pos.z,t,0x78ffcc)
+    if(gate?.index===14&&distance(p,BY_ID.G1)<110){
+      for(let i=0;i<24;i++){
+        const phase=i*tau/24
+        this.box(BY_ID.G1.x+Math.sin(phase)*22,.8,BY_ID.G1.z+Math.cos(phase)*22,1.14,.18,.27,
+          g.campaign.extras.gate.address==='solveig'?cold:rose,1.9+Math.sin(t*2-phase),phase)
+      }
+    }
     if(c)this.drawMission(g,c,t)
+    for(const site of g.points){
+      if(site.type!=='patrol'&&site.type!=='gate')continue
+      const q=signalPoint(site.id)
+      if(distance(q,p)<90){
+        this.marker(q.x,.5,q.z,t,cold)
+        this.box(q.x,.1,q.z,.74,.2,.44,ivory)
+        this.box(q.x,1.2,q.z,.049,1.5,.049,steel)
+        this.box(q.x,2,q.z,.148,.148,.148,rose,2+Math.sin(5*t))
+      }
+    }
     if(distance(p,DOCK)<120){
       const {x,z}=DOCK
       if(done('Q001')&&cup!=='ada'){
@@ -88,14 +132,14 @@ export class QuestScene{
         this.box(x+2,-.08,z+3.19,.28,.06,.28,gold,2)
         this.box(x+2.17,-.2,z+3.19,.12,.17,.06,ivory)
       }
-      if(ending==='open'){
+      if(done('Q024')&&ending==='open'){
         for(let i=0;i<9;i++){
           const phase=(t-(b.epilogue??0)+18)%9
           const u=x-4.8+i*.94
           this.box(u,-.74,z-3.22,.84,.49,.35,steel)
           this.box(u,-.48,z-3.22,.64,.05,.28,gold,phase*2>=i?2.96:.24)
         }
-      }else if(ending==='quiet')this.marker(x-5,-.16,z-3.3,t,gold)
+      }else if(done('Q024')&&ending==='quiet')this.marker(x-5,-.16,z-3.3,t,gold)
       if(done('Q033')){
         for(let i=0;i<15;i++)this.box(x+i%5*.2,-.63,z+3.37+Math.floor(i/5)*.19,.06,.27,.06,i===7?rose:cold,1.54)
       }
@@ -104,11 +148,8 @@ export class QuestScene{
         this.skiff({x:x+Math.cos(a)*8,z:z+Math.sin(a)*5,angle:-a},t,rose,true)
       }
     }
-    if(ending==='watch'){
-      const legs=['B2','B1','B4','B3','B2'].map(id=>BY_ID[id])
-      const u=((t-(b.epilogue??0))/48+4)%4,k=Math.floor(u),r=u-k
-      const a=legs[k],d=legs[k+1]
-      const actor={x:a.x+(d.x-a.x)*r,z:a.z+(d.z-a.z)*r,angle:Math.atan2(d.x-a.x,d.z-a.z),y:2}
+    if(done('Q024')&&ending==='watch'){
+      const actor=watchActor(g)
       if(distance(actor,p)<100)this.skiff(actor,t,choices('Q022').lights==='left'?gold:cold,true)
     }
     if(choices('Q034').lamp==='light'&&distance(p,START)<65)this.marker(START.x,-.6,START.z,t,gold)
@@ -157,7 +198,7 @@ export class QuestScene{
         this.box(x+i,2.6,z,.94,.23,1.03,steel)
         this.box(x+i,2.76,z+side*.45,.74,.06,.11,i%2?gold:cold,1.6)
       }
-      this.skiff({x:x+Math.cos(t*.47)*5,y:3.32,z:z+side*.77,angle:Math.sin(t*.47)>0?-Math.PI/2:Math.PI/2},t,gold)
+      this.skiff({x:x-side*(8+7*Math.cos(t*.22)),y:3.32,z:z+side*.77+5*Math.sin(t*.22),angle:Math.atan2(side*7*Math.sin(t*.22),5*Math.cos(t*.22))},t,gold)
     }
     if(done('Q055')&&choices('Q055').beacon==='save'&&distance(p,BY_ID.B4)<100)this.marker(BY_ID.B4.x,-2,BY_ID.B4.z+14,t,gold)
     if(done('Q026')&&choices('Q026').exhibit==='mark'&&distance(p,BY_ID.Y1)<100)
@@ -184,10 +225,6 @@ export class QuestScene{
       }
       if(i===7)for(let j=-5;j<=5;j++)this.box(x+j*.44,-3,z-7+Math.abs(j)*(a.relief==='home'?.34:-.34),.25,.12,.18,cold,2)
     }
-    this.group.visible=!!(this.glass.count||this.hull.count)
-    for(const mesh of [this.glass,this.hull]){
-      mesh.visible=!!mesh.count
-      if(mesh.visible){mesh.instanceMatrix.needsUpdate=true;mesh.instanceColor.needsUpdate=true}
-    }
+    this.flush()
   }
 }

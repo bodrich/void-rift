@@ -47,7 +47,8 @@ export class Hangar {
   open=false
   zoom=1
   rotation=0
-  constructor(click=()=>{},onChange=()=>{}){
+  constructor(click=()=>{},onChange=()=>{},current=()=>true){
+    this.current=current
     this.onChange=onChange
     const preview=get('preview'),root=get('hangar')
     let last
@@ -136,6 +137,7 @@ export class Hangar {
   reset(){this.zoom=1.22;this.rotation=this.turnTo=0}
   viewport(){
     if(!this.open)return null
+    if(this.fleet?.paintView)return this.fleet.paintView
     const {x,y,width,height}=get('preview').getBoundingClientRect()
     const selected=this.slot.type==='turret'?(this.loadout.drill?'drill':'turret'+this.slots.indexOf(this.slot)):this.slot.group??this.slot.key
     const now=performance.now()
@@ -176,7 +178,7 @@ export class Hangar {
     if(open)this.message('')
     for(const child of get('hangar').children)if(child!==box&&child.id!=='stored')child.inert=open
     box.hidden=!open
-    this.fleet=open?new FleetPanel(box,this.c,shop):null
+    this.fleet=open?new FleetPanel(box,this.c,shop,()=>{this.loadout=getLoadout(this.c);this.render();this.onChange(this.c,this.loadout,'fleet')}):null
     if(!open){
       box.oninput=null
       box.onchange=null
@@ -186,6 +188,7 @@ export class Hangar {
   }
   chooseHull(d){
     const panel=this.fleet
+    if(panel.action(d))return
     if('back' in d){this.setFleet(false);return}
     if('refit' in d){this.setFleet(false);this.select({tab:'ship',clear:''});return}
     if(d.hull){panel.rarity=panel.role=panel.stock=0;panel.choose(d.hull);return}
@@ -194,6 +197,7 @@ export class Hangar {
     if('lineup' in d){panel.lineup=!panel.lineup;panel.solo=false;panel.diagram();return}
     if('whole' in d){panel.solo=panel.lineup||!panel.solo;panel.lineup=false;panel.diagram();return}
     if(!('buyHull' in d||'board' in d))return
+    if(!this.current())return this.message('Профиль изменён в другом окне. Откройте свежую запись.')
     const op='buyHull' in d?{action:'buyHull',kind:panel.key}:panel.operation()
     if(!transact(this.c,op,panel.expected)){
       this.message('Проверьте груз, оснащение и баланс.')
@@ -211,6 +215,7 @@ export class Hangar {
     this.message(op.action==='board'?status[op.action]+' · '+HULLS[op.kind].name:'')
   }
   cancel(){
+    if(this.fleet?.cancel())return true
     if(this.fleet)this.setFleet(false)
     else if(this.unloading)this.setUnloading(false)
     else if(this.confirm)this.confirm=null
@@ -292,6 +297,7 @@ export class Hangar {
     this.render()
   }
   apply(d){
+    if(!this.current())return this.message('Профиль изменён в другом окне. Откройте свежую запись.')
     const item=this.shown
     const op=this.unloading?this.unloading.operation(d.op):{
       action:d.op,id:item?.id,slot:this.slot.key,module:d.op==='extract'?item.sockets[d.index]:this.mod,
@@ -426,8 +432,8 @@ export class Hangar {
     const hint=module?'':' title="Занято гнёзд '+item.sockets.filter(Boolean).length+' из '+item.sockets.length+'"'
     let info='<p'+hint+'>'+description(item)+' · Экземпляров '+owned+'</p>'
     info+=module?moduleDetails(item):comparison(c,item,installed)
-    if(item.type==='gun')info+='<p><kbd>Пробел</kbd> '+modelFor(item.kind).description+'</p>'
-    if(item.type==='drill')info+='<p>Занимает три места. ПКМ · разведка, ЛКМ · бурение, V · захват.</p>'
+    if(item.type==='gun')info+='<p><kbd>'+escapeText(this.key?.('primary')??'Пробел')+'</kbd> '+modelFor(item.kind).description+'</p>'
+    if(item.type==='drill')info+='<p>Занимает три места. '+escapeText(this.key?.('alt')??'ПКМ')+' · разведка, '+escapeText(this.key?.('fire')??'ЛКМ')+' · бурение, '+escapeText(this.key?.('capture')??'V')+' · захват.</p>'
     if(item.origin==='starter')info+='<small>Стартовый комплект · продажа закрыта</small>'
     if(item.origin==='loot')info+='<small>Трофей · '+escapeText(item.source)+'</small>'
     if(preview)return info+'<p>Выберите экземпляр для установки.</p>'

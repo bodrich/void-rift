@@ -20,3 +20,28 @@ export function chartLabels(width,height,font,obstacles){
     return ''
   }
 }
+
+ // Move only the symbol. The leader line and the object reference keep
+ // docking, distance, targeting and hit testing tied to the correct berth.
+export function separateTraffic(locations,w,h){
+  const fixed=locations.filter(v=>v.o.type!=='civilian')
+  for(const v of locations){
+    if(v.o.type!=='civilian')continue
+    const {x,y}=v
+    if(x<0||x>w||y<0||y>h)continue
+    const open=(x,y)=>x>9&&x<w-9&&y>9&&y<h-9&&
+      !fixed.some(f=>Math.hypot(f.x-x,f.y-y)<Math.min(19,f.r+9))
+    if(!open(x,y)){
+      search:for(const radius of [20,25,31,38]){
+        for(let n=0;n<12;n++){
+          const angle=n*Math.PI/6,tx=x+Math.cos(angle)*radius,ty=y+Math.sin(angle)*radius
+          if(!open(tx,ty))continue
+          Object.assign(v,{origin:{x,y},x:tx,y:ty})
+          break search
+        }
+      }
+    }
+    fixed.push(v)
+  }
+  return locations
+}

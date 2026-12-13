@@ -33,7 +33,7 @@ const SECTIONS={
   heavy:[[-.97,1.62],[.19,1.82],[1.22,1.4]],
   scout:[[-.53,1.01],[.35,1.08],[1.05,.72]]
 }
-function zones(body){
+export function zones(body){
   if(body.kind==='rock')return [body]
   const dx=Math.sin(body.angle),dz=Math.cos(body.angle)
   return (body.sections??SECTIONS[body.kind]).map(([offset,r,side=0])=>({
@@ -113,12 +113,23 @@ export function resolve(a,b){
 function jetPower(body,yaw,lateral,reverse=false){
   let live=0,count=0
   for(const jet of body.rcs){
-    const active=jet.z< -6?reverse:(yaw*Math.sign(-jet.z)-lateral)*jet.x>0
+    const active=jet.dz?reverse:(yaw*Math.sign(-jet.z)-lateral)*jet.dx>0
     if(!active)continue
     count++
     if(jet.hp>0)live++
   }
   return count?live/count:1
+}
+
+// Mix commands at the individual valves before smoothing. The opposing
+// diagonal fires while braking a turn, even when steering has been released.
+export function jetsAt(body,dt,yaw=0,lateral=0,reverse=0){
+  for(const port of body.rcs){
+    const order=port.dz?reverse:(yaw*Math.sign(-port.z)-lateral)*port.dx
+    const next=clamp(order,0,1)
+    port.power=body.disabled||port.hp<=0?0:damp(port.power,next,next>port.power?21:15,dt)
+    if(port.power<.003)port.power=0
+  }
 }
 
 // Constant acceleration from each thruster pair, with a damped flight computer.
@@ -133,7 +144,8 @@ export function integrate(p,dt,throttle,steer,strafe,brake,boost) {
   const turnPower=handling*(p.yawRate??1)*jetPower(p,steer||-previous,0)
   p.omega=approach(previous,steer*1.09*turnPower,dt*(steer?1.94:2.52)*turnPower)
   p.angle+=.5*(previous+p.omega)*dt
-  p.torque=damp(p.torque,(p.omega-previous)/(dt*2.54*spec),9,dt)
+  const yaw=(p.omega-previous)/(dt*(steer?1.94:2.52)*turnPower||1)
+  p.torque=damp(p.torque,yaw,9,dt)
   const sin=Math.sin(p.angle),cos=Math.cos(p.angle)
   const f=p.vx*sin+p.vz*cos,s=-p.vx*cos+p.vz*sin
   const axial=(brake?f>0:throttle<0)?jetPower(p,0,0,true):working
@@ -145,8 +157,11 @@ export function integrate(p,dt,throttle,steer,strafe,brake,boost) {
     approach(f,throttle*cap,engine*dt*(throttle<0?.71:1)):
     approach(f,0,dt*.58)
   const b=approach(s,brake?0:strafe*cap*.62,dt*(brake?7.9*stopping:strafe?3.4:1.85)*lateral)
-  p.thrust=damp(p.thrust,clamp((a-f)/dt/5.28+(cap?a/cap:0)*.24,-1,1.72),5,dt)
-  p.lateral=damp(p.lateral,clamp((b-s)/dt/3.4,-1,1),7,dt)
+  const axialRequest=brake||throttle?(a-f)/(dt*(brake?8.3*axial*stopping:engine*(throttle<0?.71:1))||1):0
+  const sideRequest=(b-s)/(dt*(brake?7.9*stopping:3.4)*lateral||1)
+  jetsAt(p,dt,yaw,sideRequest,-axialRequest)
+  p.thrust=damp(p.thrust,clamp(axialRequest,-1,1),8,dt)
+  p.lateral=damp(p.lateral,clamp(sideRequest,-1,1),7,dt)
   p.bank=damp(p.bank,clamp(p.omega*.176-p.lateral*.097,-.34,.34),3.6,dt)
   p.pitch=damp(p.pitch,clamp((a-f)/dt*.009,-.08,.08),3.8,dt)
   const vx=a*sin-b*cos,vz=a*cos+b*sin

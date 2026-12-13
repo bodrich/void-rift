@@ -84,7 +84,11 @@ export function designs(base){
     const count=[1,2,2,3,4][rarity]+Number(rarity<3&&project.id==='deep')
     const modules=[...project.modules.slice(0,count)].map(code=>groups[code])
     const width=project.shape.map(v=>round(keel+(maxWidth-keel)*v/1.31))
-    const ports=[[width[0],0,-2.36,.18],[width[2],0,2.46,.21]]
+    // Leave room for the socket behind each lip. On a tapered stern
+    // the nacelle (2.77) can project beyond the last wing station.
+    const rim=x=>Math.min(base.scale===10?2.96:3.55,x+.14)
+    const ports=[[rim(Math.max(width[0],heavy?2.25:1.68)),.18,-2.27,.18],
+      [rim(Math.max(width[2],2.77)),.19,2.34,.21]]
     const guns=project.guns===1?[0]:base.guns.length===2?base.guns:[-.81,.81]
     let mounts=base.mounts
     if(heavy){

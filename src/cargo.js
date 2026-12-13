@@ -23,7 +23,7 @@ export function validScrap(item){
     Number.isSafeInteger(item.quantity)&&item.quantity>0&&item.volume===spec.size*item.quantity&&
     typeof item.source==='string'
 }
-export const locked=item=>!!(item.quest||item.locked||item.origin==='starter')
+export const locked=item=>!!(item.type==='trade'||item.quest||item.locked||item.origin==='starter')
 export const unitSize=item=>item.volume/(item.quantity??1)
 export const keyOf=item=>stackable(item)?item.kind:item.id
 
@@ -49,7 +49,7 @@ export function markLots(c,key,n){
 }
 
 export function cargoUsed(campaign){
-  return campaign.cargo.reduce((sum,item)=>sum+item.volume,campaign.quests?.reserved??0)
+  return campaign.cargo.reduce((sum,item)=>sum+item.volume,(campaign.quests?.reserved??0)+(campaign.extras?.reserved??0)+(campaign.life?.event?.boxes??0))
 }
 
 export function mineral(id,kind,quantity,source){
@@ -66,7 +66,7 @@ export function manifest(campaign){
     const key=keyOf(item)
     const row=rows.get(key)??{key,item,quantity:0,volume:0,marked:0,available:0,sources:new Set()}
     row.sources.add(item.source)
-    row.quantity+=ore?item.quantity:1
+    row.quantity+=(ore||item.type==='trade')?item.quantity:1
     row.volume+=item.volume
     row.marked+=item.marked??0
     if(!locked(item))row.available+=item.quantity??1

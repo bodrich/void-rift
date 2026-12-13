@@ -1,10 +1,15 @@
 import {ARCHIVES} from './puzzles.js'
+import {newSignals,validSignals,tickSignal,hitSignal,withdraw} from './signals.js'
 import {shipSpec,berth,HULLS} from './fleet.js'
 import {Battle,hull,pilotHull} from './battle.js'
 import {distance,heading,clamp,turn,intercept,integrate,surface} from './flight.js'
-import {POINTS,STATIONS,BOUNDS,START,DOCK,GATE,Obstacles,createRocks,encounterRandom} from './sector.js'
+import {portAxis} from './sector.js'
+import {POINTS,STATIONS,BOUNDS,START,DOCK,GATE,Obstacles,createRocks} from './sector.js'
+import {jetsAt,covers} from './flight.js'
+import {bindWatches,validWatch,createWatch} from './watch.js'
+import {cancelOrders,freshContact,tickOrders,orderedFlight,finishMember,requestPassage,settle,outbound} from './patrol-orders.js'
 
-import {patrolZone,generation,patrolPose,validRoster,frames} from './patrol.js'
+import {patrolZone,generation,patrolPose,validRoster,frames,envelope} from './patrol.js'
 import {configureRaider,raiderAttack,inspectScrap} from './patrol-combat.js'
 
 const homes=POINTS.filter(patrolZone)
@@ -23,6 +28,7 @@ function orbit(g,i,time){
   return {x:g.x+8.8*b*c-6*a*s,z:g.z+8.8*b*s+6*a*c,vx,vz,angle:Math.atan2(vx,vz)}
 }
 const groupFields=['id','generation','state','respawnAt','reaction','farTime','detected',
+  'watch','previousPassage','pastPassages',
   'pastKills','previousSize','roster','route','lastKnown','truceUntil','decoyUntil','reverse','waiting']
 function member(g,index,time){
   const plan=g.roster?.[index]
@@ -32,7 +38,7 @@ function member(g,index,time){
   const ship=Object.assign(hull(kind,pose.x,pose.z,pose.angle),pose,{
     id:g.id+'-'+g.generation+'-'+(index+1),index,group:g.id,generation:g.generation,
     bounds:BOUNDS,total:g.total,spin:index%2?-1:1,phase:index*2.17,burst:0,
-    shieldMax:shield,shield,gun:.65+index*.38
+    shieldMax:shield,shield,gun:.65+index*.38,ticket:g.watch?.tickets[index]
   })
   return plan?configureRaider(ship,plan):ship
 }
@@ -49,6 +55,7 @@ function recruit(game,g){
     // Reject the whole change of watch, including any partial payment state.
     for(const index of next.roster.keys()){
       const q=patrolPose(g,index,game.time,next.route,next.roster.length)
+      q.extent=envelope[next.roster[index].classId]
       if(distance(q,game.player)<=100+game.player.extent||game.inView?.(q)){
         g.next=game.time+1
         return false
@@ -56,11 +63,15 @@ function recruit(game,g){
     }
   }
   if(g.generation){
-    g.pastKills+=g.total
+    const passed=g.watch?.tickets.findIndex(o=>o.result==='passage')??-1
+    g.previousPassage=passed<0?null:g.id+'-'+g.generation+'-'+(passed+1)
+    g.pastPassages=(g.pastPassages??0)+Number(passed>=0)
+    g.pastKills+=g.total-Number(passed>=0)
     g.previousSize=g.total
   }
   Object.assign(g,next,{generation:number,total:next.roster.length,near:false,state:'patrol',
     respawnAt:0,reaction:0,farTime:0,next:0,detected:false,lastKnown:null,waiting:''})
+  g.watch=createWatch(game.campaign,g)
   g.members=g.roster.map((_,i)=>member(g,i,game.time))
   return true
 }
@@ -79,27 +90,34 @@ function initGroup(game,g,saved,migrate){
     g.pastKills=(g.generation-1)*g.total
     g.previousSize=g.generation>1?g.total:0
   }
-  g.members=saved.members.map(row=>{
+  const restoreMember=row=>{
     const ship=member(g,row.index,game.time)
     restore(ship,row,enemyFields)
     row.ports?.forEach((port,i)=>Object.assign(ship.ports[i],port))
     return ship
-  })
+  }
+  g.members=saved.members.map(restoreMember)
+  if(saved.outbound)g.outbound=Object.assign(restoreMember(saved.outbound),{neutral:true})
 }
 function groupRecord(g){
-  return {...subset(g,groupFields),members:g.members.map(e=>({
-    ...record(e,enemyFields),id:e.id,ports:e.ports?.map(o=>subset(o,['cooldown','duration']))}))}
+  const save=e=>({...record(e,enemyFields),id:e.id,ports:e.ports?.map(o=>subset(o,['cooldown','duration']))})
+  return {...subset(g,groupFields),watch:g.watch&&structuredClone(g.watch),
+    members:g.members.map(save),outbound:g.outbound&&save(g.outbound)}
 }
 
 function steerHome(e,goal,dt){
   // Rendezvous with the moving orbit instead of snapping to a waypoint.
+  const working=e.engines.filter(o=>o.hp>0).length/3
+  if(!working){integrate(e,dt,0,0,0,false,false);return false}
   const x=goal.x-e.x,z=goal.z-e.z
   const d=Math.hypot(x,z),rate=Math.min(3,5.3/Math.max(.01,d))
   const vx=goal.vx+x*rate,vz=goal.vz+z*rate
-  const gain=1-Math.exp(-(d<1?15:5)*dt)
+  const gain=1-Math.exp(-(d<1?15:5)*dt*working)
   e.vx+=(vx-e.vx)*gain
   e.vz+=(vz-e.vz)*gain
-  e.angle+=clamp(turn(e.angle,Math.atan2(e.vx,e.vz)),-dt*1.6,dt*1.6)
+  const rotation=clamp(turn(e.angle,Math.atan2(e.vx,e.vz)),-dt*1.6,dt*1.6)
+  e.angle+=rotation
+  jetsAt(e,dt,rotation/(1.6*dt))
   e.x+=e.vx*dt;e.z+=e.vz*dt
   e.omega*=1-gain;e.bank*=1-gain
   e.thrust=.38
@@ -161,12 +179,13 @@ function validGroup(g,home){
     if(!validRoster(home.id,g.roster)||!r||![r.phase,r.rate,r.angle,r.a,r.b,r.offset].every(Number.isFinite)||
       !r.rate||Math.abs(r.rate)>2||r.a<1||r.a>40||r.b<1||r.b>40||r.offset<0||r.offset>50||
       ![g.truceUntil,g.decoyUntil].every(nonnegative)||!flag(g.detected)||!flag(g.reverse)||
-      !integer(g.pastKills)||g.pastKills<g.generation-1||g.pastKills>(g.generation-1)*5||
-      !integer(g.previousSize)||g.previousSize>5||g.previousSize>g.pastKills||(g.previousSize===0)!==(g.generation===1)||
+      !integer(g.pastPassages??0)||(g.pastPassages??0)>g.generation-1||
+      !integer(g.pastKills)||g.pastKills+(g.pastPassages??0)<g.generation-1||g.pastKills+(g.pastPassages??0)>(g.generation-1)*5||
+      !integer(g.previousSize)||g.previousSize>5||g.previousSize>g.pastKills+Number(!!g.previousPassage)||(g.previousSize===0)!==(g.generation===1)||
       (g.lastKnown!=null||g.state==='search')&&![g.lastKnown?.x,g.lastKnown?.z].every(Number.isFinite))return false
   }else if(home.type!=='patrol'||g.route!==undefined)return false
   const total=modern?g.roster.length:home.scouts+home.heavies
-  return g.members.every(m=>{
+  return validWatch(g)&&(g.outbound?[...g.members,g.outbound]:g.members).every(m=>{
     if(!m||!integer(m.index)||m.index>=total||!m.hp||!nonnegative(m.gun)||!integer(m.burst))return false
     if(!modern)return !m.ports&&validShip(m,m.index<home.scouts?148:360,m.index<home.scouts?1:2)
     const row=g.roster[m.index],frame=frames[row.classId]
@@ -188,7 +207,7 @@ function validGroups(groups){
 }
 
 export function validateWorld(world){
-  if(!world||!nonnegative(world.time)||!integer(world.kills)||!nonnegative(world.resultTime)||
+  if(!world||!validSignals(world.signals)||!nonnegative(world.time)||!integer(world.kills)||!nonnegative(world.resultTime)||
     !['','lost'].includes(world.end))return false
   const {player:p,groups,points}=world
   if(!p||p.ship!==undefined&&(typeof p.ship!=='string'||!Object.hasOwn(HULLS,p.ship)))return false
@@ -203,6 +222,7 @@ export function validateWorld(world){
 }
 
 export class SectorBattle extends Battle{
+  steerHome=steerHome
   sector=true
   points=POINTS.map(p=>({...p,seen:false,visited:false,opened:false}))
   groups=this.points.filter(patrolZone)
@@ -217,6 +237,7 @@ export class SectorBattle extends Battle{
     this.free=false
     this.campaign=campaign
     const p=this.player,w=campaign.world
+    this.signals=w?.signals?structuredClone(w.signals):newSignals()
     Object.assign(p,{bounds:BOUNDS,x:START.x,z:START.z,angle:heading(START,DOCK)})
     for(const t of p.turrets)t.angle=p.angle+t.yaw
     if(w){
@@ -229,6 +250,7 @@ export class SectorBattle extends Battle{
       this.ruins.forEach((point,i)=>Object.assign(point,subset(w.points[i],['seen','visited','opened'])))
     }
     this.groups.forEach((g,i)=>initGroup(this,g,w?.groups[i],!!w))
+    bindWatches(campaign,this.groupsById)
     this.targets=this.groups.flatMap(g=>g.members)
     this.safe=safeZone(p)
     this.populate(true)
@@ -238,17 +260,21 @@ export class SectorBattle extends Battle{
     const p=this.player
     return this.campaign.world={
       time:this.time,kills:this.kills,end:this.end,resultTime:this.resultTime,
+      signals:structuredClone(this.signals),
       player:{...record(p,motion),ship:p.ship,boost:p.boost,primary:subset(p.primary,[...gunFields,'overheated']),
         ...(p.primaries[1]?{secondary:subset(p.primaries[1],[...gunFields,'overheated'])}:{})},
-      groups:this.groups.map(groupRecord),
-      points:this.ruins.map(o=>subset(o,['id','seen','visited','opened']))
+      groups:(this.atlasGroups??this.groups).map(groupRecord),
+      points:(this.atlasRuins??this.ruins).map(o=>subset(o,['id','seen','visited','opened']))
     }
   }
 
   refit(loadout){
     const {x,z,angle}=this.player
     this.player=pilotHull(loadout,x,z,angle)
-    if(this.campaign.docked)Object.assign(this.player,berth(loadout),{angle:Math.PI/2})
+    if(this.campaign.docked){
+      const axis=portAxis(this.campaign.port)
+      Object.assign(this.player,berth(this.campaign),{angle:Math.atan2(axis.x,axis.z)})
+    }
     this.player.bounds=BOUNDS
     this.end=''
     this.resultTime=0
@@ -258,7 +284,10 @@ export class SectorBattle extends Battle{
     this.populate()
   }
 
-  obstacles(a,b=a,r=0,combat=false){return this.terrain.query(a,b,r,combat)}
+  obstacles(a,b=a,r=0,combat=false){
+    const objects=this.terrain.query(a,b,r,combat)
+    return combat&&this.remote?objects.filter(o=>!o.safe||this.locations.has(o.id)):objects
+  }
 
   blocked(a,b,ignoreId){
     const d=distance(a,b)
@@ -271,6 +300,7 @@ export class SectorBattle extends Battle{
   // an envelope never discharges a round, a stored charge or a salvo.
   restrict(input){
     this.safe=safeZone(this.player)
+    if(this.remote&&this.safe&&!this.locations.has(this.safe.id))this.safe=null
     if(!this.safe&&!this.inhibited.size)return input
     const next={...input}
     if(this.safe)for(const gun of this.player.primaries){
@@ -293,17 +323,20 @@ export class SectorBattle extends Battle{
       if(g.truceUntil<=this.time)g.truceUntil=0
       if(g.decoyUntil<=this.time)g.decoyUntil=0
       if(g.state==='cleared'||g.state==='pending'){
-        if(loading||this.time<g.respawnAt||this.time<g.next||d<=100+p.extent||this.inView?.(g)||
+        if(loading||g.outbound||this.time<g.respawnAt||this.time<g.next||d<=100+p.extent||this.inView?.(g)||
           g.truceUntil||g.decoyUntil||this.questActive?.(g.id)||!recruit(this,g))continue
         this.targets.push(...g.members)
         this.emit('patrol',g)
       }
       const reach=g.type==='field'?g.r+29:34
-      g.near=d<reach+(g.near?50:43)+p.extent||g.state!=='patrol'
+      g.near=d<reach+(g.near?50:43)+p.extent||g.state!=='patrol'||g.members.some(e=>e.ticket?.aid)
       if(g.state==='patrol'&&!loading&&(g.near||this.time>=g.next||this.shots.length&&d<125)){
         for(const e of g.members){
+          if(e.ticket?.aid)continue
+          const previous=e.angle
           Object.assign(e,orbit(g,e.index,this.time))
           if(e.role==='collector')inspectScrap(this,e)
+          if(g.near)jetsAt(e,this.interval??1/120,clamp(turn(previous,e.angle)/(this.interval??1/120),-1,1))
           for(const t of e.turrets)t.angle=e.angle+t.yaw
         }
         g.next=this.time+(d>200?3:d>100?.5:.1)
@@ -312,7 +345,7 @@ export class SectorBattle extends Battle{
         for(const e of g.members){
           const gap=distance(p,e)-p.extent-(e.extent??3)
           if(gap<=32)g.detected=true
-          if(gap<44||g.state!=='patrol')this.enemies.push(e)
+          if(gap<44||g.state!=='patrol'||e.ticket?.aid)this.enemies.push(e)
         }
       }
     }
@@ -330,11 +363,13 @@ export class SectorBattle extends Battle{
     }
     if(type==='truce')g.truceUntil=this.time+45
     if(type==='decoy')g.decoyUntil=this.time+18
+    cancelOrders(g)
     if(g.members.length&&g.state!=='patrol')g.state='return'
   }
 
   engage(g){
     if(this.safe||g.truceUntil||g.decoyUntil||g.state==='chase'||g.state==='contact'||!g.members.length)return
+    freshContact(this,g)
     g.detected=true
     g.state='contact'
     g.reaction=.95
@@ -354,6 +389,7 @@ export class SectorBattle extends Battle{
         g.id==='R8'&&distance(p,GATE)<=GATE.r||
         g.members.some(e=>distance(e,g)>radius+(e.extent??0))
       const visible=range=>g.members.some(e=>{
+        if(e.ticket?.aid)return false
         if(distance(e,p)>range+p.extent)return false
         const edge=surface(p,e)
         return edge.distance<=range&&!this.blocked(e,edge)
@@ -383,17 +419,18 @@ export class SectorBattle extends Battle{
           if(!g.reaction)g.state='chase'
         }
       }
+      tickOrders(this,g,dt)
       if(g.state==='search'){
         if(leaving||(g.reaction=Math.max(0,g.reaction-dt))===0)g.state='return'
         else if(visible(17))this.engage(g)
         else for(const e of g.members){
-          if(!e.disabled)steerHome(e,{...g.lastKnown,vx:0,vz:0},dt)
+          if(!e.disabled&&!e.ticket?.aid&&!g.watch?.offer)steerHome(e,{...g.lastKnown,vx:0,vz:0},dt)
         }
       }
       if(g.state==='return'){
         let ready=true
         for(const e of g.members){
-          if(e.disabled||!steerHome(e,orbit(g,e.index,this.time),dt))ready=false
+          if(e.disabled||e.ticket?.aid||g.watch?.offer||!steerHome(e,orbit(g,e.index,this.time),dt))ready=false
         }
         if(ready)g.state='patrol'
       }
@@ -401,11 +438,13 @@ export class SectorBattle extends Battle{
   }
 
   attack(e,dt){
+    if(e.boss)return
     const g=this.groupsById[e.group]
     if(e.disabled||g.state==='chase'&&!e.classId)return super.attack(e,dt)
     e.flash=Math.max(0,e.flash-dt)
-    if(g.state==='chase')raiderAttack(this,g,e,dt)
-    else if(g.state==='contact'){
+    const ordered=orderedFlight(this,g,e,dt)
+    if(!ordered&&g.state==='chase')raiderAttack(this,g,e,dt)
+    else if(!ordered&&g.state==='contact'){
       const delta=turn(e.angle,heading(e,this.player))
       integrate(e,dt,0,clamp(delta*1.3-e.omega*.24,-1,1),0,false,false)
     }
@@ -429,23 +468,18 @@ export class SectorBattle extends Battle{
   groupsById=Object.fromEntries(this.groups.map(g=>[g.id,g]))
 
   damage(e,shot,direct=true){
-    if(e.hp<=0||safeZone(e)||this.groupsById[e.group]?.truceUntil)return
+    if(e.boss)return hitSignal(this,e,shot,direct)
+    if(shot.signal&&shot.damage===0)return
+    if(e.hp<=0||e.neutral||safeZone(e)||this.groupsById[e.group]?.truceUntil)return
+    const g=this.groupsById[e.group]
+    if(g?.roster&&!g.watch)freshContact(this,g)
     super.damage(e,shot,direct)
     if(e===this.player)return
-    const g=this.groupsById[e.group]
     if(e.hp<=0){
-      g.members=g.members.filter(v=>v!==e)
-      this.targets=this.targets.filter(v=>v!==e)
-      e.last=!g.members.length
-      if(e.last){
-        g.state='cleared'
-        g.next=0
-        const random=encounterRandom(this.campaign.seed,g.id+'-'+g.generation+'-respawn')
-        g.respawnAt=this.time+900+Math.floor(random()*601)
-      }
+      finishMember(this,g,e)
       this.emit('defeat',e)
-    }
-    this.engage(g)
+    }else requestPassage(this,g,e)
+    if(!e.ticket?.aid)this.engage(g)
   }
 
   explore(dt,held){
@@ -499,9 +533,21 @@ export class SectorBattle extends Battle{
       return
     }
     if(dt<=0||this.end)return super.step(dt,input)
+    this.interval=dt
     this.populate()
+    const trigger=!!(input.fire||input.alt||input.primary||input.light||input.heavy)
+    const fresh=trigger&&!this.trigger
+    this.trigger=trigger
+    for(const g of this.groups){
+      if(g.outbound)outbound(this,g,dt,input,fresh)
+      const offer=g.watch?.offer
+      if(fresh&&offer&&(input.target===g.members[0]||covers(g.members[0],{x:this.player.x+input.ax,z:this.player.z+input.az})))
+        settle(this,offer.id,'decline')
+    }
     this.patrol(dt)
+    if(!this.remote)tickSignal(this,dt)
     super.step(dt,input)
+    if(this.end&&this.signals.active?.phase)withdraw(this)
     if(!this.end)this.explore(dt,!!input.interact)
   }
 }

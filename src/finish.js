@@ -102,7 +102,22 @@ void main() {
   gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
 }`
 export const fragmentShader=`
+uniform float coverage;
 uniform bool pilotHull;
+#ifdef CUSTOM_FINISH
+uniform vec3 finishMain,finishAccent;
+uniform vec4 finishGlow,finishMark,finishLayout;
+// Signed distances keep the six yard marks crisp across the zoom range.
+float fleetBadge(vec2 q,float id){
+  float d=length(q);
+  if(id<1.5)return max(abs(q.x+.4*q.y+.19*sign(q.y))-.14,d-1.);
+  if(id<2.5)return min(abs(d-.83),abs(d-.36))-.096;
+  if(id<3.5)return min(max(abs(d-.7)-.1,q.y),max(abs(q.x)-.95,abs(q.y-.18)-.11));
+  if(id<4.5)return abs(max(abs(q.x)*.866-q.y*.5,q.y)-.43)-.094;
+  if(id<5.5)return min(d-.35,abs(length(vec2(q.x,(q.y+.4*q.x)*2.8))-.92)-.1);
+  return min(abs(abs(q.x)+abs(q.y)-.91)-.11,min(abs(q.x),abs(q.y))-.072);
+}
+#endif
 varying vec4 coat,edgeDistances;
 varying vec3 N,localN,point,world;
 varying float wear;
@@ -184,6 +199,7 @@ vec3 driveLight(vec3 base,vec3 viewR,float pixelSize){
   return base+spill;
 }
 void main(){
+  if(coverage<1.&&fract(52.982*fract(dot(floor(gl_FragCoord.xy),vec2(.06711,.00584))))>=coverage)discard;
   vec3 eye=normalize((viewMatrix*vec4(cameraPosition-world,0.)).xyz);
   vec3 n=normalize(N);
   if(dot(n,eye)<0.) n=-n;
@@ -227,7 +243,40 @@ void main(){
     ao=mix(ao,1.-vis,.21);
   }
   vec3 cold=planetBounce();
-  vec3 paint=coat.rgb*max(.11,.91+(tex.r-.68)*1.52+.31*(stain-.5))+tex.b*.19;
+  vec3 pigment=coat.rgb;
+#ifdef CUSTOM_FINISH
+  vec3 enamel=vec3(0.);
+  if((coat.a==0.||coat.a==3.)&&point.z<4.73&&point.z> -6.6){
+    float l=dot(pigment,vec3(.30,.59,.11));
+    float accent=max(smoothstep(.19,.35,max(pigment.x,max(pigment.y,pigment.z))-min(pigment.x,min(pigment.y,pigment.z))),smoothstep(.66,.87,l));
+    vec3 base=mix(finishMain,finishAccent,accent*.6)*(.61+.52*l);
+    float fw=max(.003,length(fwidth(point.xz))*.46);
+    float stroke=abs(point.x);
+    if(finishLayout.x==1.&&finishLayout.z>.5&&point.z< -2.8)stroke=abs(abs(point.x)-smoothstep(2.8,4.9,-point.z)*1.07);
+    if(finishLayout.x==2.)stroke=abs(abs(point.x)-1.17);
+    if(finishLayout.x==3.)stroke=abs(point.z-2.08);
+    if(finishLayout.x>0.&&axis.y>.52){
+      float band=1.-smoothstep(finishLayout.y-fw,finishLayout.y+fw,stroke);
+      base=mix(base,finishAccent,band);
+      enamel+=finishAccent*band*.23;
+    }
+    if(finishMark.w>0.&&point.y>.164&&axis.y>.47){
+      vec2 offset=finishLayout.w>.5?vec2(sign(point.x)*1.23,.36):vec2(0.,-3.37);
+      vec2 q=(point.xz-offset)*2.37;
+      if(dot(q,q)<1.6){
+        float mask=fleetBadge(q,finishMark.w);
+        float stamp=(1.-smoothstep(-fw*2.,fw*2.,mask))*(1.-smoothstep(.036,.121,fw));
+        float panel=1.-smoothstep(1.03,1.1,length(q));
+        base=mix(base,vec3(.015,.028,.059),panel);
+        base=mix(base,finishMark.rgb,stamp);
+        enamel=mix(enamel,finishMark.rgb*stamp*.72,panel);
+      }
+    }
+    pigment=mix(pigment,base,smoothstep(.06,.18,l));
+    enamel+=base*.085*smoothstep(.15,.41,l);
+  }
+#endif
+  vec3 paint=pigment*max(.11,.91+(tex.r-.68)*1.52+.31*(stain-.5))+tex.b*.19;
   vec2 sides=min(edgeDistances.xy,edgeDistances.zw);
   float gap=min(sides.x,sides.y);
   float pixelSize=length(fwidth(point));
@@ -272,6 +321,10 @@ void main(){
     c+=vec3(1.,.233,.039)*bounce*exp(-length(nav)*3.6);
   }
   if(coat.a==1.)c=coat.rgb*mix(1.7,.051,disabled);
+#ifdef CUSTOM_FINISH
+  c+=enamel;
+  if(coat.a==1.&&point.z<3.96&&point.z> -5.95&&point.y>.26)c=finishGlow.rgb*finishGlow.a*mix(1.7,.051,disabled);
+#endif
   if(disabled>.5){
     float arc=abs(sin(point.x*4.1+point.z*8.6+tex.r*5.+floor(drive.y*16.)*2.1));
     c+=vec3(.49,.17,1.67)*exp(-arc*23.)*(grazing+.17);

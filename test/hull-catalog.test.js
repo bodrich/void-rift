@@ -117,7 +117,10 @@ test('every model flies with all slots fitted, has a distinct outline within its
       const dt=1/120
       let ticks=0
       while(p.angle<Math.PI&&ticks++<2000)integrate(p,dt,0,1,0,false,false)
-      assert.ok(Math.abs(ticks*dt-spec.turn)<.01,spec.key)
+      // The baseline is the unmodified Contour Mk I. The active build
+      // can have a handling bonus from the yard and the low-speed trait.
+      const ramp=1.09/(2*1.94)
+      assert.ok(Math.abs(ticks*dt-(ramp+(spec.turn-ramp)/fit.engine.handling))<.01,spec.key)
     }
   }
 })

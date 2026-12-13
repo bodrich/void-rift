@@ -1,5 +1,5 @@
 import {SLOTS} from './equipment.js'
-import {DOCK} from './sector.js'
+import {portAxis,portBeacon} from './sector.js'
 import {designs} from './hull-catalog.js'
 
 // One physical hull per design. Positions below are in the yard's local frame.
@@ -51,7 +51,18 @@ export const FLEET={
 }
 // Original keys remain valid for old saves, the starter and demo loadouts.
 export const VARIANTS=Object.fromEntries(Object.values(FLEET).map(base=>[base.key,designs(base).map(layout)]))
-export const HULLS={...FLEET,...Object.fromEntries(Object.values(VARIANTS).flat().map(s=>[s.key,s]))}
+// The experimental frames reuse the same dimensional stations, mounts
+// and collision builder as the production yard. They never enter its 200 rows.
+function prototype(classId,source,id,model,capacity,hp,price){
+  const base=designs(FLEET[classId]).find(v=>v.key===classId+'-'+source)
+  return layout({...base,key:'prototype-'+id,prototypeId:id,name:FLEET[classId].name+' «'+model+'»',
+    model,role:'Опытный',guns:[0],capacity,hp,price,modules:['engine','repair'],drill:true})
+}
+export const PROTOTYPES=[
+  prototype('frigate','deep-ray','imprint','Оттиск',28,155,900),
+  prototype('corvette','deep-arc','isthmus','Перешеек',44,285,1600)
+]
+export const HULLS={...FLEET,...Object.fromEntries([...Object.values(VARIANTS).flat(),...PROTOTYPES].map(s=>[s.key,s]))}
 export const shipSpec=body=>HULLS[body?.ship??'frigate']
 export const ownShip=(c,key)=>shipSpec(c).key===key||Object.hasOwn(c.parked??{},key)
 export function emptyHull(key){
@@ -61,7 +72,10 @@ export function emptyHull(key){
 // Heavy ships use the forward coupler on the outside of the pier. Facing
 // the station this places that coupler precisely at the standard B2 beacon.
 export const couplerDistance=c=>shipSpec(c).scale>=4?6.91*.505*shipSpec(c).scale:0
-export const berth=c=>({x:DOCK.x-couplerDistance(c),z:DOCK.z})
+export function berth(c,port=c.port){
+  const axis=portAxis(port),dock=portBeacon(port),d=couplerDistance(c)
+  return {x:dock.x-axis.x*d,z:dock.z-axis.z*d}
+}
 export function coupler(p){
   const d=couplerDistance(p)
   return {x:p.x+Math.sin(p.angle)*d,z:p.z+Math.cos(p.angle)*d}

@@ -1,15 +1,19 @@
+import {CivilianScene} from './civilian-scene.js'
 import * as T from 'three'
 import {cladding,gate,station,wreck,rescueTug} from './landmarks.js'
 import {rockMesh} from './geology.js'
 import {distance} from './flight.js'
 import {rayState} from './rays.js'
-import {BY_ID,BOUNDS,DOCK} from './sector.js'
+import {BY_ID,BOUNDS,STATIONS,portAxis} from './sector.js'
+import {cameraFrustum,inFrame} from './traffic.js'
 
 export class Atlas extends T.Group{
+  planes=new T.Frustum()
   stones=new Map()
   landmarks=[]
   constructor(game,orbit,map){
     super()
+    this.civilians=new CivilianScene(this)
     const metal=this.metal=cladding(orbit.clock)
     for(const o of game.points){
       if(o.type==='patrol'||o.type==='field')continue
@@ -33,7 +37,7 @@ export class Atlas extends T.Group{
     const rubble=new T.MeshStandardMaterial({color:0x6d87ae,roughness:.78})
     for(const [i,o] of game.rocks.entries()){
       const m=new T.Mesh(shapes[i%8],orbit.rocks[0].material)
-      m.userData.high=m.geometry;m.userData.low=low[i%8]
+      m.userData.high=m.geometry;m.userData.low=low[i%8];m.userData.field=o.field
       m.position.set(o.x,0,o.z);m.scale.setScalar(o.r)
       m.rotation.set(i*2.61,i*1.8,i*.7)
       m.updateMatrixWorld()
@@ -57,20 +61,25 @@ export class Atlas extends T.Group{
     }
   }
   deckLights(p,t){
-    if(distance(p,DOCK)>22)return
+    const station=STATIONS.find(o=>distance(p,o.approach)<22)
+    if(!station)return
+    const axis=portAxis(station.id),dock=station.approach
     const lights=rayState.localLights.value
     for(let i=0;i<4;i++){
       const index=lights.length-1-i,lamp=lights[index]
       if(lamp.w)continue
-      const x=DOCK.x+(i<2?-3.2:1.8)
+      const dx=i<2?-3.2:1.8,dz=i%2?2.98:-2.98
+      const x=dock.x+axis.x*dx-axis.z*dz,z=dock.z+axis.z*dx+axis.x*dz
       const pulse=.5+.5*Math.sin(x*1.31-t*3.4)
-      lamp.set(x,-.27,DOCK.z+(i%2?2.98:-2.98),.68+.45*pulse)
+      lamp.set(x,-.27,z,.68+.45*pulse)
       rayState.lightTint.value[index].setHex(i===2?0xff347f:0x16cfff)
     }
   }
   update(game,camera,time,photo=false){
+    this.civilians?.update(game)
     const p=game.player,eye=camera.position
     const focus=photo?eye:p
+    const planes=cameraFrustum(camera,this.planes)
     // Long lenses on capital ships can sit several kilometres behind the
     // play area. Keep nearby obstacles and navigation markers in that shot.
     const visibleDistance=o=>Math.min(distance(eye,o),distance(focus,o))
@@ -87,13 +96,18 @@ export class Atlas extends T.Group{
       else v.set(0,-5000,0,0)
     })
     for(const {id,group,animate} of this.landmarks){
+      if(game.remote&&!game.locations.has(id)){group.visible=false;continue}
       const d=visibleDistance(BY_ID[id])-BY_ID[id].r
-      group.visible=id==='G1'||d<(animate?260:110)
-      if(group.visible&&animate)animate(time,d,game,game.points.find(o=>o.id===id))
+      // A capital ship's tracking camera can see a station beyond both
+      // distance cutoffs. Keep its full envelope including the upper mast.
+      const site=BY_ID[id]
+      group.visible=id==='G1'||inFrame(planes,{...group.position,r:animate?site.r*3+8:site.r*2.3+27})
+      if(group.visible&&animate)animate(time,d,game,game.locations?.get(id)??game.points.find(o=>o.id===id))
     }
     for(const mesh of this.stones.values()){
       const d=visibleDistance(mesh.position)
-      mesh.visible=d<180
+      mesh.visible=(!game.remote||game.locations.has(mesh.userData.field))&&
+        inFrame(planes,{...mesh.position,r:mesh.scale.x*1.5})
       if(!mesh.visible)continue
       const {high,low}=mesh.userData
       if(d<58)mesh.geometry=high

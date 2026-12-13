@@ -53,7 +53,7 @@ const action=(name,fn,className='')=>{
 }
 
 export function cargoName(item){
-  if(stackable(item)||item.quest)return item.name
+  if(stackable(item)||item.quest||item.type==='trade')return item.name
   const prefix={shield:'Щит',engine:'Двигатель',repair:'Авторемонт'}[item.type]
   return (prefix?prefix+' «'+item.name+'»':item.name)+' · Mk '+['','I','II','III'][item.mk]
 }
@@ -63,10 +63,10 @@ export function sockets(item){
   return n+(n===1?' гнездо':' гнезда')
 }
 
-const type=item=>item.quest?'quest':stackable(item)?item.type:'trophy'
-const filters={all:'Всё',mineral:'Минералы',trophy:'Трофеи',scrap:'Утиль',quest:'По заданию'}
+const type=item=>item.type==='trade'?'trade':item.quest?'quest':stackable(item)?item.type:'trophy'
+const filters={all:'Всё',trade:'Рынок',mineral:'Минералы',trophy:'Трофеи',scrap:'Утиль',quest:'По заданию'}
 const tint=item=>MINERALS[item.kind]?.color??({quest:'#ed9bff',scrap:'#ffc886'}[type(item)]??'#6af0ff')
-const value=(item,n)=>item.quest?0:stackable(item)?item.price*n:resale(item)
+const value=(item,n)=>item.type==='trade'?item.cost:item.quest?0:stackable(item)?item.price*n:resale(item)
 const rank={price:r=>value(r.item,r.quantity),volume:r=>r.volume,density:r=>rank.price(r)/r.volume}
 
 export class Manifest {
@@ -83,7 +83,8 @@ export class Manifest {
         e.preventDefault()
         d.querySelector('.cargo-row, .cargo-list button')?.focus()
       }
-      if(e.code==='Escape'||e.code==='KeyI'||(head&&e.code==='Tab'&&!e.shiftKey)){
+      const cargo=this.game?.command?.(e.code,'flight')==='cargo'
+      if(e.code==='Escape'||cargo&&(e.code!=='Tab'||head&&!e.shiftKey)){
         e.preventDefault()
         e.stopPropagation()
         if(e.repeat)return
@@ -200,6 +201,13 @@ export class Manifest {
     const {card,game:g}=this,c=g.campaign
     const {item,quantity,key,available,marked}=row
     card.append(action('‹  К списку',()=>this.back()),element('h3',cargoName(item)))
+    if(item.type==='trade'){
+      const info=item.book?'Бронь '+item.book.port+' · '+item.book.total+' CR · '+Math.ceil(item.book.until-c.industry.time)+' с':
+        item.sealed?'Пломба · выдать на '+item.sealed:'Управление в терминале станции'
+      card.append(element('p',item.id+' · '+item.source+' · ×'+quantity),element('p',info),
+        element('p','Занято мест · '+item.volume+' · Затраты '+item.cost+' CR'))
+      return
+    }
     if(item.quest){
       card.append(element('p',item.quest+' · '+QUEST_BY_ID[item.quest]?.name),element('p','Груз опечатан. Передача только по заданию.'))
       return
@@ -273,6 +281,7 @@ export class Manifest {
     if(drop)sheet.append(element('p','Подобрать груз обратно можно лучом V в течение 10 минут.'))
     const accept=action(sell?'Подтвердить продажу':drop?'Оставить в космосе':'На склад',()=>{
       if(!this.confirming||!accept.isConnected)return
+      if(this.current?.()===false)return this.draw(null,null,'Профиль изменён в другом окне. Откройте свежую запись.')
       const ok=drop?g.mining.jettison(this.selected,n,transfer):transact(c,op,receipt)
       if(ok)this.changed(operation)
       this.draw(null,null,!ok?'Проверьте груз и повторите выбор':sell?'Квитанция № '+receipt+' · +'+sum+' CR · Баланс '+c.credits+' CR':drop?'Груз сброшен':'Груз на складе')

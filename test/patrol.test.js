@@ -235,7 +235,7 @@ test('one-ship and five-ship receipts survive timers, quests, visibility and ros
   for(const [seed,id,count,bonus] of [[3,'R6',1,0],[5,'R10',5,300]]){
     const g=world(seed),home=g.groupsById[id],c=g.campaign
     const original=structuredClone(home.roster)
-    const payment=home.members.reduce((n,e)=>n+(e.kind==='heavy'?250:100),bonus)
+    const payment=home.members.reduce((n,e)=>n+(e.classId==='cruiser'?600:e.kind==='heavy'?250:100),bonus)
     const last=home.members.at(-1)
     for(const e of home.members.slice(0,-1))hit(g,e)
     hit(g,last,20)

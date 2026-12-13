@@ -59,8 +59,8 @@ export function compatible(item,mod){
 }
 
 const limits={heat:-70,spread:-70,delay:-70,cooling:-70,protection:-40}
-export function modifiers(item,parts){
-  const totals={}
+export function modifiers(item,parts,perks){
+  const totals={...perks}
   for(const part of parts){
     if(!compatible(item,part))continue
     for(const [key,value] of Object.entries(modules.get(part.kind).effects)){
@@ -74,8 +74,8 @@ export function modifiers(item,parts){
   return {totals,capped}
 }
 
-export function modified(model,item,parts){
-  const {totals,capped}=modifiers(model,parts)
+export function modified(model,item,parts,perks){
+  const {totals,capped}=modifiers(model,parts,perks)
   const factor=key=>(100+(totals[key]??0))/100
   const rank=item.mk-1
   const result={...model,id:item.id,level:item.mk,mk:item.mk,rarity:rank,totals,capped}

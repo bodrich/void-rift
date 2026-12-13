@@ -30,6 +30,7 @@
       <nav aria-label="Главное меню" class="choices">
         <button disabled data-action="continue" data-hint="Нет сохранённой кампании.">Продолжить</button>
         <button class="on" data-action="new" data-hint="Начни путешествие по сектору «Атлас».">Новая игра</button>
+        <button data-action="profiles" data-hint="Снимки, перенос и восстановление кампаний.">Профили</button>
         <button data-action="free" data-hint="Исследуй орбиту без противников.">Свободный полёт</button>
         <button data-action="start" data-hint="Отбей три волны атак на учебной арене.">Тренировка</button>
         <button data-action="controls" data-hint="Клавиши полёта, боя и камеры.">Управление</button>
@@ -51,6 +52,9 @@
         <button data-tab="mods">Модификации</button>
         <button data-action="hold">Трюм · I</button>
         <button data-action="journal">Журнал · M</button>
+        <button data-action="terminal">Терминал</button>
+        <button data-action="signals">Сигналы</button>
+        <button data-action="profiles">Профили</button>
       </nav>
       <output id="wallet" aria-label="Баланс"></output>
       <button data-action="home">В меню</button>
@@ -87,6 +91,8 @@
   </div>
   <canvas id="effects"></canvas>
   <div id="instruments" hidden>
+    <div id="transmission" hidden aria-live="polite"></div>
+    <div id="hazard" hidden></div>
     <div id="briefing">
       <div id="route" hidden><button data-action="chart"><kbd>M</kbd> Карта</button><span id="leg"></span></div>
       <div id="prompt" hidden></div>
@@ -159,6 +165,7 @@
     <button class="icon" data-action="close" aria-label="Закрыть"><svg><use href="#cross"/></svg></button>
     <small id="context"></small><h2 id="panel-title"></h2>
     <section data-panel="controls">
+      <button class="configure" data-action="bindings">Изменить клавиши и геймпад ↗</button>
       <div class="control-tabs" role="group" aria-label="Группы управления">
         <button type="button" aria-pressed="true">Полёт</button>
         <button type="button" aria-pressed="false">Огонь</button>
@@ -196,6 +203,7 @@
       <p class="camera-tip" hidden>Для обзора используй также Alt + ЛКМ или Z и C. Масштаб меняется клавишами − и +.</p>
     </section>
     <section data-panel="settings">
+      <button class="configure" data-action="bindings">Управление и геймпад ↗</button>
       <label class="row" for="sfx">Громкость эффектов <output id="sfxValue"></output></label>
       <input id="sfx" aria-label="Громкость эффектов" type="range" min="0" max="100">
       <label class="row" for="music">Громкость музыки <output id="musicValue"></output></label>
@@ -207,11 +215,21 @@
       <label class="row">Освещение <select id="orbit" aria-label="Освещение"><option value="blue">Синяя орбита</option><option value="amber">Янтарный пояс</option></select></label>
       <label class="row">Трассировка лучей <input type="checkbox" id="tracing"></label>
       <label class="row">Тряска камеры <input type="checkbox" id="shake"></label>
+      <label class="row">Голоса <output id="voicesValue"></output></label>
+      <input type="range" id="voices" aria-label="Громкость голосов" min="0" max="100">
+      <label class="row">Субтитры <input type="checkbox" id="subtitles"></label>
+      <label class="row">Крупные субтитры <input type="checkbox" id="largeText"></label>
+      <label class="row">Бытовые переговоры <input type="checkbox" id="chatter"></label>
+      <label class="row">Звук сближения <input type="checkbox" id="collisionAlarm"></label>
+      <label class="row">Указатель урона <output id="damageValue"></output></label>
+      <input type="range" id="damage" aria-label="Яркость указателя" min="0" max="100">
       <button data-action="defaults">Вернуть исходные настройки</button>
       <small class="credits">Звук · Kenney и Synth-thetic · CC0 1.0</small>
     </section>
     <section data-panel="pause" class="choices">
       <button class="on" data-action="resume">Продолжить</button>
+      <button data-action="profiles">Профили</button>
+      <button data-action="layers">Радар</button>
       <button data-action="controls">Управление</button>
       <button data-action="settings">Настройки</button>
       <button data-action="home">В главное меню</button>

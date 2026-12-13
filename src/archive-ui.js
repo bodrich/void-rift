@@ -24,11 +24,16 @@ export class Archives{
     }
     d.onkeydown=e=>{
       e.stopPropagation()
-      if(e.repeat&&(e.key==='Enter'||e.code==='Space')){e.preventDefault();return}
-      if(e.key.startsWith('Arrow')){
+      const cmd=this.game.command?.(e.code,'archive')
+      if(cmd==='activate'){
+        e.preventDefault()
+        if(!e.repeat)d.querySelector('button:focus')?.click()
+        return
+      }
+      if(cmd==='archiveNext'||cmd==='archivePrev'){
         e.preventDefault()
         const all=[...d.querySelectorAll('button:enabled')],index=all.indexOf(document.activeElement)
-        const step=e.key==='ArrowDown'||e.key==='ArrowRight'?1:-1
+        const step=cmd==='archiveNext'?1:-1
         all[(index+step+all.length)%all.length].focus()
       }
     }
@@ -36,6 +41,7 @@ export class Archives{
       if(document.hidden&&this.timer){this.stop();this.draw('auto')}
     })
     document.body.append(d)
+    new ResizeObserver(()=>{if(this.open)this.revealFocus()}).observe(d)
   }
   close(){
     this.stop()
@@ -59,7 +65,12 @@ export class Archives{
     this.draw()
     this.root.showModal()
     this.focus('0')
+    this.revealFocus()
     this.save()
+  }
+  revealFocus(){
+    const button=this.root.querySelector('button:focus')
+    if(button)button.scrollIntoView({block:'nearest',inline:'nearest'})
   }
   focus(cmd){
     const d=this.root
@@ -152,7 +163,7 @@ export class Archives{
         b('undo','Отменить ход','',!p.actions.length)+b('reset','Сброс','',!p.actions.length)+
         (['P4','P6'].includes(o.id)?b('auto',this.timer?'Пауза':'Пуск'):'')+
         b('hint','Подсказка')+(p.errors>=2?b('assist','Шаг с помощником','lit'):'')+b('check',trial,'wide')}</footer>
-      <small>← →  Выбор   /   Enter  Действие   /   Ходов ${p.actions.length}</small>
+      <small>${this.game.key?.('archivePrev')??'←'} ${this.game.key?.('archiveNext')??'→'}  Выбор   /   ${this.game.key?.('activate')??'Enter'}  Действие   /   Ходов ${p.actions.length}</small>
     </article>`
     if(scroll)d.querySelector('article').scrollTop=scroll
     if(cmd){

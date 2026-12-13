@@ -28,6 +28,23 @@ function beacon(mesh){
 }
 const gunPart=kind=>patrolPart('bow/'+kind,bowBarrel,kind)
 const cargo=()=>patrolPart('crates',transportCrates)
+function insignia(b,key){
+  const white=[0xd6f4ff,1],gold=[0xffb250,1],steel=[0x617585,3]
+  if(key==='brace'){
+    for(const sign of [-1,1]){
+      for(const z of [-2.71,-2.46])b.box(sign*1.82,.653,z,.81,.073,.13,white)
+      b.box(sign*.79,.85,-1.6,1.52,.093,.13,gold)
+    }
+  }else if(key==='relay'){
+    b.box(0,1.51,.28,.13,1.59,.19,steel)
+    for(let k=0;k<3;k++)b.box(0,1.48+k*.33,.28,.21,.14,.22,k===1?gold:white)
+  }else{
+    b.shell(0,[[-4.26,.18,.66,.86],[-1,.16,.71,2.33],[1.2,.13,.72,1.93]],steel)
+    b.box(0,2.23,-.49,.18,.097,.89,gold)
+    for(const side of [-1,1])for(let j=-5;j<=5;j++)
+      b.box(side*(2.68-.018*j*j),1.39,j*.236-.4,.117,.078,.205,white)
+  }
+}
 
 // Refit a pooled mesh on assignment, never in the per-frame render loop.
 // The original loadout remains available on returning to the old arena.
@@ -67,6 +84,8 @@ export function fitPatrolModel(mesh,body){
       pool.extra.push(gun)
     }
     if(body.role==='hauler')pool.extra.push(cached('crates',cargo))
+    const mark=body.ticket?.commander
+    if(mark)pool.extra.push(cached(mark,()=>patrolPart('rank/'+mark,insignia,mark)))
     if(body.role==='courier'){
       pool.beacon??=beacon(mesh)
       if(pool.beacon){

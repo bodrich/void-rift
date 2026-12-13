@@ -167,3 +167,53 @@
   #fleet .fleet-lineup{gap:.5%;padding-inline:0}
   #fleet .fleet-lineup figcaption{font-size:8px}
 }
+
+#fleet .yard-search,#fleet .yard-tools{display:flex;align-items:center;gap:.34em}
+#fleet .yard-tools{flex-wrap:wrap;grid-column:1/-1;margin-bottom:.66em}
+#fleet .yard-tools small{flex-basis:100%;color:#ffcd8a}
+#fleet input[type=search]{min-width:0;flex:1;background:#041226;color:white;font:inherit;border:1px solid var(--line);padding:.48em}
+#fleet :is(.yard-search,.yard-tools,.yard-limits,.yard-scroll,.paint-presets,.paint-inspect) button,#fleet [data-limit]{
+  font:500 .9em var(--mono);color:#96e9ff;padding:.48em .6em;background:#0d2948;border:1px solid #5fa6d944}
+#fleet :is(.yard-search,.yard-tools,.yard-limits,.yard-scroll) button[aria-pressed=true],#fleet [data-limit][aria-pressed=true]{
+  color:#ffda8a;background:#422840;border-color:#ffd27280}
+#fleet .yard-limits summary{cursor:pointer;color:#9ee7ff;font:.88em var(--mono);padding:.37em 0}
+#fleet .yard-limits button{margin:0 .23em .23em 0}
+#fleet .yard-perk{color:#ffcb83;padding:.48em .72em;border-left:2px solid #fa986b;background:#42163166}
+#fleet .yard-tools select{width:auto}
+#fleet .yard-pages{display:inline-flex;flex:none;align-items:center;gap:.38em;white-space:nowrap}
+#fleet:has(.yard-scroll){grid-template-rows:auto auto minmax(0,1fr)}
+#fleet .yard-scroll{grid-column:1/-1;overflow:auto;scrollbar-gutter:stable}
+#fleet table{border-spacing:0;min-width:100%;font:.98em var(--mono)}
+#fleet td,#fleet th{padding:.74em;min-width:12em;border-bottom:1px solid #92c7ff29;text-align:left;line-height:1.45}
+#fleet thead th{position:sticky;top:0;background:#0d213f;z-index:2}
+#fleet tr>*:first-child{position:sticky;left:0;background:#0d1934;width:10em;min-width:10em;max-width:10em;color:#9fcce5}
+#fleet tr>*:nth-child(2){position:sticky;left:10em;background:#132745}
+#fleet thead tr>*:nth-child(-n+2){z-index:3}
+#fleet .leader{color:#74ffde}
+#fleet:has(.paint-inspect){background:transparent;grid-template-rows:auto minmax(0,1fr) auto;grid-template-columns:minmax(0,1fr) minmax(20em,35%);padding:0}
+#hangar:has(.paint-inspect)>:not(#fleet,#stored){visibility:hidden}
+#hangar:has(.paint-inspect){background:transparent}
+#fleet:has(.paint-inspect) :is(header,footer),#fleet .paint-layers{background:#08142bf5;padding:.8em 1.15em}
+#fleet .paint-inspect{cursor:grab;touch-action:none;text-align:center;position:relative}
+#fleet .paint-inspect small{background:#020a25b0;padding:.4em}
+#fleet .paint-layers{overflow:auto}
+#fleet .paint-layers label span{flex:0 0 36%}
+#fleet .paint-layers label i{flex:0 0 1.6em;height:1.6em;box-shadow:0 0 1em #001430;transform:skew(-8deg)}
+#fleet .paint-presets{display:grid;grid-template-columns:1fr 1fr;gap:.34em}
+@media(max-width:900px),(max-height:550px){
+  #fleet .yard-search{grid-column:1/-1}
+  #fleet .yard-limits{max-height:6.1em;overflow:auto}
+}
+@media(max-width:620px){
+  #fleet tr>*:first-child{width:7.5em;min-width:7.5em;max-width:7.5em}
+  #fleet tr>*:nth-child(2){left:7.5em}
+  #fleet td,#fleet th{padding:.53em;min-width:10.25em}
+  #fleet .yard-scroll{font-size:11px}
+  #fleet .yard-scroll table{width:100%;table-layout:fixed}
+  #fleet .yard-scroll tr>*:not(:first-child){width:calc((100vw - 7.5em - 34px)/2);min-width:0;overflow-wrap:anywhere}
+  #fleet .yard-scroll button{padding:.45em .36em;margin-top:.23em}
+  #fleet:has(.paint-inspect){grid-template-columns:minmax(0,1fr);grid-template-rows:auto 33% minmax(0,1fr) auto}
+  #fleet:has(.paint-inspect) footer{font-size:11px}
+  #fleet .paint-inspect small{display:none}
+  #fleet .yard-tools{gap:.19em}
+}

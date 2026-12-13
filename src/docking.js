@@ -1,15 +1,59 @@
 import {blendView,snapshotView,DEFAULT_VIEW} from './flight-camera.js'
 import {berth,coupler} from './fleet.js'
-import {DOCK} from './sector.js'
+import {portBeacon,portAxis,portStation,rescuePort,localStation} from './sector.js'
+import {depart,land} from './finance.js'
+import {towEstimate} from './economy.js'
+import {cargoUsed} from './cargo.js'
+import {shipSpec} from './fleet.js'
+export {portBeacon}
 import {distance,turn} from './flight.js'
 import {lengthText} from './course.js'
 
+export function systemDocks(c={}){
+  return c.system==='solveig'?['SB1','SB2']:c.system==='cinnabar'?['KB1','KB2']:['B1','B2','B3','B4']
+}
+const external={SB1:'Оттепель',KB1:'Горн'}
 export function approach(game){
-  const p=game.player,node=coupler(p),d=distance(node,DOCK)
-  if(d>10)return null
-  const hint=Math.hypot(p.vx,p.vz)>2?'Снизьте скорость до 40 м/с':
-    game.blocked(node,DOCK)?'Подойдите со стороны огней':''
-  return {allowed:!hint,text:'Атлас · '+lengthText(d)+' · '+(hint||'G — запросить стыковку')}
+  const p=game.player,node=coupler(p)
+  for(const id of systemDocks(game.campaign)){
+    const dock=portBeacon(id),d=distance(node,dock)
+    if(d>10.5)continue
+    const speed=Math.hypot(p.vx,p.vz),axis=portAxis(id),name=external[id]??(id.length===3?id:portStation(id).name)
+    const target=berth(p,id)
+    const hint=d>10+1e-8?'Подойдите на 200 м':speed>2?'Снизьте скорость до 40 м/с':
+      game.blocked?.(node,dock)?'Подойдите со стороны огней':
+      shipSpec(p).scale>=4&&game.blocked?.(p,target)?'Нет места за кормой · к створу ↗':''
+    return {id,allowed:!hint,distance:d,speed,axis,
+      text:name+' · '+lengthText(d)+' · '+Math.ceil(speed*20)+' м/с · '+(hint||'G — запросить стыковку')}
+  }
+  return null
+}
+const condition=p=>({hp:Math.round(p.hp),rcs:(p.rcs??[]).map(x=>Math.round(x.hp))})
+export function dockService(game){
+  const c=game.campaign,p=game.player,i=c.industry
+  const full=['B2','B3'].includes(c.port)
+  for(const x of [...(p.engines??[]),...(p.rcs??[])])x.hp=full?x.max:Math.max(x.hp,Math.ceil(.5*x.max))
+  p.disabled=0
+  game.lane=null
+  game.dockPort=localStation(c.port)
+  if(i){
+    i.service={before:game.inbound??condition(p),after:condition(p)}
+    i.visited[c.port]=true
+    land(c)
+  }
+  game.inbound=null
+}
+export function launchIndustry(game){
+  const c=game.campaign
+  if(!c.installed.engine||cargoUsed(c)>shipSpec(c).capacity)return false
+  if(c.industry){
+    depart(c)
+    for(const x of c.cargo)if(x.type==='trade'&&!x.shipped){
+      x.shipped=true
+      x.flight=c.finance.flight
+    }
+  }
+  return true
 }
 
 // Hermite motion preserves the incident velocity. The tug has a high
@@ -19,13 +63,17 @@ export class Manoeuvre{
   constructor(game,mode,view){
     const {x,z,angle,vx,vz}=game.player
     this.start={x,z,angle,vx,vz}
-    const dock=berth(game.player)
-    this.end=mode==='out'?{x:dock.x-10.8,z:dock.z}:dock
+    const c=game.campaign??{}
+    const port=mode==='rescue'?rescuePort(c):mode==='in'?approach(game)?.id??'B2':c.port??'B2'
+    const dock=berth(game.player,port),axis=portAxis(port)
+    this.port=port
+    this.angle=Math.atan2(axis.x,axis.z)
+    this.end=mode==='out'?{x:dock.x-axis.x*10.8,z:dock.z-axis.z*10.8}:dock
+    game.dockPort=localStation(port)
+    game.lane={port,from:this.start,to:this.end,radius:game.player.extent??4}
+    if(mode!=='out')game.inbound=condition(game.player)
     this.mode=mode
-    // A loaded tug should not turn a wreck into an express freight service.
-    const d=distance(game.player,DOCK)
-    const transfer=game.campaign.cargo.length?d/7.55+3.4:d/52
-    this.duration=mode==='rescue'?Math.max(5,transfer):mode==='out'?3.1:3.4
+    this.duration=mode==='rescue'?(c.recovery?.duration??towEstimate(c,game.player,view)):mode==='out'?3.1:3.4
     this.camera=snapshotView(view)
     this.target=mode==='out'?(view.pilotView??DEFAULT_VIEW):
       view.reducedMotion?{...this.camera,range:13}:{bearing:-.55,inclination:35,range:13}
@@ -42,7 +90,7 @@ export class Manoeuvre{
     const z=s.z+(q.z-s.z)*k+s.vz*moving
     p.vx=dt?(x-p.x)/dt:0;p.vz=dt?(z-p.z)/dt:0
     p.x=x;p.z=z
-    p.angle=s.angle+turn(s.angle,out?-Math.PI/2:Math.PI/2)*k
+    p.angle=s.angle+turn(s.angle,this.angle-(out?Math.PI:0))*k
     p.pitch=p.bank=p.omega=p.lateral=p.torque=0
     p.thrust=out?Math.sin(Math.PI*t):0
     p.overdrive=false
@@ -53,7 +101,13 @@ export class Manoeuvre{
     if(tug&&!view.reducedMotion)view.targetRange=view.range+=24*Math.sin(t*Math.PI)**2
     this.velocity={}
     if(dt)for(const key of ['bearing','inclination','range'])this.velocity[key]=(view[key]-prev[key])/dt
-    if(t===1){p.vx=p.vz=0;return true}
+    if(t===1){
+      p.vx=p.vz=0
+      game.lane=null
+      if(out)game.dockPort=null
+      else if(game.campaign)game.campaign.port=this.port
+      return true
+    }
     return false
   }
 }

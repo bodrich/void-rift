@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {shipSpec} from './fleet.js'
 import {frames} from './patrol.js'
+import {dossiers} from './signals.js'
 
 const select=id=>document.getElementById(id)
 const panel=select('photo')
@@ -17,9 +18,16 @@ export class Photo {
     this.view=view
     this.game=game
     this.points=[{name:game.sector?shipSpec(game.player).name+' · Пилот':'VX-07 «Вектор»',position:view.hero.position.clone()}]
-    for(const [v,ship] of view.enemies){
-      this.points.push({name:frames[v.classId]?.name??(v.kind==='heavy'?'Эсминец':'Фрегат'),position:ship.position.clone()})
+    const signal=game.signals?.active
+    if(signal&&game.boss?.hp>0){
+      // The rings and split hull are rendered by SignalScene, outside the patrol pool.
+      const radius=Math.max(game.boss.extent,signal.radius*(signal.id===0&&signal.phase>1?.71:1))
+      this.points.push({name:dossiers[signal.id].name+' · '+signal.phase+'/3',
+        position:new T.Vector3(signal.x,0,signal.z),range:Math.min(120,(radius+1.5)*2.9),signal:true})
     }
+    this.subjects=new Set()
+    this.shipEnd=this.points.length
+    this.addShips()
     for(const burst of view.fire.blasts.children){
       if(burst.visible&&burst.userData.scale>2)
         this.points.push({name:'Взрыв',position:burst.position.clone()})
@@ -30,10 +38,10 @@ export class Photo {
       for(const o of all){
         const station=o.type==='station'
         const name=o.type==='ruin'&&!o.visited?'Неизвестный сигнал':o.name
-        this.points.push({name:o.id+' · '+name,position:new T.Vector3(o.x,station?-7:0,o.z),landmark:true,gate:o.id==='G1'})
+        this.points.push({name:o.id+' · '+name,position:new T.Vector3(o.x,station?-7:0,o.z),landmark:true,gate:o.type==='gate'})
       }
     }else this.points.push({name:'Станция «Атлас»',position:view.orbit.station.position.clone()})
-    this.points.push({name:'Верфь «Кеплер»',position:view.orbit.yard.position.clone(),yard:true})
+    if(!game.remote)this.points.push({name:'Верфь «Кеплер»',position:view.orbit.yard.position.clone(),yard:true})
     this.bearing=view.bearing
     this.inclination=view.inclination
     this.range=view.range*view.hullScale
@@ -45,17 +53,31 @@ export class Photo {
     document.body.classList.add('photograph')
     aperture.oninput=exposure.oninput=()=>{this.dirty=true}
   }
+  addShips(){
+    // Keep stable references to poses captured during this pause. Render meshes
+    // are recycled when a ship enters or leaves the camera frustum.
+    for(const [body,model] of this.view.enemies){
+      if(this.subjects.has(body))continue
+      this.subjects.add(body)
+      if(this.index>=this.shipEnd)this.index++
+      this.points.splice(this.shipEnd++,0,{
+        name:frames[body.classId]?.name??(body.kind==='heavy'?'Эсминец':'Фрегат'),
+        position:model.position.clone()
+      })
+    }
+  }
   refresh(){
     const point=this.points[this.index]
     select('subject').textContent=point.name
     this.center=point.position
-    this.station=point.landmark||point.yard||(!this.game.sector&&this.index===this.points.length-2)
+    this.station=point.landmark||point.yard||point.signal||(!this.game.sector&&this.index===this.points.length-2)
     this.dirty=true
   }
   next(){
     this.index=(this.index+1)%this.points.length
     this.refresh()
-    this.range=this.points[this.index].gate?85:this.points[this.index].yard?57:this.station?36:this.index===0?12*this.view.hullScale:8.7
+    const point=this.points[this.index]
+    this.range=point.range??(point.gate?85:point.yard?57:this.station?36:this.index===0?12*this.view.hullScale:8.7)
   }
   turn(x,y){
     this.bearing-=x*.006
@@ -80,6 +102,8 @@ export class Photo {
     v.orbit.animate(g.time,c)
     if(g.sector){
       v.atlas.update(g,c,g.time,true)
+      v.updateTraffic(g,this.projection)
+      this.addShips()
       v.miningView?.update(g,this.center)
     }
     o.update(this.projection,g.player,g.time)

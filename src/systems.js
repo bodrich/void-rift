@@ -27,14 +27,17 @@ export function engineLayout(kind,nozzles=4,fit){
 export function rcsLayout(kind,fit){
   const spec=shipSpec(fit)
   return [-1,1].flatMap(s=>{
-    if(kind==='player'&&spec.ports)return [...spec.ports.map(([x,...rest])=>[s*x,...rest]),[s*.79,-.13,-6.42,.17]]
-    if(kind==='player'&&spec.scale>=4)return [[s*2.54,0,-3.49,.18],[s*2.88,0,3.26,.21],[s*.79,-.13,-6.42,.17]]
-    if(kind==='player'&&spec.classId==='scout')return [[s*1.69,0,-3.49,.18],[s*3,0,1.76,.21],[s*1.14,-.13,-6.42,.17]]
-    if(kind==='player')return [[s*1.8,0,-3.49,.18],[s*3.2,0,3.26,.21],[s*.79,-.13,-6.42,.17]]
-    if(kind==='heavy')return [[s*2.55,0,-2.39,.21],[s*3.06,.46,1.61,.234]]
-    return [[s*2.5,0,-1.88,.2],[s*2.08,.43,1.18,.211]]
+    if(kind==='heavy')return [[s*2.99,.1,-2.39,.21],[s*3.11,.46,1.97,.234]]
+    if(kind==='scout')return [[s*2.74,.14,-1.88,.2],[s*2.39,.43,1.88,.211]]
+    const ports=spec.ports??(spec.scale>=4?[[2.82,.15,-3.49,.18],[spec.scale===4?2.937:2.9148,.49,3.26,.21]]:
+      spec.classId==='scout'?[[1.88,.16,-3.49,.18],[3.24,.46,1.76,.21]]:
+      [[2.04,.14,-3.49,.18],[spec.classId==='frigate'?3.494:3.34,.17,3.26,.21]])
+    const bow=spec.guns.length===2?1.64:.96
+    return [...ports.map(([x,...rest])=>[s*x,...rest]),[s*bow,.52,-6.91,.17]]
   })
 }
+
+export const rcsAxis=({x,z})=>z< -6?{dx:0,dz:-1}:{dx:Math.sign(x),dz:0}
 
 export function systems(kind,scale,angle,loadout){
   const armour=kind==='heavy'?1.6:kind==='player'?1.35:1
@@ -51,7 +54,10 @@ export function systems(kind,scale,angle,loadout){
   })
   const engines=engineLayout(kind,loadout?.engine.nozzles,loadout).map((pos,i)=>
     part('engine',i,pos,24,Math.max(.52,pos[3]*1.65)))
-  const rcs=rcsLayout(kind,loadout).map((pos,i)=>part('rcs',i,pos,14,.47))
+  const rcs=rcsLayout(kind,loadout).map((pos,i)=>{
+    const jet=part('rcs',i,pos,14,.47)
+    return Object.assign(jet,rcsAxis(jet),{power:0})
+  })
   return {turrets,engines,rcs,parts:[...turrets.filter(t=>!t.empty),...engines,...rcs],disabled:0}
 }
 

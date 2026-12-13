@@ -56,8 +56,8 @@ void main(){
   float dawn=exp(-abs(light+.03)*14.);
   float glitter=pow(max(0.,dot(eye,reflect(-sun,normal))),63.)*(1.-coast)*(1.-clouds);
   float basalt=abs(land-.52);
-  float region=smoothstep(.42,.781,noise(q*7.)*.39+noise(q*2.)*.61);
-  float cities=coast*(1.-smoothstep(.067,.138,basalt))*region;
+  float district=smoothstep(.42,.781,noise(q*7.)*.39+noise(q*2.)*.61);
+  float cities=coast*(1.-smoothstep(.067,.138,basalt))*district;
   float streets=noise(p*417.)*noise(p*1422.);
   float lamps=cities*(.085+smoothstep(.31,.55,streets)*2.06);
   vec3 night=voidLight()*.31+cloud*.064+ground*.124;
@@ -73,6 +73,15 @@ void main(){
   color+=vec3(.326,.106,.043)*dawn*(.29+clouds)*(.46+.54*edge);
   color+=planetBounce()*(twilight+.17)*pow(edge,2.04)*.49;
   color+=vec3(1.3,.43,.09)*pow(edge,4.)*dawn;
+  if(region<-.5){
+    float ice=smoothstep(.14,.86,relief+.12*cos(q.y*23.+storm*4.));
+    color=mix(color*vec3(.24,.89,1.),(cloud*.5+mix(vec3(.043,.26,.38),vec3(.61,.91,1.),ice))*(.17+.55*twilight),.63);
+    color+=vec3(.22,.84,1.05)*pow(edge,5.);
+  }else if(region>.5){
+    float seam=pow(max(0.,1.-abs(base+.18*storm-.61)*42.),3.);
+    color=color.bgr*vec3(.53,.26,.15)+color.rrr*vec3(.68,.18,.04);
+    color+=vec3(1.,.139,.023)*(seam*(.16+.53*wisps)+pow(edge,4.)*.42);
+  }
   // Roll cloud highlights off before bloom. The rim is still allowed to
   // flare, but a sunlit hemisphere no longer washes out foreground ships.
   float peak=max(max(color.r,color.g),color.b);
@@ -138,6 +147,8 @@ export function planet(texture,clock){
         vec3 dust=mix(vec3(.93,.682,.453),vec3(.486,.594,.84),smoothstep(.52,.79,r));
         dust=mix(dust,vec3(.72,.836,1.),density*.43);
         dust*=mix(vec3(.74,.889,1.),vec3(1.053,.563,.253),warmth);
+        if(region<-.5)dust=mix(vec3(.24,.87,1.),vec3(1.),density*.84);
+        if(region>.5)dust=vec3(.84,.145,.027)*(.3+density);
         dust=mix(voidLight()*.83,dust,shadow);
         gl_FragColor=vec4(dust,density*(.37+.138*shadow));
       }`
@@ -167,6 +178,16 @@ export function satellite(texture){
         vec3 c=(voidLight()*.57+planetBounce()*(planet*.315+fill*.191))*h;
         c+=directSun()*k*h*1.61;
         c+=rim*(.14*planetBounce()+max(0.,dot(light,d))*.63*directSun());
+        if(region<-.5){
+          float rail=abs(p.y+.15+.26*p.x);
+          float beacon=step(.47,cos(atan(p.x,p.z)*47.))*exp(-rail*120.);
+          c=c*vec3(.44,.73,.98)+vec3(.47,2.,2.9)*beacon;
+        }
+        if(region>.5){
+          float fracture=abs(p.x+p.y*.45+.13*sin(p.z*10.)+.025*sin(p.y*32.));
+          if(fracture<.029)discard;
+          c=c*vec3(1.,.57,.35)+vec3(1.75,.18,.02)*exp(-fracture*29.);
+        }
         gl_FragColor=vec4(c,1.);
       }`
   }))

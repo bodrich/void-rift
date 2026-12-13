@@ -5,7 +5,11 @@ import {validView} from './flight-camera.js'
 import {getLoadout,validInventory} from './inventory.js'
 import {validateWorld} from './simulation.js'
 import {validMining} from './mining.js'
-import {BY_ID} from './sector.js'
+import {validCampaignExtras} from './campaign-extras.js'
+import {validRecovery} from './economy.js'
+import {validIndustry} from './industry.js'
+import {validLife} from './sector-life.js'
+import {validTravel} from './star-routes.js'
 import {systems} from './systems.js'
 
 const VERSION=1
@@ -37,9 +41,8 @@ export function validProfile(c){
     return validView(c.camera)&&validPuzzles(c)&&validQuests(c)&&validInventory(c)&&validateWorld(c.world)&&validMining(c)&&
       Number.isSafeInteger(c.seed)&&c.seed>=0&&typeof c.docked==='boolean'&&
       validPilot(c)&&validReceipt(c.receipt)&&
-      (c.target==null||(typeof c.target==='string'&&Object.hasOwn(BY_ID,c.target)))&&
-      (!!c.recovery===(c.world.end==='lost'))&&(!c.recovery||(!c.docked&&
-        c.recovery.penalty===Math.floor(c.credits/20)&&c.recovery.id===(c.deaths??0)+1))
+      validTravel(c)&&validLife(c)&&validIndustry(c)&&validCampaignExtras(c)&&
+      (!!c.recovery===(c.world.end==='lost'))&&validRecovery(c)&&(!c.recovery||!c.docked)
   }catch{return false}
 }
 function decode(raw){

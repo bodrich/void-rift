@@ -5,6 +5,7 @@ import {escapeText,money,roman} from './shop.js'
 
 function listing(rows,hold){
   return rows.map(({item,quantity,sources},i)=>{
+    if(item.type==='trade')return '<p>'+escapeText(item.name)+' × '+quantity+' · Терминал</p>'
     const ore=stackable(item)
     const sub=ore?'× '+quantity+' · '+money(item.price)+' / ед.':
       'Mk '+roman[item.mk]+' · '+item.sockets.length+' гн. · '+escapeText(item.id)
@@ -66,7 +67,7 @@ export class Unloading {
   operation(action){
     const selections=[]
     if(action==='unloadAll'){
-      for(const item of this.c.cargo)selections.push({id:item.id,quantity:item.quantity??1})
+      for(const item of this.c.cargo)if(item.type!=='trade')selections.push({id:item.id,quantity:item.quantity??1})
       return {action:'transfer',selections}
     }
     for(const box of this.root.querySelectorAll('[data-row]:checked')){
@@ -76,7 +77,7 @@ export class Unloading {
       if(!stackable(item)){selections.push({id:item.id,quantity:1});continue}
       let remaining=Number(box.parentNode.querySelector('input[type=number]').value)
       for(const stack of this.c[list]){
-        if(stack.kind!==item.kind)continue
+        if(stack.type!==item.type||stack.kind!==item.kind)continue
         const quantity=Math.min(remaining,stack.quantity)
         selections.push({id:stack.id,quantity})
         remaining-=quantity

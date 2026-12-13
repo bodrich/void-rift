@@ -3,6 +3,7 @@ export {box,overlaps} from './hud-layout.js'
 import {frames,roleNames,equipmentText} from './patrol.js'
 import {Vector3} from 'three'
 import {clamp,covers} from './flight.js'
+import {command} from './watch.js'
 
 // Frame the visible model, including bank and pitch. The physics radius is
 // too short for the bow, and does not change when the camera is tilted.
@@ -113,7 +114,7 @@ export function drawContacts(c,view,game,cursor,aim,dial){
   // Weapon rows vary from one empty slot to two long names, and the dial
   // flips as the camera leads the ship. Never cover actual control bounds.
   if(game.enemies.length||game.sector){
-    for(const node of document.querySelectorAll('#dial .count,#dial .weapon,#guard-report,#route,#prompt,#objective-card')){
+    for(const node of document.querySelectorAll('#dial .count,#dial .weapon,#guard-report,#route,#prompt,#objective-card,#hazard,#transmission,#signal-strip,#signal-pointer')){
       if(node.hidden)continue
       const r=node.getBoundingClientRect()
       if(r.width&&r.height)controls.push(box(r.x+r.width/2,r.y+r.height/2,r.width+14,r.height+12))
@@ -130,17 +131,20 @@ export function drawContacts(c,view,game,cursor,aim,dial){
   }
   dial.occupied=[...controls,box(dial.x,dial.y,dial.size*.90,dial.size*.90)]
   for(const e of game.enemies){
+    if(e.boss)continue
     const mesh=view.enemies.get(e)
-    if(!mesh)continue
+    const pixels=view.traffic?.visibleShips.get(e)?.pixels
     const {x,y,behind}=view.project(e.x,e.z)
     if(behind||x<6||x>w-6||y<6||y>h-6){
       if(game.sector&&Math.hypot(e.x-p.x,e.z-p.z)>31&&
-         !['contact','chase'].includes(game.groupsById[e.group].state))continue
+         !['contact','chase'].includes(game.groupsById[e.group]?.state))continue
       const k=behind?-1:1
       edgeArrow(c,(x-dial.x)*k,(y-dial.y)*k,w,h,dial.footer,occupied)
       continue
     }
-    const b=hullBounds(mesh,view.camera,w,h)
+    if(!mesh&&!pixels)continue
+    const r=pixels*.5
+    const b=mesh?hullBounds(mesh,view.camera,w,h):{left:x-r,right:x+r,top:y-r,bottom:y+r,x,y}
     if(b.bottom>h-dial.footer)obscured.push(b)
     avoid.push(b)
     const focus=e===selected,locking=main.lockTarget===e&&main.lock>0
@@ -168,8 +172,13 @@ export function drawContacts(c,view,game,cursor,aim,dial){
     }
     if(focus)brackets(c,b,color)
     const type=frames[e.classId]?.name.toUpperCase()??(heavy?'ЭСМИНЕЦ':'ФРЕГАТ')
-    const details=focus&&e.classId?e.group+' / '+roleNames[e.role]+' · '+equipmentText(e):''
-    const label=e.disabled>0?'ЭМИ '+e.disabled.toFixed(1)+' С':focus||heavy?type:''
+    const t=e.ticket,g=game.groupsById?.[e.group],w=g?.watch
+    const leader=g?.detected&&command[t?.commander]
+    const action=w?.offer?.id===e.id?'ПРОХОД':t?.aid?'ПОДДЕРЖКА':g?.state==='chase'&&t?.retreat?'ОТСТУПАЕТ':w?.rally?'›‹ СБОР':''
+    const reward=t?t.base+(leader?' + '+t.base/2:'')+' CR':''
+    const order=leader?[leader.order,leader.hint,w.order?'Выполняется':w.ordered?'Использован':'Готов'].join(' · '):''
+    const details=focus&&e.classId?[e.group+' / '+roleNames[e.role],reward,order||equipmentText(e)].filter(Boolean).join(' · '):''
+    const label=e.disabled>0?'ЭМИ '+e.disabled.toFixed(1)+' С':[leader?'⌃⌃ '+leader.name:focus||heavy?type:'',action].filter(Boolean).join(' · ')
     const text=(label?label+'  ':'')+Math.round(Math.hypot(p.x-e.x,p.z-e.z)*20)+' М'
     const detailSize=Math.max(10,Math.round(font*.78))
     let width=Math.ceil(c.measureText(text).width)+16,height=font+15

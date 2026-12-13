@@ -1,7 +1,13 @@
+import {postAction,postscript,aftermath} from './quest-postscript.js'
+import {gateTarget,epilogue,chapter} from './quest-gate.js'
+import {jobTarget,jobs} from './quest-contracts.js'
+import {frontierTarget} from './frontier.js'
+import {careerTabs,careerPage,careerAction} from './fleet-journal.js'
 import './quest.css'
 import {ARCHIVES} from './puzzles.js'
 import {projection} from './quest-projection.js'
-import {QUEST_BY_ID} from './quest-catalog.js'
+import {inAtlas,dockId,localOffers,signalLabel,signalPoint,withinSignal} from './quest-signals.js'
+import {QUESTS,QUEST_BY_ID} from './quest-catalog.js'
 import {accept,available,command,countQuests,current,defer,neededSpace,
   RECEIVER_RANGE,requirement,stash,stepsFor,submit,target} from './quests.js'
 import {distance} from './flight.js'
@@ -77,7 +83,7 @@ function consolePanel(g,c){
   if(s.type==='archive'&&!blocked)controls+='<p>'+ARCHIVES[s.place].record+'</p>'
   if(blocked)controls+='<p class="q-hint">'+blocked+'</p>'
   if(s.speed)controls+='<p>Предел '+s.speed+' м/с'+(s.lane?' · коридор ±'+s.lane*20+' м':'')+(s.swing?' · поворачивайте плавно':'')+'</p>'
-  if(s.hold)controls+='<p>'+(s.type==='capture'?'Подлетите к золотому контейнеру, уведите курсор с обычного груза и удерживайте V.':'Удерживайте позицию.')+' '+s.hold+' с</p>'
+  if(s.hold)controls+='<p>'+(s.type==='capture'?'Подлетите к золотому контейнеру, уведите курсор с обычного груза и удерживайте '+(g.key?.('capture')??'V')+'.':'Удерживайте позицию.')+' '+s.hold+' с</p>'
   const label=({archive:'Приложить выписку',visit:'Зафиксировать',race:'Отметить дугу',trace:'Записать манёвр',escort:'Подтвердить проход',choice:'Передать решение'})[s.type]??'Проверить'
   if(!blocked&&!s.hold)controls+=action('submit',label,'q-primary')
   if(s.place&&(!closeEnough(g,c)||s.hold))controls+=action('locate','На карте')+action('exit',g.campaign.docked?'В ангар':'В полёт','q-primary')
@@ -87,6 +93,13 @@ function consolePanel(g,c){
 
 function card(g,q){
   const b=g.campaign.quests,row=b.cases[q.id],c=current(g,q.id),steps=stepsFor(q,b)
+  if(!row&&q.n>24&&!withinSignal(g,q.source)){
+    const pos=signalPoint(q.source),risk=risks(g.player,pos,g.points).map(v=>v.id)
+    return '<div class="q-title"><small>▽ ВХОДЯЩИЙ ВЫЗОВ / '+q.source+'</small><h3>'+q.name+'</h3></div>'+
+      '<p class="q-meta">'+signalLabel(q.source)+' · '+lengthText(distance(g.player,pos))+'</p>'+
+      '<p class="q-risk">'+(risk.length?'Риск перехвата · '+risk.join(' / '):'Путь вне зон патрулей')+'</p>'+
+      '<p>Условия поручения доступны у источника сигнала.</p>'+action('navigate-'+q.source,'Взять курс','q-primary')
+  }
   const cell=c?.step??steps.find(s=>s.place)
   const dest=row?.status!=='done'&&cell?.place&&target(g,{step:cell,row:row??{}})
   const where=cell?.place??q.source
@@ -103,15 +116,19 @@ function card(g,q){
   }).join('')
   const packages=b.packages.filter(item=>item.quest===q.id||q.n===19&&item.quest==='Q006')
   const seals=packages.map(p=>'<p>Пломба '+p.id+' · '+p.name+' · '+(p.stored?'Склад B2':'Трюм')+
-    (g.campaign.docked?action('seal-'+p.id,p.stored?'Забрать':'На хранение'):'')+'</p>').join('')
+    (dockId(g.campaign)==='B2'?action('seal-'+p.id,p.stored?'Забрать':'На хранение'):'')+'</p>').join('')
   const ready=row?.status==='done'
+  if(ready&&inAtlas(g.campaign)){
+    const change=aftermath(q,row)
+    if(change)actions+='<h4>Что изменилось</h4><p>'+change.join(' · ')+'</p>'+action('post:course:'+change[0],'Взять курс')
+  }
   if(ready&&q.n<24){
     const next='Q'+String(q.n+1).padStart(3,'0')
     actions=action('story-next','Дальше · '+QUEST_BY_ID[next].name,'q-primary')
   }
   return '<div class="q-title"><small>'+q.id+' / '+dossier(q)+' &nbsp; · &nbsp; '+statuses[status(b,q)]+'</small>'+
     '<h3>'+q.name+'</h3><strong>'+q.reward+' CR</strong></div>'+
-    '<div class="q-meta">'+q.from+' &nbsp; / &nbsp; '+q.route+(volume?' &nbsp; / &nbsp; Трюм · '+volume:'')+
+    '<div class="q-meta">'+q.from+' &nbsp; / &nbsp; '+(row?.legacy?q.oldRoute:q.route)+(volume?' &nbsp; / &nbsp; Трюм · '+volume:'')+
     (dest?' &nbsp; / &nbsp; '+lengthText(distance(g.player,dest)):'')+'</div>'+
     (ready?'<div class="q-result"><small>КВИТАНЦИЯ &nbsp; '+row.receipt.id+' &nbsp; / &nbsp; +'+q.reward+' CR</small><p>'+reply(q,b)+'</p></div>':'')+
     (ready?'':'<p class="q-lead">'+q.lead+'</p>')+
@@ -132,6 +149,13 @@ export class Journal{
     this.root.id='journal'
     this.root.hidden=true
     chart.root.append(this.root)
+    const reveal=()=>{
+      if(this.root.hidden)return
+      const tab=this.$('.q-tabs :focus')??this.$('.q-tabs .q-on')
+      tab?.scrollIntoView({inline:'nearest',block:'nearest'})
+    }
+    this.root.addEventListener('focusin',e=>{if(e.target.closest('.q-tabs'))reveal()})
+    new ResizeObserver(reveal).observe(this.root)
     this.root.onclick=e=>{
       const button=e.target.closest('[data-q]')
       if(button)this.act(button.dataset.q,button)
@@ -162,51 +186,75 @@ export class Journal{
     this.chart.root.classList.add('q-mode')
     this.root.hidden=false
     this.extra=extra;this.filter=filter;this.id=id
+    this.jobPort=null;this.tree=null;this.message='';this.picked=[];this.vessel=null
     this.display()
     this.$('[data-q="map"]').focus()
   }
   display(focus=false){
     const g=this.chart.game,b=g.campaign.quests
-    const list=available(b)
+    const local=localOffers(g)
+    const nearby=new Set(local.map(q=>q.id))
+    const known=new Set(available(b))
+    const list=QUESTS.filter(q=>q.n>24?b.cases[q.id]||nearby.has(q.id)||
+      inAtlas(g.campaign)&&(this.filter==='suggested'||this.filter==='local'&&this.extra?.ids.includes(q.id)):
+      known.has(q))
     const rank=q=>q.id===b.tracked?0:status(b,q)==='active'?1:status(b,q)==='done'?5:q.n<=24?2:status(b,q)==='paused'?4:3
-    const offered=list.filter(q=>status(b,q)==='new')
-    const distanceTo=q=>{
-      const step=stepsFor(q,b).find(s=>s.place)
-      if(q.n<=24)return -1
-      return step?distance(g.player,target(g,{step,row:{}})):0
-    }
-    const nearest=this.filter==='suggested'?offered.map(q=>({q,d:distanceTo(q)})).sort((a,b)=>a.d-b.d).slice(0,4).map(v=>v.q):[]
-    const rows=list.filter(q=>this.filter==='all'||this.filter==='suggested'&&nearest.includes(q)||status(b,q)===this.filter||
-      this.filter==='story'&&q.n<=24||this.filter==='local'&&this.extra?.ids.includes(q.id)).sort((a,b)=>rank(a)-rank(b))
+    const offered=list.filter(q=>q.n>24&&status(b,q)==='new')
+    const rows=this.filter==='suggested'?offered.sort((a,b)=>distance(g.player,signalPoint(a.source))-distance(g.player,signalPoint(b.source))):
+      list.filter(q=>this.filter==='all'||status(b,q)===this.filter||
+        this.filter==='story'&&q.n<=24||this.filter==='here'&&nearby.has(q.id)||
+        this.filter==='local'&&this.extra?.ids.includes(q.id)).sort((a,b)=>rank(a)-rank(b))
     const active=rows.find(q=>q.id===this.id)??rows[0]
     this.id=active?.id
     this.context=current(g,this.id)
     this.value=this.context?.step.type==='align'?0:undefined
-    const selected=rows.map(q=>action(q.id,'<span>'+q.id+'</span><div>'+q.name+'<small>'+
-      (q.id===b.tracked?'◆ На связи':statuses[status(b,q)])+' · '+q.source+'</small></div>',this.id===q.id?'q-selected':'')).join('')
-    const filters={all:'Все',suggested:'Ближайшие',active:'В работе',story:'Сюжет',paused:'Отложено',done:'Итоги',logs:'Записи'}
-    if(this.extra)filters.local='Здесь'
+    let selected=rows.map(q=>action(q.id,'<span>'+q.id+'</span><div>'+q.name+'<small>'+
+      (q.id===b.tracked?'◆ На связи':statuses[status(b,q)])+' · '+(b.cases[q.id]?.source??q.source)+'</small></div>',this.id===q.id?'q-selected':'')).join('')
+    const filters={all:'Все',here:'Здесь',suggested:'Ближайшие',active:'В работе',story:'Сюжет',paused:'Отложено',done:'Итоги',logs:'Записи',...careerTabs}
+    if(epilogue(g.campaign)){filters.jobs='Контракты';filters.gate='Врата'}
+    if(this.extra)filters.local='У точки'
     const tabs=Object.entries(filters).map(([k,label])=>action('filter-'+k,label,k===this.filter?'q-on':'')).join('')
-    const links=this.extra?(this.extra.dock?action('dock','Стыковка B2'):'')+(this.extra.archive?action('archive','Повторить архив'):''):''
+    const links=this.extra?(this.extra.dock?action('dock','Стыковка'):'')+(this.extra.archive?action('archive','Повторить архив'):''):''
     const logs=(g.campaign.recordings??[]).map(s=>'<p>'+escape(s)+'</p>').join('')+
       g.ruins.filter(o=>o.opened).map(o=>'<small>'+o.id+' · '+o.name+'</small><p>'+ARCHIVES[o.id].record+'</p>').join('')
-    const page=this.filter==='logs'?'<h3>Бортовые записи</h3>'+(logs||'<p>Прочитайте архив или подберите кассету бортового журнала.</p>'):
+    let page=this.filter==='logs'?'<h3>Бортовые записи</h3>'+(logs||'<p>Прочитайте архив или подберите кассету бортового журнала.</p>'):
       active?card(g,active):'<h3>Тихая линия</h3><p>'+(!list.length?'Пристыкуйтесь к B2. Мира оставила для вас коробку с девятью кружками. Связь с другими станциями и полями откроется при подлёте.':'В этом разделе пока нет дел.')+'</p>'
+    if(Object.hasOwn(careerTabs,this.filter)){
+      const panel=careerPage(this)
+      selected=panel.list;page=panel.page
+    }
+    if(this.filter==='jobs'||this.filter==='gate'){
+      const panel=postscript(this)
+      selected=panel.list;page=panel.page
+    }
+    if(b.moved){
+      page='<p class="q-hint">Вызовы переехали к местам происшествий. Найдите знак ▽ на карте или откройте «Ближайшие».</p>'+page
+      delete b.moved
+      this.save()
+    }
     const y=this.$('.q-list')?.scrollTop??0
-    this.root.innerHTML='<div class="q-head"><h2>Журнал</h2><b>'+countQuests(b)+' / 73</b><div>'+links+action('map','К карте')+action('exit',g.campaign.docked?'В ангар · M':'В полёт · M')+'</div></div>'+
+    this.root.innerHTML='<div class="q-head"><h2>Журнал</h2><b>'+countQuests(b)+' / 73</b><div>'+links+action('map','К карте')+action('exit',(g.campaign.docked?'В ангар · ':'В полёт · ')+(g.key?.('map')??'M'))+'</div></div>'+
       '<div class="q-tabs">'+tabs+'</div><div class="q-list" aria-label="Дела">'+selected+'</div><article>'+page+'</article>'
+    this.$('.q-tabs .q-on')?.scrollIntoView({block:'nearest',inline:'nearest'})
     this.$('.q-list').scrollTop=y
     this.$('.q-selected')?.scrollIntoView({block:'nearest',inline:'nearest'})
     if(focus)(this.$('article button')??this.$('.q-selected')??this.$('.q-on')).focus({preventScroll:true})
   }
   act(k,button){
     const g=this.chart.game,c=this.context,id=this.id
+    if(k.startsWith('post:'))return postAction(this,k)
+    if(k.startsWith('fleet:'))return careerAction(this,k)
     if(k==='story-next'){this.filter='story';this.id='Q'+String(QUEST_BY_ID[id].n+1).padStart(3,'0');this.display(true);return}
     if(k==='map'){this.close();return}
     if(k==='exit'){this.exit();return}
     if(k==='dock'||k==='archive'){
       const handler=this.extra[k]
       this.exit();handler();return
+    }
+    if(k.startsWith('navigate-')){
+      const place=k.slice(9),o=g.points.find(p=>p.id===place)
+      if(o){this.chart.change({...o,approach:signalPoint(place)});this.exit()}
+      return
     }
     if(k==='locate'){
       const pos=target(g,c)
@@ -216,7 +264,7 @@ export class Journal{
       this.close()
       return
     }
-    if(k.startsWith('filter-')){this.filter=k.slice(7);this.display();this.$('.q-on').focus();return}
+    if(k.startsWith('filter-')){this.message='';this.tree=null;this.picked=[];this.filter=k.slice(7);this.display();this.$('.q-on').focus();return}
     if(Object.hasOwn(QUEST_BY_ID,k)){this.id=k;this.display(true);return}
     if(k.startsWith('tile-')||k.startsWith('option-')){
       const item=k.slice(k.indexOf('-')+1)
@@ -244,7 +292,10 @@ export class Journal{
       }
       return
     }
-    if(k==='accept'){accept(g,id);if(['paused','suggested'].includes(this.filter))this.filter='active'}
+    if(k==='accept'){
+      if(!accept(g,id)){this.filter='suggested';this.display(true);return}
+      if(['paused','suggested','here'].includes(this.filter))this.filter='active'
+    }
     else if(k==='defer'||k==='untrack')defer(g,id,k==='untrack')
     else if(k.startsWith('seal-')){
       if(!stash(g,k.slice(5))){button.textContent='В трюме нет места';return}
@@ -267,19 +318,58 @@ export function interact(chart,g,reset,dock,archive){
     if(!c||c.step.type==='archive'&&g.archive?.id!==c.step.place)return false
     return closeEnough(g,c)
   })
-  if(!ids.length)return false
+  ids.push(...localOffers(g).map(q=>q.id))
+  const gate=gateTarget(g),job=jobTarget(g)
+  const control=gate?.close&&gate.o.type!=='station'
+  const work=job&&distance(job,g.player)<10+(g.player.extent??0)
+  if(!ids.length&&!control&&!work)return false
   reset()
   chart.show(g)
-  chart.journal.show(ids.includes(b.tracked)?b.tracked:ids[0],'local',{
+  chart.journal.show(ids.includes(b.tracked)?b.tracked:ids[0],ids.length?'local':control?'gate':'jobs',{
     ids,dock:approach(g)?.allowed&&dock,archive:g.archive?.opened&&archive
   })
   return true
 }
 
+function fieldOrder(g){
+  const c=g.campaign,m=c.frontier?.[c.system]?.mission,t=c.extras?.contract
+  const viaMap=(g.key?.('map')??'M')+' / Журнал · '
+  const dock=(g.key?.('interact')??'G')+' / Стыковка'
+  const beam=(g.key?.('capture')??'V')+' / '
+  if(m&&!m.closed){
+    const o=frontierTarget(g),quiet=c.system==='cinnabar'&&!m.side
+    const wait=quiet&&g.time%16>8?'Затишье через '+Math.ceil(16-g.time%16)+' с':
+      g.blind?'Восстановите связь':'До 40 м/с · дождитесь ведомого'
+    if(o)return [o.id+' / '+o.name,o.type==='station'?dock:wait,(g.frontierHold??0)/2]
+  }
+  if(!inAtlas(c))return
+  if(t){
+    const o=jobTarget(g)
+    const info=t.lost?'Вернитесь к каравану':o?.dock?dock:t.kind==='survey'&&o?'До 40 м/с · 3 с':
+      t.kind==='rescue'&&!t.step?beam+'До 8 м/с · захват 1,5 с':viaMap+'Контракты'
+    return [jobs[t.kind][0]+(o?' / '+lengthText(distance(g.player,o)):''),info,(g.jobHold??0)/(t.kind==='rescue'?1.5:3)]
+  }
+  const index=c.extras?.gate.proofs.length
+  if(index>0&&index<14){
+    const gate=gateTarget(g)
+    return [gate.o.id+' / '+chapter[gate.step[0]],index===4?beam+'Захват катушки · 2 с':viaMap+'Врата',(g.gateHold??0)/2]
+  }
+}
 export function questHUD(g,view,ctx,layout){
-  const c=current(g)
+  const c=current(g),order=!c&&fieldOrder(g)
   const card=document.getElementById('objective-card')
-  if(card.hidden!==!c)card.hidden=!c
+  const hidden=!c&&!order
+  if(card.hidden!==hidden)card.hidden=hidden
+  const set=(id,text)=>{
+    const el=document.getElementById(id)
+    if(el.textContent!==text)el.textContent=text
+  }
+  if(order){
+    set('objective-place',order[0])
+    set('objective-step',order[1])
+    set('relative-speed','')
+    card.style.setProperty('--done',Math.min(100,100*order[2])+'%')
+  }
   if(!c)return
   const {step:s,q}=c,p=g.player
   const archived=s.type==='archive'&&c.book.contacts.includes(s.place)
@@ -289,13 +379,9 @@ export function questHUD(g,view,ctx,layout){
   const far=range>50
   const ready=closeEnough(g,c)
   const summary=dest?(s.place+'  ·  '+lengthText(range)):'Канал связи'
-  const prefix=ready&&(!g.archive||g.archive.opened)&&(s.type!=='archive'||g.archive?.id===s.place)?'G  /  ':s.type==='capture'?'V  /  ':'M  /  '
+  const prefix=ready&&(!g.archive||g.archive.opened)&&(s.type!=='archive'||g.archive?.id===s.place)?(g.key?.('interact')??'G')+' / ':s.type==='capture'?(g.key?.('capture')??'V')+' / ':(g.key?.('map')??'M')+' / '
   const info=archived?'Приложить выписку '+s.place:link?.mode==='lost'?'Связь потеряна · к последней опоре':
     (!s.place?q.name:(!far&&requirement(g,c))||s.label)
-  const set=(id,text)=>{
-    const el=document.getElementById(id)
-    if(el.textContent!==text)el.textContent=text
-  }
   set('objective-place',q.id+' / '+summary)
   set('objective-step',prefix+info)
   if(s.moving&&!far){

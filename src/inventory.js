@@ -1,3 +1,6 @@
+import {flightEffects} from './fleet-effects.js'
+import {validGoods} from './goods.js'
+import {postFinance} from './finance.js'
 import {HULLS,shipSpec,ownShip,emptyHull} from './fleet.js'
 import {CATALOG,SLOTS,fits} from './equipment.js'
 import {MODULES,compatible,modified} from './modifications.js'
@@ -42,6 +45,11 @@ function instance(id,kind,mk,sockets,origin,source){
   return {id,kind,mk,type,name,origin,price,volume,size,source,
     sockets:Array(type==='module'?0:sockets).fill(null)}
 }
+export function issueModule(c,kind,mk,source){
+  const item=instance(keyFor(++c.serial),kind,mk,1,'shop',source)
+  c.items.push(item)
+  return item
+}
 export function trophy(id,kind,mk,sockets,source){
   if(!quote(kind,mk,sockets)||['drill','module'].includes(modelFor(kind).type))return
   return instance(id,kind,mk,sockets,'loot',source)
@@ -79,7 +87,7 @@ export function warehouse(c){
     ...Object.values(c.parked??{}).flatMap(p=>Object.values(p.installed)),...c.items.flatMap(i=>i.sockets)])
   return c.items.filter(i=>!used.has(i.id))
 }
-export function stats(c,item,extra){
+export function stats(c,item,extra,effects=flightEffects(c)){
   if(!item)return
   const parts=item.sockets.map(id=>findItem(c,id))
   // A frame module stays on its hull when the associated unit moves.
@@ -88,26 +96,44 @@ export function stats(c,item,extra){
     if(slot.group===item.type)parts.push(findItem(c,c.installed[slot.key]))
   }
   if(extra)parts.push(extra)
-  return modified(modelFor(item.kind),item,parts)
+  return modified(modelFor(item.kind),item,parts,effects[item.type])
 }
 
 function empty(slot){
   return {kind:'empty',type:slot.type,empty:true,name:'Не установлено',level:0,
     capacity:0,delay:0,regen:0,interval:1,cycle:1,nozzles:0,color:0x536077}
 }
-export function getLoadout(c){
-  const spec=shipSpec(c),fit={ship:spec.key,turrets:[],drill:null}
+export function getLoadout(c,player){
+  const effects=flightEffects(c,player)
+  const spec=shipSpec(c),fit={ship:spec.key,turrets:[],drill:null,paint:c.yard?.paints?.[spec.key]}
   for(const slot of spec.slots){
     if(slot.type==='module')continue
     const item=findItem(c,c.installed[slot.key])
-    if(item?.type==='drill')fit.drill??=stats(c,item)
-    const part=item&&item.type!=='drill'?stats(c,item):empty(slot)
+    if(item?.type==='drill')fit.drill??=stats(c,item,null,effects)
+    const part=item&&item.type!=='drill'?stats(c,item,null,effects):empty(slot)
     if(slot.type==='turret')fit.turrets.push(part)
     else fit[slot.key]=part
   }
   return fit
 }
 
+// Update numbers in place. A threshold crossing must never rebuild the
+// rendered ship, replenish shields or reset a damaged component.
+export function updateFlightEffects(g,force=false){
+  const c=g.campaign,p=g.player,s=shipSpec(c)
+  const slow=s.project==='veil'&&Math.hypot(p.vx,p.vz)<=2
+  const loaded=s.project==='freight'&&cargoUsed(c)*2>=s.capacity
+  const dead=p.disabled||!p.engines.some(e=>e.hp>0)
+  const state=Number(slow)+2*Number(loaded)+4*Number(!!dead)
+  if(!force&&g.effectState===state&&g.effectHull===p)return
+  g.effectState=state;g.effectHull=p
+  const next=getLoadout(c,p)
+  for(const key of ['engine','drill','repair','shield']){
+    if(next[key]&&p.loadout[key])Object.assign(p.loadout[key],next[key])
+  }
+  p.boostMax=p.loadout.engine.boost??3.5
+  p.boost=Math.min(p.boost,p.boostMax)
+}
 function validItem(item){
   const model=modelFor(item?.kind)
   if(!model||!tier(item.mk)||!Array.isArray(item.sockets)||typeof item.source!=='string')return false
@@ -189,7 +215,8 @@ export function validInventory(c){
   for(const item of [...c.cargo,...loose]){
     if(!unique(item))return false
     if(item.marked!==undefined&&(!validNumber(item.marked)||item.marked>(item.quantity??1)))return false
-    if(stackable(item)){if(!validMineral(item))return false}
+    if(item.type==='trade'){if(!validGoods(item)||!c.cargo.includes(item))return false}
+    else if(stackable(item)){if(!validMineral(item))return false}
     else if(item.origin!=='loot'||!validItem(item)||item.sockets.some(id=>id!==null))return false
   }
   return cargoUsed(c)<=shipSpec(c).capacity
@@ -198,13 +225,17 @@ export function validInventory(c){
 // All operations commit synchronously after their checks. The UI keeps the
 // expected next receipt number, making a repeated confirmation a no-op.
 export function transact(c,operation,expected=c.receipt.id+1){
+  if(c.docked&&(c.port??'B2')!=='B2')return false
   if(expected!==c.receipt.id+1||!validNumber(expected))return false
   const {action,id,slot,kind,mk=1,sockets=1,quantity=1}=operation
   const item=findItem(c,id)
+  const occupied=c.personnel?.trips??[]
+  if(occupied.length&&occupied.some(trip=>action==='board'&&kind===trip.ship||
+    item&&parkedOn(c,item.id)===trip.ship))return false
   let amount=0
   switch(action){
     case 'buyHull':{
-      if(!c.docked||typeof kind!=='string'||!Object.hasOwn(HULLS,kind)||ownShip(c,kind)||c.credits<HULLS[kind].price)return false
+      if(!c.docked||typeof kind!=='string'||!Object.hasOwn(HULLS,kind)||ownShip(c,kind)||HULLS[kind].prototypeId||c.credits<HULLS[kind].price)return false
       amount=-HULLS[kind].price
       c.parked??={}
       c.parked[kind]=emptyHull(kind)
@@ -349,7 +380,12 @@ export function transact(c,operation,expected=c.receipt.id+1){
     }
     default:return false
   }
-  c.credits+=amount
+  if(amount){
+    const category=action==='sellOre'||action==='sellCargo'?'Добыча':'Имущество'
+    const name={buyHull:'Корпус',buy:'Покупка',sell:'Выкуп',sellOre:'Минералы',sellCargo:'Сдача груза'}[action]
+    postFinance(c,amount,name+' · '+(item?.name??HULLS[kind]?.name??modelFor(kind)?.name??'B2'),
+      {category,ref:expected,profit:category==='Добыча'?amount:0})
+  }
   c.receipt={id:expected,action,amount}
   return true
 }

@@ -114,6 +114,7 @@ export class Battle {
     if(this.end){this.resultTime+=dt;return}
     this.time+=dt
     if(!input.docking)this.pilot(dt,input)
+    else for(const jet of this.player.rcs??[])jet.power=0
     this.enemies=this.enemies.filter(e=>e.hp>0)
     for(const e of this.enemies)this.attack(e,dt)
     this.separate()
@@ -190,7 +191,7 @@ export class Battle {
     if(e.hp<=0)return
     const emp=b.kind==='emp',factor=(b.shieldFactor??1)*(b.shieldBonus??1)*(e.loadout?.shield.protection??1)
     const absorbed=emp?e.shield:Math.min(e.shield,b.damage*factor)
-    const loss=(emp?b.damage:Math.max(0,b.damage-absorbed/factor))*(b.hullBonus??1)
+    const loss=Math.min(e.hp,(emp?b.damage:Math.max(0,b.damage-absorbed/factor))*(b.hullBonus??1))
     if(emp){
       e.disabled=2.8
       e.vx*=.28;e.vz*=.28;e.omega*=.24
@@ -215,7 +216,8 @@ export class Battle {
       }
     }
     if(e===this.player)this.emit(absorbed?'shield':'damage',e)
-    else this.emit('impact',{shot,target:e,absorbed,broken:absorbed>0&&!e.shield,
+    const direction=b.vx||b.vz?Math.atan2(-b.vx,-b.vz):e.impact
+    this.emit('impact',{shot,target:e,absorbed,loss,direction,broken:absorbed>0&&!e.shield,
       direct,mark,time:this.time})
     if(e.hp<=0){
       if(e!==this.player)this.kills++

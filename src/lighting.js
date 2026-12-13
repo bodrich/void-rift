@@ -9,6 +9,7 @@ export const sunRadius=10.8
 export const lighting={
   starPosition:{value:sunlight},
   bounceSource:{value:globe},
+  region:{value:0},
   warmth:{value:0}
 }
 
@@ -16,14 +17,18 @@ export const lighting={
 // same XZ encounter. Changing lighting never restarts or advances the game.
 export const lightShader=`
   uniform vec3 starPosition;
-  uniform float warmth;
+  uniform float warmth,region;
   vec3 fromStar(vec3 point){
     return normalize(starPosition-point);
   }
   vec3 directSun(){
+    if(region<-.5)return mix(vec3(1.21,1.34,1.47),vec3(1.5,1.35,1.14),warmth);
+    if(region>.5)return mix(vec3(1.8,.81,.51),vec3(1.9,.73,.35),warmth);
     return mix(vec3(1.36,1.149,.866),vec3(1.7,1.067,.473),warmth);
   }
   vec3 planetBounce(){
+    if(region<-.5)return vec3(.156,.721,.89);
+    if(region>.5)return vec3(.623,.206,.155);
     return mix(vec3(.266,.528,.896),vec3(.75,.367,.153),warmth);
   }
   vec3 voidLight(){
@@ -58,11 +63,15 @@ export function primaryStar(field,clock){
         if(r>14.)discard;
         vec2 dir=offset/max(.001,r);
         vec3 sun=mix(vec3(1.,.671,.348),vec3(1.,.422,.075),warmth);
+        if(region<-.5)sun=vec3(.52,.91,1.);
+        if(region>.5)sun=vec3(1.,.17,.048);
         float hot=1.-smoothstep(1.-aa*.5,1.+aa*.5,r);
         float mu=sqrt(max(0.,1.-r*r));
         float t=clock*.14;
         float spots=noise(offset*8.+t)*.53+noise(offset*17.+3.*t)*.47;
         vec3 body=mix(vec3(1.,.84,.67),vec3(1.,.728,.318),warmth);
+        if(region<-.5)body=vec3(.89,.97,1.);
+        if(region>.5)body=vec3(1.,.47,.19);
         vec3 color=body*(3.06+mu*4.2+spots)*hot;
         float h=max(0.,r-1.);
         float stream=noise(dir*17.+r*.22+t*.7)*.59+

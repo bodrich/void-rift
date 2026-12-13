@@ -1,3 +1,9 @@
+import {jobStep} from './quest-contracts.js'
+import {gateStep} from './quest-gate.js'
+import {career,earned} from './fleet-career.js'
+import {postFinance} from './finance.js'
+import {updateFlightEffects} from './inventory.js'
+import {inAtlas,dockId,withinSignal} from './quest-signals.js'
 import {QUESTS,QUEST_BY_ID} from './quest-catalog.js'
 import {plan} from './quest-steps.js'
 import {BY_ID,START} from './sector.js'
@@ -16,8 +22,9 @@ const statusOf=(book,id)=>book.cases[id]?.status
 const released=(book,id)=>statusOf(book,id)==='done'
 const onboard=book=>book.packages.reduce((sum,p)=>sum+(p.stored?0:p.volume),0)
 const cargoSpace=g=>shipSpec(g.campaign).capacity-cargoUsed(g.campaign)-(g.mining?.reserved??0)
-const sourceKnown=(book,q)=>q.n<=24&&q.n>1?released(book,QUESTS[q.n-2].id):book.contacts.includes(q.source)
-const knownPoint=s=>typeof s==='string'&&/^(B[1-4]|P[1-8]|Y[1-9])$/.test(s)
+const sourceKnown=(book,q)=>q.n<=24&&q.n>1?released(book,QUESTS[q.n-2].id):
+  book.contacts.includes(book.version!==2||book.cases[q.id]?.legacy?q.issuer:q.source)
+const knownPoint=s=>typeof s==='string'&&/^(B[1-4]|P[1-8]|Y[1-9]|R(?:[1-9]|10)|G1)$/.test(s)
 export const available=book=>QUESTS.filter(q=>sourceKnown(book,q))
 export const countQuests=book=>Object.values(book.cases).filter(c=>c.status==='done').length
 export const RECEIVER_RANGE=55
@@ -26,20 +33,36 @@ function contact(g,id,quiet=false){
   const b=g.campaign.quests
   if(b.contacts.includes(id))return
   b.contacts.push(id)
+  if(id.startsWith('P')&&earned(g.campaign).includes('archives')&&!g.campaign.personnel?.awards?.includes('archives')){
+    career(g.campaign)
+    if(!quiet)g.questChanged?.('Доступно очко','Журнал · Пилот')
+  }
   if(!quiet){
-    const note=id==='B2'?'Мира · Лишняя чашка':'Новый канал · '+id
-    g.questChanged?.(note,'M · Журнал')
+    const names=QUESTS.filter(q=>q.source===id&&q.n>24&&!b.cases[q.id]).map(q=>q.from)
+    if(!names.length)return
+    const note=id==='B2'?'Мира · Лишняя чашка':id+' · '+names.join(' / ')
+    g.questChanged?.(note,(g.key?.('map')??'M')+' · Журнал')
   }
 }
 
 export function initQuests(g){
   const c=g.campaign
+  const legacy=!c.quests
   g.questActive=id=>current(g)?.step.place===id
-  c.quests??={contacts:[],cases:{},tracked:null,packages:[],reserved:0,letters:[]}
-  if(c.docked||c.deaths||Object.keys(c.parked??{}).length||c.receipt?.id)contact(g,'B2',true)
+  if(c.quests&&c.quests.version===undefined){
+    for(const [id,row] of Object.entries(c.quests.cases)){
+      const q=QUEST_BY_ID[id]
+      if(q.n>24){row.legacy=true;row.source=q.issuer}
+    }
+    c.quests.version=2
+    c.quests.moved=true
+  }
+  c.quests??={version:2,contacts:[],cases:{},tracked:null,packages:[],reserved:0,letters:[]}
+  if(!inAtlas(c))return c.quests
+  if(dockId(c)==='B2'||legacy&&(c.deaths||Object.keys(c.parked??{}).length||c.receipt?.id))contact(g,'B2',true)
   for(const o of g.points){
     if(o.type==='ruin'&&o.opened||o.type==='field'&&Object.hasOwn(c.surveyTime??{},o.id)||
-      o.type==='station'&&o.id!=='B2'&&distance(o,g.player)<=o.safe+10)contact(g,o.id,true)
+      o.type==='station'&&o.id!=='B2'&&withinSignal(g,o.id))contact(g,o.id,true)
   }
   return c.quests
 }
@@ -58,6 +81,8 @@ export function validQuests(c){
   const b=c.quests
   if(b===undefined)return true
   try{
+    if(b.version!==undefined&&b.version!==2)return false
+    if(b.version===undefined&&b.contacts.some(id=>/^[RG]/.test(id)))return false
     if(!record(b)||!record(b.cases)||!Array.isArray(b.contacts)||!b.contacts.every(knownPoint)||
       new Set(b.contacts).size!==b.contacts.length||!Array.isArray(b.letters)||
       !b.letters.every(id=>Object.hasOwn(QUEST_BY_ID,id))||new Set(b.letters).size!==b.letters.length||
@@ -70,7 +95,9 @@ export function validQuests(c){
       const q=QUEST_BY_ID[id]
       if(!q||!sourceKnown(b,q)||!['active','paused','done'].includes(row.status)||
         !record(row.choices)||!Array.isArray(row.proofs))return false
-      const steps=plan(q.n,b.cases),done=row.status==='done'
+      if(b.version===2&&q.n>24&&row.source!==(row.legacy?q.issuer:q.source))return false
+      if(row.legacy!==undefined&&(row.legacy!==true||q.n<=24||b.version!==2))return false
+      const steps=plan(q.n,b.cases,b.version!==2||!!row.legacy),done=row.status==='done'
       if(!Number.isInteger(row.step)||row.step<0||row.step>steps.length||
         row.step!==row.proofs.length||done!==(row.step===steps.length))return false
       if(done?(row.receipt?.id!=='quest-'+id||row.receipt.amount!==q.reward):row.receipt!=null)return false
@@ -116,22 +143,28 @@ const cache=new WeakMap()
 export function stepsFor(q,book){
   const row=book.cases[q.id],saved=row&&cache.get(row)
   if(saved?.step===row?.step&&saved)return saved.steps
-  const steps=plan(q.n,book.cases)
+  const steps=plan(q.n,book.cases,book.version!==2||!!row?.legacy)
   if(row)cache.set(row,{step:row.step,steps})
   return steps
 }
 
 export function current(g,id=g.campaign.quests?.tracked){
   const book=g.campaign.quests,row=book?.cases[id]
-  if(row?.status!=='active')return
+  if(row?.status!=='active'||!inAtlas(g.campaign))return
   const q=QUEST_BY_ID[id],steps=stepsFor(q,book)
   return {book,row,q,step:steps[row.step],steps}
 }
 
 export function accept(g,id){
   const b=g.campaign.quests,q=QUEST_BY_ID[id]
-  if(!q||!sourceKnown(b,q)||released(b,id))return false
+  if(!q||!inAtlas(g.campaign)||released(b,id))return false
+  if(q.n>24&&!b.cases[id]){
+    if(!withinSignal(g,q.source))return false
+    contact(g,q.source,true)
+  }
+  if(!sourceKnown(b,q))return false
   const row=b.cases[id]??={status:'active',step:0,proofs:[],choices:{}}
+  if(q.n>24)row.source??=q.source
   row.status='active'
   if(!b.letters.includes(id))b.letters.push(id)
   b.tracked=id
@@ -149,7 +182,7 @@ export function defer(g,id,trackOnly=false){
 
 export function stash(g,id){
   const b=g.campaign.quests,obj=b.packages.find(item=>item.id===id)
-  if(!obj||!g.campaign.docked||(obj.stored&&cargoSpace(g)<obj.volume))return false
+  if(!obj||dockId(g.campaign)!=='B2'||(obj.stored&&cargoSpace(g)<obj.volume))return false
   obj.stored=!obj.stored
   b.reserved=onboard(b)
   return true
@@ -206,7 +239,7 @@ function settle(g,c){
   row.receipt={id:'quest-'+q.id,amount:q.reward}
   delete row.convoy
   if(b.tracked===q.id)b.tracked=null
-  campaign.credits+=q.reward
+  postFinance(campaign,q.reward,q.name,{category:'Задания',ref:row.receipt.id,port:q.issuer})
   if(q.n===72||q.n===38&&row.choices.panel==='sell'){
     const item=b.packages.find(p=>p.quest===q.id)
     campaign.cargo.push(scrap(item.id,q.n===72?'cable':'panel',1,q.id))
@@ -217,6 +250,8 @@ function settle(g,c){
   if(q.n===45)g.patrolEvent?.('P1','truce')
   if(q.n===71)g.patrolEvent?.('Y7','reroute')
   if(q.n===24)b.epilogue=g.time
+  const faction=q.issuer.startsWith('B')?q.issuer:q.issuer.startsWith('P')?'B1':'B3'
+  g.reputation?.(faction,q.n<=24?2:1,'quest-'+q.id,q.name)
 }
 
 function answer(g,c,value){
@@ -246,7 +281,9 @@ function answer(g,c,value){
   g.questHold=null
   const next=stepsFor(q,book)[row.step]
   if(!next)settle(g,c)
-  g.questChanged?.(next?q.id+' · Записано':q.name+' · +'+q.reward+' CR',next?.label??'Ответ получен · M / Журнал')
+  const awarded=!next&&earned(g.campaign).includes(q.id)
+  if(awarded)career(g.campaign)
+  g.questChanged?.(next?q.id+' · Записано':q.name+' · +'+q.reward+' CR',next?.label??(awarded?'Доступно очко · Журнал / Пилот':'Ответ получен · Журнал'))
   return ''
 }
 
@@ -315,13 +352,15 @@ function follow(g,c,dt){
 export function questStep(g,dt,input={}){
   const b=g.campaign.quests
   if(!b||g.end||g.campaign.docked)return
+  updateFlightEffects(g)
+  if(!inAtlas(g.campaign))return
+  gateStep(g,dt,input)
+  jobStep(g,dt,input)
   if(g.time>=(g.questScan??0)){
     g.questScan=g.time+.18
     for(const o of g.points){
       if(b.contacts.includes(o.id))continue
-      if(o.type==='station'&&o.id!=='B2'&&distance(o,g.player)<=o.safe+10||
-         o.type==='field'&&(distance(o,g.player)<=o.r+(o.id==='Y3'&&released(b,'Q025')?28:8)||
-           Object.hasOwn(g.campaign.surveyTime??{},o.id)))contact(g,o.id)
+      if(withinSignal(g,o.id))contact(g,o.id)
     }
   }
   for(const o of g.ruins??[])if(o.opened&&!b.contacts.includes(o.id))contact(g,o.id)

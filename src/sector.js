@@ -32,6 +32,19 @@ export const STATIONS=[
 }))
 export const DOCK=offset(STATIONS[1],-8,0)
 STATIONS[1].approach=DOCK
+// A single approach point drives the chart, coupler, geometry and salvage.
+for(const [index,x,z] of [[0,-1,1],[2,1,-1],[3,-1,-1]]){
+  const p=STATIONS[index],d=8*Math.SQRT1_2
+  p.approach=offset(p,d*x,d*z)
+}
+export const localStation=id=>({SB1:'B1',KB1:'B1',SB2:'B3',KB2:'B3'})[id]??id
+export const portStation=(id='B2')=>STATIONS.find(s=>s.id===localStation(id))
+export const portBeacon=id=>portStation(id).approach
+export const portAxis=id=>{
+  const s=portStation(id)
+  return {x:(s.x-s.approach.x)/8,z:(s.z-s.approach.z)/8}
+}
+export const rescuePort=c=>({solveig:'SB1',cinnabar:'KB1'})[c.system]??'B2'
 
 // The vector (dx,dz) defines an open, traversable diameter of the field.
 // The first six rocks border the central clearing and host the mineral sites.

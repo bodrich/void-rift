@@ -1,3 +1,5 @@
+import {scanRadius} from './prospecting.js'
+import {droneStages} from './collector.js'
 import * as T from 'three'
 import {distance,clamp} from './flight.js'
 import {reach,receiver} from './salvage.js'
@@ -70,6 +72,28 @@ function label(ctx,view,p,lines,tint,bars=[]){
   })
 }
 
+function collectorModel(){
+  const group=new T.Group()
+  const shell=new T.MeshStandardMaterial({color:0xb1bdda,metalness:.72,roughness:.36})
+  const hull=new T.MeshStandardMaterial({color:0x35466e,metalness:.53,roughness:.31})
+  const strip=new T.MeshBasicMaterial({color:new T.Color(.19,2.6,3.8)})
+  const box=(mat,x,y,z,w,h,d)=>{
+    const part=new T.Mesh(new T.BoxGeometry(w,h,d),mat)
+    part.position.set(x,y,z)
+    group.add(part)
+  }
+  box(hull,0,0,0,.48,.22,.68)
+  box(shell,0,.12,0,.42,.09,.5)
+  box(strip,0,.05,.35,.33,.06,.04)
+  for(const s of [-1,1]){
+    box(shell,s*.33,0,0,.18,.14,.51)
+    box(strip,s*.33,.04,-.26,.13,.097,.07)
+    box(hull,s*.32,-.21,.05,.075,.3,.09)
+    box(shell,s*.27,-.35,.05,.16,.047,.1)
+  }
+  return group
+}
+
 export class MiningView {
   pickRay=new T.Raycaster()
   kit=salvageKit()
@@ -83,7 +107,8 @@ export class MiningView {
     view.miningView=this
     this.beam=new CuttingBeam(view.glow)
     this.tractor=new TractorBeam(view.glow)
-    this.root.add(this.beam,this.tractor)
+    this.drone=collectorModel()
+    this.root.add(this.beam,this.tractor,this.drone)
     view.scene.add(this.root)
   }
   prepare(batch){
@@ -120,8 +145,8 @@ export class MiningView {
     // Only solid meshes in the radar footprint participate in picking.
     // Sparks, mineral overlays and translucent sprites cannot catch clicks.
     let depth=Infinity
-    for(const rock of game.obstacles(game.player,game.player,31)){
-      if(!rock.field||distance(rock,game.player)>31)continue
+    for(const rock of game.obstacles(game.player,game.player,scanRadius(game))){
+      if(!rock.field||distance(rock,game.player)>scanRadius(game))continue
       const mesh=v.atlas?.stones.get(rock.id)
       if(!mesh?.visible)continue
       const p=v.project(rock.x,rock.z)
@@ -147,7 +172,13 @@ export class MiningView {
     if(!g)return
     const {contact}=g,lock=g.lock??game.questHold?.lock
     this.tractor.visible=false
-    if(lock)this.tractor.aim(receiver(game.player,lock),new T.Vector3(lock.drop.x,zHeight(lock.drop),lock.drop.z),
+    this.drone.visible=!!lock?.drone
+    if(lock?.drone){
+      const p=lock.position,b=lock.stage===0?lock.drop:game.player
+      this.drone.position.set(p.x,p.y,p.z)
+      this.drone.rotation.y=Math.atan2(b.x-p.x,b.z-p.z)
+    }
+    if(lock&&!lock.drone)this.tractor.aim(receiver(game.player,lock),new T.Vector3(lock.drop.x,zHeight(lock.drop),lock.drop.z),
       t,lock.progress,v.reducedMotion,v.hullScale)
     const target=contact?.hit??this.hover.hit
     const mount=v.hero.userData.drill
@@ -161,13 +192,14 @@ export class MiningView {
       if(contact&&v.hero.visible){
         const start=mount.localToWorld(new T.Vector3(0,0,-1.68))
         const end=new T.Vector3(target.x,target.y??0,target.z)
-        this.beam.aim(start,end,t,game.campaign.veins[contact.rock.id].progress,v.reducedMotion)
+        this.beam.aim(start,end,t,g.vein(contact.rock.id)?.progress??0,v.reducedMotion)
       }
     }
     // A photo can frame another part of the sector. Do not let the lens
     // affect the renewal rules checked against the pilot's actual view.
     const focus=photoCenter??game.player
     if(!photoCenter)g.visible.clear()
+    if(this.rareShell)this.rareShell.visible=false
     for(const vein of g.veins){
       const r=g.rocks.get(vein.id),stone=v.atlas?.stones.get(r.id)
       if(!photoCenter&&stone?.visible){
@@ -186,6 +218,8 @@ export class MiningView {
       shell.geometry=stone.geometry
       if(shell.parent!==stone)stone.add(shell)
       const u=shell.material.uniforms
+      if(vein.temporary)this.rareShell=shell
+      u.rare.value=vein.temporary?(vein.scanned?2:1):0
       u.strength.value=fade*(.66+.34*vein.sections/vein.total)
       u.progress.value=vein.progress
       if(contact?.rock.id===r.id)u.impact.value.set(target.x,target.y??0,target.z,1)
@@ -231,7 +265,7 @@ export class MiningView {
     for(const drop of g.drops()){
       const d=reach(p,drop)
       if(d>31||drop===g.returning?.drop)continue
-      if(drop===lock?.drop&&lock.progress>.5){
+      if(drop===lock?.drop&&!lock.drone&&lock.progress>.5){
         arc(ctx,{x:v.w*.5,y:v.h*.72},16,lock.progress,cyan,2.8)
         continue
       }
@@ -256,21 +290,27 @@ export class MiningView {
       }
     }
     for(const vein of g.veins){
-      if(!vein.scanned||!vein.sections||!g.visible.has(vein.id))continue
+      if(!vein.scanned&&!vein.temporary||!vein.sections||!g.visible.has(vein.id))continue
       const r=g.rocks.get(vein.id)
-      if(distance(r,p)>31)continue
+      if(distance(r,p)>(vein.temporary&&game.campaign.industry.survey.enabled?52:scanRadius(game)))continue
       const pos=v.project(r.x,r.z)
       ctx.fillStyle=MINERALS[vein.kind].color
       ctx.font='500 11px "IBM Plex Mono",monospace'
       ctx.textAlign='center'
-      ctx.fillText('◇ '+vein.id,pos.x,pos.y-pos.px*r.r-7)
+      ctx.fillText((vein.temporary?'Ⅱ Скол · ':'◇ ')+vein.id,pos.x,pos.y-pos.px*r.r-7)
     }
     const feedback=g.until>game.time?g.message:''
+    if(lock?.drone){
+      const d=lock.drop,point=v.project(lock.position.x,lock.position.z,lock.position.y)
+      if(visible(v,point))label(ctx,v,point,['Сборщик · '+droneStages[lock.stage],
+        d.item.name+' · '+metres(reach(p,d))+' · '+d.item.volume+' мест'],cyan,[[lock.progress,cyan]])
+      active=null
+    }
     if(active&&!contact){
       const item=active.item
       const d=reach(p,active)
-      const reason=lock?'Держите V · '+Math.floor(lock.progress*100)+'%':d>14?'Подойдите на 280 м':
-        game.blocked(p,active)?'Путь перекрыт':g.free<item.volume?'Не хватает места':'Удерживайте V'
+      const reason=lock?'Держите '+game.key('capture')+' · '+Math.floor(lock.progress*100)+'%':d>14?'Подойдите на 280 м':
+        game.blocked(p,active)?'Путь перекрыт':g.free<item.volume?'Не хватает места':'Удерживайте '+game.key('capture')
       const ore=stackable(item)
       const time=Math.max(0,Math.ceil((active.expires??Infinity)-game.time))
       const lines=[cargoName(item)+(ore?' ×'+item.quantity:'')+' · '+metres(d),
@@ -280,7 +320,7 @@ export class MiningView {
       label(ctx,v,cursor,lines,time<=60?error:oreTint(item))
     }else if(p.loadout.drill&&this.hover.rockId){
       const r=g.rocks.get(this.hover.rockId)
-      const vein=game.campaign.veins[r.id]
+      const vein=g.vein(r.id)
       const pos=v.project(r.x,r.z)
       const size=r.r*pos.px
       const status=g.obstruction(r,this.hover.hit)
@@ -290,9 +330,13 @@ export class MiningView {
       const lines=[],bars=[]
       if(vein){
         const ore=MINERALS[vein.kind]
-        lines.push(ore.name+' · '+range)
+        lines.push((vein.temporary&&!vein.scanned?'Скол':ore.name)+' · '+range)
+        if(vein.scanned&&p.ship==='prototype-imprint'&&!game.blocked(p,r,r.id)){
+          lines.push('До зоны бурения · '+metres(Math.max(0,reach(p,this.hover.hit)-p.loadout.drill.range)))
+        }
+        if(vein.renewAt&&game.campaign.personnel?.skills.includes('survey3'))lines.push('Обновление через '+Math.max(0,Math.ceil(vein.renewAt-game.time))+' с')
         if(vein.scanned)lines.push('Секций '+vein.sections+' · '+ore.price+' CR/ед. · Свободно '+g.free)
-        else lines.push('ПКМ · Осмотреть')
+        else lines.push(game.key('alt')+' · Осмотреть')
         if(!status){
           const q=sweetSpot(pos,size,game.time)
           const accurate=this.hover.precise
@@ -300,7 +344,7 @@ export class MiningView {
           ctx.beginPath();ctx.arc(q.x,q.y,q.size,0,tau);ctx.fill()
           arc(ctx,q,q.size,1,accurate?cyan:warm,1.25)
           const bonus=vein.progress?vein.precise>=vein.progress*.7:accurate
-          lines.push((contact?'Бурение '+Math.floor(vein.progress*100)+'%':'ЛКМ · Бурить')+
+          lines.push((contact?'Бурение '+Math.floor(vein.progress*100)+'%':game.key('fire')+' · Бурить')+
             ' · Выход '+(bonus?'2 + 1':'2'))
           if(g.free<(bonus?3:2))lines.push('Мало места · груз останется снаружи')
           if(contact||vein.progress){
@@ -308,7 +352,7 @@ export class MiningView {
             bars.push([vein.progress,cyan],[g.heat,g.heat>.8?error:warm])
           }
         }else lines.push(status)
-      }else lines.push((game.campaign.scanned[r.id]?'Ценной жилы нет':'Камень · ПКМ для осмотра')+' · '+range)
+      }else lines.push((game.campaign.scanned[r.id]?'Ценной жилы нет':'Камень · '+game.key('alt')+' для осмотра')+' · '+range)
       if(feedback&&!lines.some(s=>s.includes(feedback)))lines.push(feedback)
       label(ctx,v,cursor,lines,color,bars)
     }else if(feedback)label(ctx,v,cursor,[feedback],cyan)

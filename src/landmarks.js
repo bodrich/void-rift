@@ -1,3 +1,4 @@
+import {portAxis} from './sector.js'
 import * as T from 'three'
 import {Fabricator} from './fabricator.js'
 import {surfaceMap} from './finish.js'
@@ -138,7 +139,16 @@ export function gate(parent,mat,map){
 export function station(parent,mat,map,id){
   const f=new Fabricator()
   const doors=[]
-  if(id==='B2'){
+  const deck=new T.Group()
+  parent.add(deck)
+  if(id!=='B2'){
+    const axis=portAxis(id)
+    deck.position.y=8
+    deck.rotation.y=Math.atan2(-axis.z,axis.x)
+  }
+  const dock=new Fabricator()
+  {
+    const f=dock
     // Point down the west approach in station-local coordinates.
     f.box(0,-2.05,11.58,1,6.84,iron,-8,.29)
     for(let i=0;i<12;i++){
@@ -161,14 +171,20 @@ export function station(parent,mat,map,id){
       door.box(-.7*s,.32,2.6,.09,.125,warm)
       door.box(-.44*s,.3,2.4,.04,.08,cold)
       for(let j=0;j<7;j++)door.box(.17*s,.31,.084,.08,.64,iron,(j-3)*.32)
-      doors.push(model(door,mat,parent,-6,-.75,s*2))
+      doors.push(model(door,mat,deck,-6,-.75,s*2))
     }
     // The beacon remains visible in both orbital lighting schemes.
     for(const s of [-1,1]){
-      flare(parent,map,-13,-.64,3.24*s,4.3,0x079aff)
-      flare(parent,map,-13,-.64,3.24*s,.17,0x69eeff,31)
+      flare(deck,map,-13,-.64,3.24*s,4.3,0x079aff)
+      flare(deck,map,-13,-.64,3.24*s,.17,0x69eeff,31)
     }
-  }else{
+    if(id!=='B2')for(const side of [-1,1]){
+      f.box(side*2.2,-4.68,1.2,5.7,1.17,iron,-3,.15)
+      for(let j=0;j<7;j++)f.box(side*2.2,-6.81+j*.67,1.34,.12,1.27,j%3?steel:beacon,-3)
+    }
+    model(f,mat,deck)
+  }
+  if(id!=='B2'){
     f.cylinder(0,2.3,1.9,2.1,iron,12)
     f.rim(2.32,.57,.21,.14,cold)
     f.cylinder(1.18,1.51,2.08,.57,white,12)
@@ -223,8 +239,20 @@ export function station(parent,mat,map,id){
   if(id==='B3')for(let j=0;j<5;j++)car.box(1.83+j*.95,0,1.23,.65,.89,j%2?rust:steel,0,.1)
   const tug=model(car,mat,parent)
   flare(tug,map,0,.05,-1.2,1.67,0x26dfff)
+  const crane=new Fabricator()
+  crane.box(0,0,.45,2.7,.54,iron)
+  crane.box(0,1.5,3.15,.35,.44,steel,-.87,.1)
+  crane.box(0,1.69,3.14,.045,.13,green,-.87)
+  crane.box(0,1.02,.055,.89,.055,white,-2.21)
+  crane.box(0,.42,.62,.54,.5,brass,-2.21,.08)
+  for(let j=0;j<3;j++)crane.box(.29,.2-j*.19,.33,.07,.07,green)
+  const lift=model(crane,mat,deck,-7.4,.17,4.51)
   return (t,d,game)=>{
-    doors.forEach((m,i)=>m.position.z=(i?1:-1)*(1.63+(game.gates||0)*2.61))
+    const busy=game.dockPort===id||game.campaign?.docked&&game.campaign?.port===id
+    const gate=busy?(game.gates||0):0
+    doors.forEach((m,i)=>m.position.z=(i?1:-1)*(1.63+gate*2.61))
+    lift.visible=d<110&&Object.values(game.campaign?.industry?.firms??{}).some(company=>company.port===id)
+    if(lift.visible)lift.rotation.y=.52*Math.sin(t*.34)
     const a=t*.21
     tug.position.set(Math.sin(a)*10,id==='B2'?-4:2.7,Math.cos(a)*7.3)
     tug.rotation.set(0,a+Math.PI*.5,Math.sin(a)*.17,'YXZ')

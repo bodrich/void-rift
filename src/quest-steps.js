@@ -19,7 +19,7 @@ const projected=(label,x,z)=>at('P6',label,x,z,{type:'trace',r:4})
 
 // Local coordinates in the sector's flight plane (1 unit = 20 m).
 // Channel operations use already collected records and never rotate the view.
-export function plan(n,cases={}){
+export function plan(n,cases={},legacy=false){
   const answers=i=>cases['Q'+String(i).padStart(3,'0')]?.choices??{}
   const a=answers(n)
   switch(n){
@@ -127,8 +127,17 @@ export function plan(n,cases={}){
       dock('Получить решение совета'),
       choice('ending','Каким запомнят рейс?',{open:'Открытая память · эфир с согласованными именами и девять окон',quiet:'Право на тишину · выплаты по кодам, один общий огонь',watch:'Общая вахта · памятный катер между четырьмя станциями'}),
       choice('cup','Кому вернуть кружку?',{ada:'Аде · на борт «Ласточки»',dock:'В док · оставить у окна'}),
-      at('B2','Осмотреть изменившийся причал',-8,0,{r:10,remote:true})]
-    default:return contracts(n,a,cases)
+      at('B2','Осмотреть изменившийся причал',-8,0,{r:10})]
+    default:{
+      const steps=contracts(n,a,cases)
+      if(legacy)return steps
+      if(n===29)steps[0]=at('R5','Сменить Оскара на внешнем посту',7,-44)
+      if(n===31)for(const i of [0,2])Object.assign(steps[i],{place:'R4',x:33,z:-26})
+      if(n===38)for(const [i,x,z] of [[0,0,-18],[1,7,-19],[2,14,-17],[4,14,-17]])Object.assign(steps[i],{place:'Y2',x,z})
+      if(n===40)steps[0]=at('Y4','Получить схему движения у экскурсионного катера',-16,16)
+      if(n===46)steps.unshift(read('G1','Снять отражение звезды на внутренней грани',18,0))
+      return steps
+    }
   }
 }
 

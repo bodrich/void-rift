@@ -238,6 +238,7 @@ input[type=checkbox]:checked::after{background:var(--cyan);margin-left:auto;box-
   .photo-title{left:16px;top:10px}
 }
 .flying #disk{bottom:0;width:max-content;max-width:96vw;text-align:center;font-size:12px;padding:6px 10px}
+.flying.photograph #disk{top:68px;bottom:auto}
 .cinematic:not(.photograph) #disk,.photograph:has(#photo[hidden]) #disk{display:none}
 
 /* Defer the targeting instruments while the dock moves the camera. */

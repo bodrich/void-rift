@@ -7,6 +7,10 @@ export const legend={
   patrol:['Патрули','#ff546f','M-8 -4L0 -9L8 -4V-1L0 -6L-8 -1ZM-8 1L0 -4L8 1V4L0 -1L-8 4ZM-8 6L0 1L8 6V9L0 4L-8 9Z'],
   field:['Астероиды','#ffcf53','M-8 -5L-4 -8L0 -6L-1 -1L-6 0ZM2 -2L6 -4L9 0L7 4L3 3ZM-5 3L-1 1L2 6L-3 9L-6 7Z'],
   ruin:['Сигналы','#d88bff','M-9 0L-2 -7V-3L-5 0L-2 3V7ZM9 0L2 -7V-3L5 0L2 3V7Z'],
+  pin:['Мои метки','#90fece','M-6 7V-8H7L4 -4L7 0H-4V7Z'],
+  civilian:['Гражданские','#8edbff','M-7 5L0 -8L7 5L0 2Z'],
+  weather:['Среда','#e592ff','M0 -8L8 0L0 8L-8 0ZM-4 0H4'],
+  call:['Вызовы','#ffae76','M-8 -5H8V5H-4L-8 8Z'],
   gate:['Варп-врата','#61ffac','M0 -9A9 9 0 1 1 0 9A9 9 0 1 1 0 -9ZM0 -6A6 6 0 1 1 0 6A6 6 0 1 1 0 -6Z']
 }
 export const waypoint=o=>o.id==='B2'?DOCK:o.approach||o

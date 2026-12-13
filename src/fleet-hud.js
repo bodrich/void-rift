@@ -69,13 +69,13 @@ function gunStatus(gun){
   return {state,ready:gun.empty?0:ready}
 }
 
-export function fleetHUD(p,set,bar){
+export function fleetHUD(p,set,bar,label){
   el('turrets').hidden=!!p.loadout.drill||!p.turrets.length
   mounts(p)
   const dual=p.primaries.length>1
   el('second-gun').hidden=!dual
   el('bind').parentNode.parentNode.classList.toggle('paired',dual)
-  set('bind',p.primaries.every(g=>g.empty)?'—':'Пробел')
+  set('bind',p.primaries.every(g=>g.empty)?'—':label('primary'))
   p.primaries.forEach((gun,i)=>{
     const suffix=i?'-2':''
     const {state,ready}=gunStatus(gun)

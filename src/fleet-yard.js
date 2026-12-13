@@ -285,12 +285,7 @@ function seriesFrame(b,spec){
       b.plate(path(.142,.249),wing+.129,.034,i===1||i===4?paint:light)
       if(!capital)b.plate(path(.613,.839),wing+.047,.29,alloy)
     }
-    // Link lateral thruster outlets to the pressure hull.
-    const jets=spec.ports
-    for(const [x,,z] of jets){
-      b.box(s*(x+.54)/2,-.06,z,x-.54,.46,.58,titanium)
-      b.box(s*(x-.338),.215,z,.243,.104,.492,paint)
-    }
+    // Outboard sockets are welded with the common propulsion block.
     if(scout){
       b.shell(0,[[.29,.063,.23,.467,s*1.329],[2.571,.167,.32,1.528,s*2.023],
         [3.719,.091,.54,1.192,s*2.288]],ceramic)

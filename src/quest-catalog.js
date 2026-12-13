@@ -1,5 +1,14 @@
 // Dialogue, invitations and outcomes for the Atlas channel. Gameplay rules live
 // in quest-steps.js so that changing a line cannot change a save's step index.
+// The issuer of record stays on the receipt. An invitation has its own
+// transmitter, which can be several kilometres from the issuer.
+const calls='B1 Y1 B1 R2 R5 P2 R4 R1 B2 R3 B2 R6 Y5 Y2 R6 Y4 B3 P7 B3 R9 P1 G1 Y8 R8 B4 Y7 R7 P6 P8 Y9 R10 B4'.split(' ')
+const itineraries={
+  26:'Y1 · по выбору B1',29:'R5',31:'R4',32:'R1 → B1 · связь с B4',
+  34:'R3 → S1',36:'R6 → B2',37:'Y5 → старт B2 → Y5 → S1',38:'Y2 → B2',
+  40:'Y4 → B2',46:'G1 → B3',48:'R8 → B3',50:'Y7 → B4',51:'R7 → B4 → R7 → B4',
+  52:'P6 → B4',55:'R10 → B4'
+}
 export const QUESTS=[
   ["Q001",
     "B2",
@@ -586,6 +595,6 @@ export const QUESTS=[
     "Пройти маршрут с включённым журналом пути. Отметить, где перекрываются два старых счётчика и появляется повторная запись. Сверить с обратным рейсом, выбрать единый счётчик у поля или у станции.",
     320,"Повторное начисление прекращается. У B4 обновляется табло расстояний, а Рея присылает последнюю исправленную квитанцию."],
 ].map(([id,source,name,route,from,lead,brief,reward,result],i)=>({
-  id,n:i+1,source,name,route,from,lead,brief,reward,result
+  id,n:i+1,source:calls[i-24]??source,issuer:source,name,route:itineraries[i+1]??route,oldRoute:route,from,lead,brief,reward,result
 }))
 export const QUEST_BY_ID=Object.fromEntries(QUESTS.map(q=>[q.id,q]))

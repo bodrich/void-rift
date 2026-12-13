@@ -11,7 +11,7 @@ export function veinOverlay(kind){
     polygonOffsetUnits:-1,blending:T.AdditiveBlending,
     uniforms:{
       tint:{value:new T.Color(MINERALS[kind].color)},species:{value:Object.keys(MINERALS).indexOf(kind)},
-      impact:{value:new T.Vector4()},progress:{value:0},strength:{value:1}
+      rare:{value:0},impact:{value:new T.Vector4()},progress:{value:0},strength:{value:1}
     },
     vertexShader:`
       varying vec3 rock,world;
@@ -25,7 +25,7 @@ export function veinOverlay(kind){
       uniform vec3 tint;
       uniform int species;
       uniform vec4 impact;
-      uniform float progress,strength;
+      uniform float progress,strength,rare;
       float seam(float x,float width){
         float aa=clamp(fwidth(x),.004,.13);
         return 1.-smoothstep(width,width+aa,abs(x));
@@ -54,6 +54,10 @@ export function veinOverlay(kind){
         float fracture=sin(dot(hot,vec3(17.,8.,-12.))+grain*.92)*.47;
         float crack=seam(fracture,.023+progress*.047)*(1.-smoothstep(.03,.3+progress*.95,radial));
         vec3 color=tint*light*strength;
+        if(rare>0.) {
+          float pulse=smoothstep(.25,.36,fract(p.y*5.9+p.z*2.7));
+          color=mix(vec3(.56,.72,.87),tint,rare-1.)*strength*(.2*band+3.*seam(fault,.048)*pulse);
+        }
         color+=vec3(2.9,.63,.063)*impact.w*(crack+.9*exp(-6.7*radial));
         gl_FragColor=vec4(color,1.);
       }`

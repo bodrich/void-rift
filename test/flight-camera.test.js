@@ -83,14 +83,24 @@ test('C08 · the field and panel remain visible across a dreadnought-sized camer
   const {Atlas}=await import('../src/atlas.js')
   const {BY_ID}=await import('../src/sector.js')
   const player={...BY_ID.P3,extent:36}
-  const group={},stone={position:{x:player.x-12,z:player.z},userData:{high:'near',low:'far'}}
+  const {PerspectiveCamera,Vector3}=await import('three')
+  const camera=new PerspectiveCamera(44,16/9,.1,1900)
+  const group={position:new Vector3(player.x,0,player.z)}
+  const stone={position:new Vector3(player.x-12,0,player.z),scale:{x:1},userData:{high:'near',low:'far'}}
   const atlas=Object.assign(Object.create(Atlas.prototype),{
     stones:new Map([['rock',stone]]),landmarks:[{id:'P3',group}],
     edge:{material:{}},metal:{uniforms:{cover:{value:{set(){}}}}},tug:{}
   })
   for(const x of [-600,600]){
-    atlas.update({player,obstacles:()=>[]},{position:{x,z:player.z}},0)
+    camera.position.set(x,140,player.z)
+    camera.lookAt(group.position)
+    camera.updateMatrixWorld()
+    atlas.update({player,obstacles:()=>[]},camera,0)
     assert.ok(group.visible&&stone.visible)
     assert.equal(stone.geometry,'near')
+    camera.rotateY(Math.PI)
+    camera.updateMatrixWorld()
+    atlas.update({player,obstacles:()=>[]},camera,0)
+    assert.ok(!group.visible&&!stone.visible)
   }
 })

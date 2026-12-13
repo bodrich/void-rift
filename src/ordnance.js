@@ -415,6 +415,7 @@ export class Ordnance extends T.Group {
         ripple(p,t,!p.shield)
         break
       case 'impact':
+        if(p.target?.kind==='player')break // Player shield ripple already emitted.
         this.impacts.strike(p,f,this.blasts)
         break
       case 'module': {

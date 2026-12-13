@@ -11,6 +11,12 @@ export const themes={
   A2:{bpm:54,bass:[33,34,29,33],voicing:[12,19,25,31]},
   A3:{bpm:60,bass:[31,31,38,36],voicing:[12,19,26,36]}
 }
+// Not part of the random battle playlist.
+export const signalThemes={
+  S0:{name:'Виток',bpm:108,bass:[33,36,40],keys:[0,4,8]},
+  S1:{name:'Пуск цеха',bpm:124,bass:[28,35,28,35],keys:[0,3,8,11]},
+  S2:{name:'Обратный хор',bpm:138,bass:[38,41,45,46,38,35,31,30],keys:[0,2,4,6,8,10,12,14]}
+}
 const hz=note=>440*2**((note-69)/12)
 const pick=(list,rnd)=>list[Math.floor(rnd()*list.length)]
 
@@ -178,6 +184,7 @@ export class Score{
     s.start(t)
   }
   play(t,beat){
+    if(this.active[0]==='S')return this.signalBar(t,beat)
     const id=this.active,a=themes[id],combat=id[0]==='B',air=id[0]==='A'
     const i=this.step%16,bar=Math.floor(this.step/16)
     const root=a.bass[Math.floor(bar/(air?3:combat?1:2))%a.bass.length]
@@ -220,6 +227,27 @@ export class Score{
       if(id==='C3'&&i%4===2)this.drum(2,t,.018)
     }
   }
+  signalBar(t,beat){
+    const a=signalThemes[this.active],i=this.step%16,j=a.keys.indexOf(i)
+    if(!i){
+      this.phase=this.signal.phase
+      this.note('veil',a.bass[0]+12,t,beat*5,.116)
+      this.note('veil',a.bass[0]+19,t,beat*6,.066,.62)
+    }
+    if(j>=0){
+      const root=a.bass[j]
+      this.note('bass',root,t,beat*.91,.224)
+      if(this.active==='S1'){
+        this.drum(j%2,t,.24)
+        this.note('glass',root+31,t+.055,beat*1.62,.067,j%2?-.7:.7)
+      }else if(this.active==='S2')this.note('keys',root+24,t,beat*1.44,.126,i<8?.36:-.36)
+      else this.drum(0,t,.235)
+      if(this.phase>=2)this.note('grit',root+12,t,.16,.097,j%2?.21:-.21)
+    }
+    if(i===12&&this.active==='S0')this.note('glass',76,t,beat*2,.064,-.58)
+    if(this.phase===3&&i%4===2)this.drum(2,t,.081)
+    if(this.phase===3&&i===12)this.drum(1,t,.146)
+  }
   attack(){this.conductor.hit=this.conductor.time}
   tick(request){
     const now=this.ctx.currentTime,dt=Math.max(0,now-(this.last??now))
@@ -230,6 +258,32 @@ export class Score{
     }
     if(!request){this.next+=dt;return}
     const c=this.conductor
+    if(typeof request==='object'){
+      const id='S'+request.signal
+      if(this.active!==id)this.change(id,1.1)
+      if(request.window&&!this.signal?.window){
+        this.note('glass',79,now+.018,.75,.089,-.57)
+        this.note('glass',83,now+.155,.97,.074,.57)
+      }
+      this.signal=request
+      this.next=Math.max(this.next,now+.012)
+      const beat=60/signalThemes[id].bpm
+      while(this.next<now+.128){
+        this.play(this.next,beat)
+        this.next+=beat/4
+        this.step=(this.step+1)%256
+      }
+      return
+    }
+    if(this.signal){
+      this.signal=null
+      c.hit=c.lastDanger=-60
+      c.since=c.time-10
+      c.pending=request
+      c.quietUntil=0
+      c.tick(0,request)
+      this.change(c.theme,2.8)
+    }
     c.tick(dt,request)
     if(c.time<c.quietUntil)return
     if(c.theme!==this.active){

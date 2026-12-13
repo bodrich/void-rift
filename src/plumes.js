@@ -76,7 +76,7 @@ export class Plumes extends T.Group {
         attr.setXYZ(j,pos.x,pos.y,pos.z)
       }
       if(this.last<0) for(let j=1;j<count;j++)attr.array.copyWithin(j*6,0,6)
-      material.uniforms.force.value=p.engines?.[i]?.hp<=0?0:Math.max(0,speed-1.29)*.085
+      material.uniforms.force.value=p.disabled||p.engines?.[i]?.hp<=0?0:Math.max(0,speed-1.29)*.085
       material.uniforms.clock.value=t
       attr.needsUpdate=true
     }

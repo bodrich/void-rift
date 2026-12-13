@@ -2,6 +2,7 @@
 // Every live encounter owns an immutable blueprint, even after a partial kill.
 import {BOUNDS,BY_ID,START,STATIONS,encounterRandom} from './sector.js'
 import {distance} from './flight.js'
+import {command} from './watch.js'
 
 const S='scout',F='frigate',C='corvette',L='cruiser'
 export const frames={
@@ -54,7 +55,11 @@ export function patrolSummary(g){
   const biggest=g.members.reduce((a,b)=>(frames[a.classId]?.cost??0)>(frames[b.classId]?.cost??0)?a:b)
   const state=g.truceUntil?'Перемирие':g.decoyUntil?'Отвлечён':({search:'Поиск',contact:'Контакт',chase:'Погоня',return:'Отход'})[g.state]
   const label=frames[biggest.classId]?.name??(biggest.kind==='heavy'?'Эсминец':'Фрегат')
-  return [g.id,title,g.members.length+' · '+label,state].filter(Boolean).join(' · ')
+  const w=g.watch
+  const order=w?.order
+  const extra=w?.call?'Вызов · '+Math.ceil(w.call.time)+' с':w?.offer?'Проход · '+Math.ceil(w.offer.time)+' с':
+    order?command[order.type].order+' · '+Math.ceil(order.time)+' с':w?.rally?'›‹ Сбор':''
+  return [g.id,title,g.members.length+' · '+label,extra||state].filter(Boolean).join(' · ')
 }
 
 function candidates(id,n){
@@ -144,7 +149,7 @@ export function validRoster(id,rows){
   return cost<=budget&&(id!=='R7'||transports===1)
 }
 
-const envelope={scout:1.84,frigate:4.2,corvette:7.32,cruiser:17.94}
+export const envelope={scout:1.84,frigate:4.2,corvette:7.32,cruiser:17.94}
 function circuit(home,classes,rng,reverse){
   const {id}=home,{axis}=patrolRules[id]
   const q=BY_ID[axis]

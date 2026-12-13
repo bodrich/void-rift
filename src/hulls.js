@@ -1,9 +1,10 @@
+import {applyPaint} from './fleet-paint.js'
 import {patrolDetails} from './patrol-yard.js'
 import * as T from 'three'
 import {bakeSurface,rayState} from './rays.js'
 import {shipSpec} from './fleet.js'
 import {buildFrame} from './fleet-yard.js'
-import {MOUNTS,mountLayout,engineLayout,rcsLayout} from './systems.js'
+import {MOUNTS,mountLayout,engineLayout,rcsLayout,rcsAxis} from './systems.js'
 import {defaultLoadout} from './equipment.js'
 import {addTurret,addFittings,addBarrels,turretProfile,addDrillHead} from './hardware.js'
 
@@ -221,21 +222,32 @@ function propulsion(b,kind,engine,fit){
   const tint=friend?engine.color:0xff1333
   for(const point of engineLayout(kind,engine?.nozzles,fit))b.piece(()=>b.engine(...point,tint))
   for(const [x,y,z,r] of rcsLayout(kind,fit)){
-    const side=Math.sign(x),reverse=z< -6
-    const start=b.pos.length
-    b.piece(()=>{
-      b.tube(0,0,-r*2.74,-r*.51,r*1.45,r*1.28,gunmetal,12)
-      b.tube(0,0,-r*.56,-r*.24,r*1.31,r*1.19,friend?orange:steel,12)
-      b.tube(0,0,-r*.24,r*.04,r*1.18,r*1.06,titanium,12)
-      b.tube(0,0,r*.045,r*.064,r*.878,r*.88,black,12)
-      b.tube(0,0,r*.064,r*.082,r*.51,r*.45,friend?glass:red,12)
+    const {dx,dz}=rcsAxis({x,z})
+    // The socket is part of the frame and survives a detached nozzle.
+    const w=Math.abs(x)-.58
+    if(dz)b.box(Math.sign(x)*(.42+(w+.47)*.5),y-.19,z+.64,w+.47,.48,.65,gunmetal)
+    else b.box(Math.sign(x)*(.37+w*.5),y,z,w,r*2.16,r*2.12,gunmetal)
+    const ring=(depth,radius)=>Array.from({length:16},(_,i)=>{
+      const a=i*Math.PI/8,b=Math.cos(a)*radius
+      return [x+r*(dz*b+dx*depth),y+r*radius*Math.sin(a),z+r*(dz*depth-dx*b)]
     })
-    for(let i=start;i<b.pos.length;i+=3){
-      const a=b.pos[i],d=b.pos[i+2]
-      b.pos[i]=x+(reverse?-a:d*side)
-      b.pos[i+1]+=y
-      b.pos[i+2]=z+(reverse?-d:-a*side)
-    }
+    b.weld(()=>{
+      const rear=ring(-2.41,1.44),face=ring(-1.12,1.35)
+      b.connect(rear,face,steel)
+      b.surface(rear,iron)
+      b.surface(face,black)
+    })
+    b.piece(()=>{
+      let prev=ring(-1.23,1.25)
+      for(const [d,radius,m] of [[-.64,1.21,iron],[-.46,1.26,friend?orange:steel],
+        [-.21,1.16,titanium],[0,1.06,clad],[0,.93,iron],[-.014,.79,friend?ice:red],
+        [-.13,.61,black]]){
+        const next=ring(d,radius)
+        b.connect(prev,next,m)
+        prev=next
+      }
+      b.surface(prev,black)
+    })
   }
 }
 
@@ -702,6 +714,7 @@ export function ship(kind,fit=standard) {
   const data=mesh.userData={...model,kind,mounts:[]}
   if(kind==='player'){
     data.ship=shipSpec(fit).key
+    applyPaint(mesh,shipSpec(fit),fit)
     mesh.material.uniforms.pilotHull.value=true
     data.fittings=attachment(addFittings,fit)
     mesh.add(data.fittings)
@@ -776,7 +789,7 @@ export function syncDamage(mesh,body){
 }
 function makeMesh(model){
   const material=new T.ShaderMaterial({
-    uniforms:{hit:{value:0},scars:{value:Array.from({length:6},()=>new T.Vector4())},scarCount:{value:0},
+    uniforms:{coverage:{value:1},hit:{value:0},scars:{value:Array.from({length:6},()=>new T.Vector4())},scarCount:{value:0},
       drive:{value:new T.Vector2()},engineCount:{value:model.engines.length},
       damaged:{value:new Float32Array(15)},disabled:{value:0},exhaustTint:{value:new T.Color(0xff1333)},
       inspection:{value:new T.Vector4(0,0,0,0)},

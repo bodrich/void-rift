@@ -1,9 +1,9 @@
 // Pick solid armour and live moving turrets only. Glow cards, bubbles and
 // transparent exhaust would otherwise intercept the mouse before the hull.
-export function pickHull(raycaster,meshes,player){
+export function pickHull(raycaster,meshes,player,eligible){
   const hits=[]
   for(const [body,mesh] of meshes){
-    if(!mesh.visible||body.hp<=0)continue
+    if(!mesh.visible||body.hp<=0||eligible&&!eligible.includes(body))continue
     mesh.raycast(raycaster,hits)
     for(const gun of mesh.userData.mounts)if(gun.visible){
       gun.raycast(raycaster,hits)

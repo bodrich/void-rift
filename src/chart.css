@@ -80,3 +80,16 @@
   #chart>header>div:first-child{display:block}
   #chart>header{justify-content:space-between;padding-inline:12px}
 }
+
+#chart-actions,.nav-extra{display:flex;gap:6px;flex-wrap:wrap}
+#chart-actions button{flex:1 0 auto;font-size:clamp(10px,.86vw,15px);padding:.6em}
+.nav-extra{gap:8px;overflow-wrap:anywhere}
+.nav-extra:not(:empty){margin-top:12px}
+.nav-extra button,.nav-extra small{width:100%}
+#chart aside{gap:1.7vh;padding-inline:clamp(10px,1.6vw,30px)}
+#chart h3{overflow-wrap:anywhere}
+#chart #layers{gap:clamp(6px,1.1vh,16px)}
+#layers button[data-layer=weather] svg{fill:none;stroke-width:2}
+#chart #contact-info{padding-block:1.4vh}
+#chart #target-id{font-size:clamp(10px,.98vw,16px)}
+#chart button:focus-visible{outline-offset:0}

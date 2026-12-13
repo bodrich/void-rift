@@ -79,6 +79,7 @@ export class Score extends Music{
 }
 
 const motifs={
+  SB1:[444,666],SB2:[720,540,480],KB1:[88,132],KB2:[110,82,165],SG1:[54,108],KG1:[45,90],
   B1:[540,648],B2:[277,415,554],B3:[96,144],B4:[740,554,659,554],
   P1:[228,220],P2:[925,1100],P3:[128],P4:[311,370,466],
   P5:[185,183,226],P6:[472,485],P7:[284,422,571,568],P8:[659,659,440],
@@ -108,6 +109,8 @@ export function musicState(game,near,flying,docked){
   if(!game||docked)return 'home'
   if(game.end)return game.end==='lost'?'loss':'home'
   if(!flying)return null
+  const signal=game.signals?.active
+  if(signal?.phase)return {signal:signal.id,phase:signal.phase,window:signal.window>0}
   if(game.safe)return 'home'
   const groups=game.groups?.filter(o=>o.state==='chase'||o.state==='contact')
   const count=groups?groups.length:Number(game.enemies?.length>0)
@@ -193,7 +196,7 @@ export class Surround{
     })
     const pilot=game?.player
     const side=(x,z,d)=>(x*Math.cos(bearing)-z*Math.sin(bearing))/Math.max(d,4)
-    const gate=near.find(s=>s.o.id==='G1')?.o
+    const gate=near.find(s=>s.o.type==='gate')?.o
     this.pylons.forEach((set,i)=>{
       if(!gate){set(54,0,0,.38);return}
       const x=gate.x+(i-.5)*(gate.r+gate.inner)-pilot.x,z=gate.z-pilot.z,d=Math.hypot(x,z)
@@ -204,7 +207,7 @@ export class Surround{
     if(station){
       const a=game.time*.21
       const x=station.x+10*Math.sin(a)-pilot.x,z=station.z+7.3*Math.cos(a)-pilot.z,d=Math.hypot(x,z)
-      const base={B1:177,B2:113,B3:68,B4:150}[station.id]
+      const base={B1:177,B2:113,B3:68,B4:150,SB1:169,SB2:142,KB1:84,KB2:66}[station.id]??115
       this.tug(base*(1+.057*Math.cos(a)),.051*Math.max(0,1-d/21)**2,side(x,z,d),.18)
     }else this.tug(86,0,0,.32)
     const m=active&&game?.mining,heat=m?.heat||0
