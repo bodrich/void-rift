@@ -2,16 +2,17 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {turn} from '../src/flight.js'
 import {Manoeuvre} from '../src/docking.js'
-import {DEFAULT_VIEW,adjustView,validView,snapshotView,setFlightView,blendView,advanceReturn,returnToFlight} from '../src/flight-camera.js'
+import {DEFAULT_VIEW,validView,snapshotView,setFlightView,blendView,advanceReturn,returnToFlight} from '../src/flight-camera.js'
 
 const rad=Math.PI/180
 const close=(a,b,epsilon=1e-7)=>assert.ok(Math.abs(a-b)<epsilon,a+' vs '+b)
 const pilot={bearing:-2.42844,inclination:17.8,range:20.38505}
 function restored(v){
-  close(turn(v.bearing,pilot.bearing),0)
-  for(const field of ['range','inclination'])close(v[field],pilot[field])
+  close(turn(v.bearing,DEFAULT_VIEW.bearing),0)
+  for(const field of ['range','inclination'])close(v[field],DEFAULT_VIEW[field])
+  close(v.targetRange,DEFAULT_VIEW.range)
   close(v.shiftX,0);close(v.shiftY,0)
-  assert.deepEqual(v.pilotView,pilot)
+  assert.deepEqual(v.pilotView,DEFAULT_VIEW)
 }
 function frame(v,update,hz){
   const previous=snapshotView(v)
@@ -48,35 +49,33 @@ for(const hz of [30,60,120]){
       assert.deepEqual(campaign.camera,pilot)
     }
   })
-  test('C06 · motion reduction and a loaded rescue preserve preferences at '+hz+' Hz',()=>{
+  test('C06 · motion reduction and a loaded rescue restore the default view at '+hz+' Hz',()=>{
     for(const ship of ['frigate','scout','dreadnought'])for(const mode of ['in','rescue']){
       const v={reducedMotion:true},g={campaign:{camera:{...pilot},cargo:[{volume:2}]},
         player:{ship,x:-70,z:-95,vx:0,vz:0,angle:.1}}
       setFlightView(v,g.campaign)
       for(const action of [mode,'out']){
         const m=new Manoeuvre(g,action,v)
-        while(!frame(v,()=>m.step(g,1/hz,v),hz))close(v.bearing,pilot.bearing)
+        while(!frame(v,()=>m.step(g,1/hz,v),hz))close(v.bearing,DEFAULT_VIEW.bearing)
       }
       restored(v)
     }
   })
 }
-test('C01 · camera settings persist independently of hangar and follow the short arc',()=>{
-  const v={},c={docked:false}
+test('C01 · legacy camera settings are accepted but cannot override the fixed flight view',()=>{
+  const v={},c={docked:false,camera:{...pilot}}
   setFlightView(v,c)
-  assert.deepEqual(v.pilotView,DEFAULT_VIEW)
-  adjustView(v,180,80,-200)
-  const saved=structuredClone(c.camera)
-  assert.ok(validView(saved))
-  assert.ok(!validView({...saved,range:1}))
-  assert.ok(!validView({...saved,bearing:NaN}))
+  restored(v)
+  assert.ok(validView(pilot))
+  assert.ok(!validView({...pilot,range:1}))
+  assert.ok(!validView({...pilot,bearing:NaN}))
   setFlightView(v,{...c,docked:true})
-  assert.notEqual(v.range,saved.range)
-  assert.deepEqual(v.pilotView,saved)
-  blendView(v,{...saved,bearing:359*rad},{...saved,bearing:rad},.5)
+  assert.notEqual(v.range,DEFAULT_VIEW.range)
+  assert.deepEqual(v.pilotView,DEFAULT_VIEW)
+  blendView(v,{...pilot,bearing:359*rad},{...pilot,bearing:rad},.5)
   close(turn(v.bearing,0),0)
-  setFlightView(v,c)
-  assert.equal(v.range,saved.range)
+  setFlightView(v)
+  restored(v)
 })
 
 test('C08 · the field and panel remain visible across a dreadnought-sized camera orbit',async()=>{

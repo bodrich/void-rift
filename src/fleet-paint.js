@@ -25,7 +25,8 @@ export function normalizeYard(c){
     (!HULLS[key].prototypeId||c.personnel?.plans.includes(HULLS[key].prototypeId))
   for(const key of ['favorites','compare']){
     const prior=Array.isArray(yard[key])?yard[key]:[]
-    yard[key]=[...new Set(prior.filter(valid))].slice(0,key==='compare'?4:207)
+    const unique=[...new Set(prior.filter(valid))]
+    yard[key]=key==='compare'?unique.slice(0,4):unique
     if(prior.length!==yard[key].length)yard.warning='Список очищен от повторов и недоступных корпусов.'
   }
   if(!yard.compare.includes(yard.reference))yard.reference=yard.compare[0]??null

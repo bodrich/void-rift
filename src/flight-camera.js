@@ -1,6 +1,7 @@
-import {turn,clamp} from './flight.js'
+import {turn} from './flight.js'
 
 export const DEFAULT_VIEW={bearing:0,inclination:46,range:28.8}
+// Old saves can still contain a custom camera. Validate it without applying it.
 export function validView(v){
   return v===undefined||!!v&&Number.isFinite(v.bearing)&&Number.isFinite(v.inclination)&&
     v.inclination>=15&&v.inclination<=79&&Number.isFinite(v.range)&&v.range>=10&&v.range<=53
@@ -11,9 +12,7 @@ export const snapshotView=v=>({bearing:v.bearing,inclination:v.inclination,range
 // Range is stored in frigate lengths. Scaling is applied exactly once,
 // in the projection, including when boarding a different ship in the dock.
 export function setFlightView(v,campaign){
-  const {bearing,inclination,range}=campaign?.camera??DEFAULT_VIEW
-  v.pilotView={bearing:turn(0,bearing),inclination,range}
-  v.onViewChange=campaign?()=>{campaign.camera={...v.pilotView}}:null
+  v.pilotView={...DEFAULT_VIEW}
   v.returning=null
   v.shiftX=v.shiftY=0
   Object.assign(v,campaign?.docked&&!v.reducedMotion?{bearing:-.55,inclination:35,range:13}:v.pilotView)
@@ -41,19 +40,4 @@ export function advanceReturn(v,dt){
   const t=Math.min(1,(r.elapsed+=dt)/r.duration)
   blendView(v,r.from,v.pilotView,t,r.velocity,r.duration)
   if(t===1)v.returning=null
-}
-
-export function adjustView(v,dx,dy,delta){
-  if(!dx&&!dy&&!delta)return
-  const a=v.pilotView
-  if(v.returning){
-    v.returning=null
-    a.bearing=v.bearing
-    a.inclination=clamp(v.inclination,15,79)
-    a.range=clamp(v.range,10,53)
-  }
-  a.bearing=v.bearing=turn(0,a.bearing-dx*.006)
-  a.inclination=v.inclination=clamp(a.inclination+dy*.2,15,79)
-  a.range=v.targetRange=clamp(a.range*Math.exp(delta*.0012),10,53)
-  v.onViewChange?.()
 }

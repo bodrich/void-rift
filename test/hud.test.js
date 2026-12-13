@@ -2,7 +2,29 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {BoxGeometry,Mesh,PerspectiveCamera} from 'three'
 import {box,overlaps,placeLabel,hullBounds,hoveredShip} from '../src/contacts.js'
-import {dialLayout} from '../src/dial.js'
+import {createGauge,dialLayout} from '../src/dial.js'
+
+test('HUD gauges use each ship’s capacity and keep fractional damage until the next displayed unit',()=>{
+  const meter=()=>{
+    const style={setProperty(key,value){this[key]=value}}
+    const output={parentElement:{style}}
+    return {draw:createGauge(output),output,style}
+  }
+  const shield=meter(),hull=meter()
+  shield.draw(0,0)
+  hull.draw(90,180)
+  assert.equal(shield.style['--level'],'0%')
+  assert.equal(hull.style['--level'],'50%')
+  hull.draw(90,90)
+  assert.equal(hull.style['--level'],'100%')
+  shield.draw(49.5,100)
+  assert.equal(shield.output.textContent,'50')
+  assert.equal(shield.style['--level'],'49.5%')
+  hull.draw(-3,90)
+  assert.equal(hull.output.textContent,'0')
+  assert.equal(hull.style['--level'],'0%')
+  assert.equal(shield.style['--level'],'49.5%')
+})
 
 test('flight dial follows the projection and leaves room for the bottom controls',()=>{
   for(const [w,h,footer] of [[320,568,128],[720,380,49],[1024,576,75],[1440,900,111]]){

@@ -1,9 +1,10 @@
 import * as T from 'three'
-import {patrolPose} from './patrol.js'
+import {patrolPose,patrolRules,MAX_PATROL} from './patrol.js'
 
 import {patrolProfiles} from './patrol-profiles.js'
 
 const ease=T.MathUtils.smoothstep
+const capacity=Object.keys(patrolRules).length*MAX_PATROL
 const sphere=new T.Sphere(),projection=new T.Matrix4()
 export function cameraFrustum(camera,target=new T.Frustum()){
   return target.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
@@ -85,7 +86,7 @@ function silhouettes(kind){
       }`,
     fragmentShader:'varying vec4 paint;void main(){gl_FragColor=paint;}'
   })
-  const batch=new T.InstancedMesh(geo,mat,160)
+  const batch=new T.InstancedMesh(geo,mat,capacity)
   batch.frustumCulled=false
   batch.setColorAt(0,new T.Color())
   batch.instanceMatrix.setUsage(T.DynamicDrawUsage)
@@ -103,7 +104,7 @@ export class Traffic extends T.Group{
     this.batches=Object.fromEntries(Object.keys(patrolProfiles).map(k=>[k,silhouettes(k)]))
     const geo=new T.BufferGeometry()
     for(const [k,n] of [['position',3],['energy',2]])geo.setAttribute(k,
-      new T.BufferAttribute(new Float32Array(160*n),n).setUsage(T.DynamicDrawUsage))
+      new T.BufferAttribute(new Float32Array(capacity*n),n).setUsage(T.DynamicDrawUsage))
     this.lights=new T.Points(geo,new T.ShaderMaterial({
       transparent:true,blending:T.AdditiveBlending,depthWrite:false,
       vertexShader:`

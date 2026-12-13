@@ -216,11 +216,136 @@ function capital(b,flag){
 }
 
 export function buildFrame(b,spec){
-  if(spec.project)seriesFrame(b,spec)
+  if(spec.key==='frigate-rocinante')rocinante(b)
+  else if(spec.project)seriesFrame(b,spec)
   else if(spec.key==='scout')scout(b)
   else if(spec.key==='corvette')corvette(b)
   else capital(b,spec.key==='dreadnought')
   foundations(b,spec)
+}
+
+// The shroud stays on the hull when a nozzle breaks away. Only the back
+// plate is solid, leaving the individual engines visible through the lip.
+function driveBell(b){
+  const rim=(z,r)=>Array.from({length:32},(_,i)=>{
+    const a=(i+.5)*Math.PI/16
+    return [r*Math.sin(a),r*Math.cos(a),z]
+  })
+  b.weld(()=>{
+    let prev=rim(4.06,.96)
+    for(const [z,r,material] of [
+      [4.39,1.13,titanium],[4.49,1.13,charcoal],[4.61,1.31,alloy],
+      [4.66,1.34,titanium],[4.74,1.34,charcoal],[4.85,1.43,under],
+      [5.23,1.49,i=>i%4?alloy:under],[5.26,1.51,titanium],[5.35,1.51,charcoal],
+      [5.51,1.54,i=>i%4?under:alloy],[5.6,1.54,charcoal],[5.631716,1.5,titanium],
+      [5.631716,1.432,alloy],[5.61,1.413,charcoal],[5.19,1.399,under]
+    ]){
+      const next=rim(z,r)
+      b.connect(prev,next,material)
+      prev=next
+    }
+    b.surface(prev,charcoal)
+  })
+}
+
+// Stencil in the same mesh as its backing plate, readable from either side.
+function nameplate(b,s){
+  const top=[0,0,1,0],mid=[0,1,1,1],bottom=[0,2,1,2]
+  const left=[0,0,0,2],right=[1,0,1,2],center=[.5,0,.5,2]
+  const strokes={
+    R:[left,top,[1,0,1,1],mid,[0,1,1,2]],O:[top,right,bottom,left],
+    C:[top,left,bottom],I:[center],N:[left,[0,0,1,2],right],
+    A:[left,top,right,mid],T:[top,center],E:[top,left,bottom,mid]
+  }
+  b.weld(()=>{
+    b.box(s*1.984,-.03,-.352,.184,.91,1.896,titanium,.26)
+    b.box(s*2.069,-.03,-.352,.078,.621,1.786,charcoal,.19)
+    b.box(s*2.111,-.219,-.352,.024,.061,1.642,0xf23721)
+    for(const [i,letter] of [...'ROCINANTE'].entries()){
+      for(const [x,y,u,v] of strokes[letter]){
+        const a=Math.atan2(v-y,u-x)
+        const p=(x,y,d)=>[s*2.115,.17-.12*y+d*Math.cos(a),
+          -.352-s*((i-4)*.185+(x-.5)*.12+d*Math.sin(a))]
+        b.surface([p(x,y,-.017),p(x,y,.017),p(u,v,.017),p(u,v,-.017)],[0x817f79,1])
+      }
+    }
+  })
+}
+
+function rocinante(b){
+  const red=0xf23721,graphite=0x3c4450,ash=0x949da6
+  // Octagonal pressure hull, narrow keel and stepped foredeck.
+  b.shell(0,[[-6.914,.37,-.31,.09],[-5.69,.88,-.87,.34],[-3.34,1.36,-1.16,.76],
+    [-1.48,1.53,-1.29,.79],[.76,1.45,-1.32,.89],[1.55,1.31,-1.18,.81],
+    [3.82,1.43,-1.17,.87],[4.39,1.07,-.99,.84]],under,.42)
+  b.shell(0,[[-6.76,.19,-.52,-.11],[-4.87,.56,-1.22,-.38],[-2.72,.61,-1.37,-.66],
+    [1.01,.5,-1.42,-.86],[2.64,.34,-1.16,-.68]],alloy,.36)
+  b.shell(0,[[-5.74,.34,.11,.37],[-4.81,.62,.21,.77],[-3.2,.81,.41,.94],
+    [-2.84,.67,.34,1.01],[-.64,.64,.49,1.016]],ash,.39)
+  b.shell(0,[[-4.95,.29,.52,.81],[-3.66,.39,.72,.968],[-3.02,.33,.73,1.023]],graphite)
+  grille(b,0,1.012,-3.39,.54,5)
+  for(const z of [-2.22,-1.09])b.hub(0,.962,z,.46,.052,charcoal,16)
+
+  // Recessed bridge between the armoured shoulders, with an octagonal hatch.
+  b.shell(0,[[-.96,.51,.58,1.012],[-.42,.78,.54,1.37],[.87,.82,.58,1.47],
+    [1.58,.63,.56,1.03],[2.02,.42,.44,.86]],graphite,.37)
+  b.shell(0,[[-.68,.59,1.09,1.26],[-.23,.74,1.194,1.432],[.58,.78,1.3,1.46]],glass,.32)
+  b.shell(0,[[-.53,.57,1.329,1.41],[-.19,.745,1.39,1.54],[.91,.71,1.37,1.54],
+    [1.42,.55,1.07,1.26]],ash,.38)
+  ring(b,0,1.52,.37,.494,red)
+  b.box(0,1.689,.37,.46,.043,.083,ceramic)
+  b.box(0,.853,2.58,1.26,.173,1.64,graphite)
+  grille(b,0,.946,3.75,.73,5)
+
+  for(const s of both){
+    const plate=(path,y,h,m)=>b.plate(path.map(([x,z])=>[s*x,z]),y,h,m)
+    // Paired sensor spars, high-contrast forebody panels and red doglegs.
+    b.shell(s*.77,[[-6.82,.108,-.11,.26],[-5.63,.335,-.51,.45],
+      [-4.44,.476,-.79,.674,.082*s],[-3.03,.53,-.69,.78,.22*s]],graphite,.4)
+    b.tube(s*.72,-.14,-6.91,-5.49,.043,.104,titanium,8)
+    b.shell(s*.81,[[-5.81,.156,.14,.52],[-4.54,.32,.24,.765],
+      [-3.13,.451,.38,.826,.214*s]],ceramic,.36)
+    b.shell(s*.81,[[-5.72,.08,.46,.551],[-4.53,.126,.7,.785],[-3.14,.158,.73,.849,.214*s]],red)
+    b.box(s*.82,.786,-4.61,.49,.074,.17,under)
+    b.box(s*.82,.831,-4.61,.34,.03,.046,ice)
+    b.tube(s*1.01,-.183,-5.14,-3.28,.105,.232,alloy,8)
+    b.shell(0,[[-4.64,.123,-.357,.338,s*1.18],[-3.16,.312,-.61,.654,s*1.376],
+      [-2.44,.398,-.83,.719,s*1.462]],titanium,.33)
+
+    b.shell(0,[[-3.06,.377,-.46,.56,s*1.336],[-2.14,.598,-.918,.812,s*1.384],
+      [-1.34,.684,-1.012,.885,s*1.34],[.46,.657,-.98,.914,s*1.32],
+      [1.35,.364,-.687,.656,s*1.179]],graphite,.38)
+    plate([[.74,-1.57],[1.53,-1.56],[1.828,-1.19],[1.794,.435],[1.268,1.12],[.818,.923]],.942,.31,ash)
+    plate([[.796,-1.41],[1.466,-1.426],[1.671,-1.162],[1.648,.383],[1.209,.969],[.87,.817]],.968,.067,graphite)
+    plate([[1.373,-1.419],[1.552,-1.409],[1.71,-1.179],[1.705,.29],[1.491,.29]],.991,.048,red)
+    plate([[1.491,.279],[1.705,.279],[1.202,.954],[.993,.897]],.992,.048,red)
+    strip(b,s*1.021,.981,-.68,.097,1.052,ice)
+    b.lamp(s*1.894,.66,-1.18,.072,s<0?0xff3025:0x25eab2)
+    nameplate(b,s)
+    b.shell(0,[[-4.46,.044,-.12,.001,s*1.35],[-3.13,.039,-.246,-.114,s*1.674],
+      [-2.46,.041,-.25,-.11,s*1.854]],red)
+    b.shell(s*.88,[[-2.21,.265,-1.063,-.66],[-1.58,.482,-1.27,-.614],
+      [.24,.512,-1.269,-.61],[1.27,.213,-1.018,-.74]],ash,.32)
+    b.box(s*.99,-1.267,-.652,.146,.054,1.632,red)
+
+    // Open service channels separate the forward armour from the engine collar.
+    b.tube(s*1.161,.41,.73,3.999,.301,.384,alloy)
+    b.box(s*.924,.746,2.163,.496,.198,2.294,charcoal)
+    b.box(s*.88,.85,2.147,.136,.038,2.021,red)
+    b.tube(s*1.113,.806,1.004,3.66,.049,.084,titanium,8)
+    for(const z of [1.348,1.52,2.76,2.933])b.box(s*.954,.902,z,.533,.083,.092,alloy)
+    b.shell(s*1.372,[[1.14,.053,-.384,.262],[1.91,.251,-.831,.664],
+      [3.122,.44,-.916,.878],[3.811,.394,-.756,.826],[4.348,.17,-.584,.596]],graphite,.38)
+    b.shell(s*1.365,[[1.61,.071,.264,.738],[2.08,.195,.33,.831],
+      [2.91,.232,.383,.921],[3.79,.201,.48,.926],[4.26,.08,.25,.74]],ash,.29)
+    grille(b,s*1.366,.942,3.391,.343,7)
+    b.box(s*1.342,.936,2.825,.463,.066,.163,red)
+    b.shell(0,[[1.92,.047,-.164,.029,s*1.616],[2.728,.063,-.164,.029,s*1.756]],ash)
+    for(let i=0;i<4;i++)b.box(s*(1.61+i*.034),.113,2.017+i*.18,.09,.038,.096,ice)
+    b.box(s*1.672,-.04,3.894,.167,1.192,.323,red)
+    b.lamp(s*1.377,.807,4.101,.078,0xff843c)
+  }
+  driveBell(b)
 }
 
 // The five yards use different bows on the same coupler plane. Keep the

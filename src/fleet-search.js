@@ -27,7 +27,7 @@ export function searchHulls(panel,skip){
     if(rarity&&s.rarity!==rarity-1||role&&s.role!==role)return false
     if(stock===1&&(ownShip(c,s.key)||s.price>c.credits||!forSale(s))||stock===2&&!ownShip(c,s.key))return false
     if(query){
-      const haystack=normalize(s.name+' '+(s.yard?.name??'базовый'))
+      const haystack=normalize([s.name,s.yard?.name??'базовый',...s.aliases??[]].join(' '))
       if(!words.every(w=>haystack.includes(w)))return false
     }
     for(const key of panel.constraints??[]){

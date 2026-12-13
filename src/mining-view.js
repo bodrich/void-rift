@@ -2,75 +2,17 @@ import {scanRadius} from './prospecting.js'
 import {droneStages} from './collector.js'
 import * as T from 'three'
 import {distance,clamp} from './flight.js'
-import {reach,receiver} from './salvage.js'
+import {reach,receiver,tractorLock} from './salvage.js'
 import {stackable,MINERALS} from './cargo.js'
 import {resale} from './inventory.js'
 import {Manifest,cargoName,sockets} from './manifest.js'
-import {placePin,pinLeader} from './hud-layout.js'
+import {box,overlaps,placePin,pinLeader} from './hud-layout.js'
+import {MiningHUD,bracket,progressRing,sweetSpot,metres,cyan,warning} from './mining-hud.js'
 import {veinOverlay,salvageKit,CuttingBeam,TractorBeam} from './mining-fx.js'
 
-const tau=Math.PI*2
-const cyan='#78f8ff',warm='#ffdc8d',error='#ff906f'
 const oreTint=item=>MINERALS[item.kind]?.color??cyan
 const zHeight=drop=>drop.y??.23
-const metres=d=>Math.round(d*20)+' м'
 const visible=(v,p,r=0)=>!p.behind&&p.x+r>0&&p.y+r>0&&p.x-r<v.w&&p.y-r<v.h
-
-function sweetSpot(p,r,time){
-  const size=clamp(r*.23,6,18)
-  return {x:p.x+r*.48*Math.cos(time*1.55),y:p.y+r*.39*Math.sin(time*2.04+.5),size}
-}
-
-function bracket(ctx,p,r,color,selected){
-  ctx.save()
-  ctx.translate(p.x,p.y)
-  ctx.strokeStyle=color
-  ctx.lineWidth=selected?2:1.2
-  ctx.beginPath()
-  for(let i=0;i<4;i++){
-    ctx.moveTo(r*.48,-r);ctx.lineTo(r,-r);ctx.lineTo(r,-r*.48)
-    ctx.rotate(Math.PI/2)
-  }
-  ctx.stroke()
-  ctx.restore()
-}
-
-function arc(ctx,p,r,k,color,width=2){
-  ctx.beginPath()
-  ctx.arc(p.x,p.y,r,-Math.PI/2,-Math.PI/2+tau*k)
-  ctx.lineWidth=width;ctx.strokeStyle=color;ctx.stroke()
-}
-
-function label(ctx,view,p,lines,tint,bars=[]){
-  ctx.font='500 12px "IBM Plex Mono",monospace'
-  const longest=Math.max(...lines.map(l=>ctx.measureText(l).width))
-  const w=Math.min(view.w-16,Math.ceil(longest)+22),h=lines.length*17+14+bars.length*6
-  // Keep the contact, laser path and central instruments visible.
-  const left=p.x<view.w/2
-  const room=left?p.x:view.w-p.x
-  const x=clamp(left?p.x-w-39:p.x+39,8,view.w-w-8)
-  const above=p.y>h+Math.max(115,view.h*.2)
-  const shift=room<w+68?Math.min(119,view.h*.145):0
-  const y=clamp(shift?(above?p.y-h-shift:p.y+shift):p.y-h/2,
-    44,Math.max(44,view.h-h-Math.min(128,.15*view.h)))
-  ctx.shadowBlur=0
-  ctx.fillStyle='rgba(2,8,23,.89)'
-  ctx.fillRect(x,y,w,h)
-  ctx.fillStyle=tint
-  ctx.fillRect(x,y,2,h)
-  ctx.textAlign='left'
-  for(let i=0;i<lines.length;i++){
-    ctx.fillStyle=i?'#edf7ff':tint
-    ctx.fillText(lines[i],x+11,y+18+17*i,w-21)
-  }
-  bars.forEach(([fraction,color],i)=>{
-    const top=y+h-(bars.length-i)*6-4
-    ctx.fillStyle='#354360'
-    ctx.fillRect(x+10,top,w-20,2)
-    ctx.fillStyle=color
-    ctx.fillRect(x+10,top,(w-20)*clamp(fraction,0,1),2)
-  })
-}
 
 function collectorModel(){
   const group=new T.Group()
@@ -261,107 +203,88 @@ export class MiningView {
     }
     while(n<this.debris.length)this.debris[n++].visible=false
   }
-  hud(game,cursor,ctx,dial){
+  hud(game,ctx,dial){
     const v=this.view,g=game.mining,p=game.player
     const {lock,contact}=g
     ctx.save()
-    ctx.shadowColor='#000619'
-    ctx.shadowBlur=3
-    let active
+    const hud=new MiningHUD(ctx,v,dial)
+    let feedback=g.until>game.time?g.message:''
+    const fragment=feedback?g.fragment:null
+    const capture=game.key('capture')
+    const rock=p.loadout.drill&&this.hover.rockId
+    const fresh=fragment&&(!rock||!fragment.veinId||fragment.veinId===rock)
+    const selected=lock?.drop.id??this.hover.lootId??(fresh?fragment.id:null)
+    const showRock=rock&&(contact||!selected||lock?.drone||game.campaign.overheated)
+    if(showRock)hud.vein(game,this.hover)
     for(const drop of g.drops()){
       const d=reach(p,drop)
       if(d>31||drop===g.returning?.drop)continue
-      if(drop===lock?.drop&&!lock.drone&&lock.progress>.5){
-        arc(ctx,{x:v.w*.5,y:v.h*.72},16,lock.progress,cyan,2.8)
-        continue
+      if(drop===lock?.drop){
+        if(lock.drone)continue
+        if(lock.progress>.5){
+          progressRing(ctx,{x:v.w*.5,y:v.h*.72},16,lock.progress)
+          continue
+        }
       }
       const pos=v.project(drop.x,drop.z,zHeight(drop,lock))
       if(!visible(v,pos))continue
-      const selected=lock?lock.drop===drop:drop.id===this.hover.lootId
-      const remaining=(drop.expires??Infinity)-game.time
-      const color=remaining<60?error:oreTint(drop.item)
+      const remaining=Math.ceil((drop.expires??Infinity)-game.time)
+      const color=remaining<=60?warning:oreTint(drop.item)
       const r=clamp(pos.px*.52,8,46)
-      if(!selected){
-        const tag=placePin(dial,v.w,v.h,pos.x,pos.y-8,Math.max(28,2*r),2*r+16)
+      if(drop.id!==selected||contact){
+        // Projected fragments can sit on top of the vein. Never give an
+        // empty patch of space a pickup frame while the player is drilling.
+        if(hud.frame&&overlaps(hud.frame,box(pos.x,pos.y,2*r,2*r))){
+          if(!contact)hud.text('◇',pos.x,pos.y,color)
+          continue
+        }
+        const label=remaining<=60?remaining+' с':drop===fragment?'×'+drop.item.quantity:capture
+        const tag=placePin(dial,v.w,v.h,pos.x,pos.y-8,Math.max(hud.width(label)+6,2*r),2*r+20)
         const anchor={x:tag.x,y:tag.y+8}
         pinLeader(ctx,dial,v.w,v.h,pos.x,pos.y,anchor.x,anchor.y,color)
         bracket(ctx,anchor,r,color,false)
-        ctx.font='500 11px "IBM Plex Mono",monospace'
-        ctx.fillStyle=color;ctx.textAlign='center'
-        ctx.fillText(remaining<60?Math.ceil(remaining)+' с':'V',anchor.x,anchor.y-r-6)
-      }else{
-        bracket(ctx,pos,r,color,true)
-        active=drop
-        if(lock)arc(ctx,pos,r+5,lock.progress,cyan,2.8)
+        hud.text(label,anchor.x,anchor.y-r-11,color)
+        continue
       }
+      bracket(ctx,pos,r,color,true)
+      if(lock){
+        progressRing(ctx,pos,r+5,lock.progress)
+        hud.cue(pos,r+5,'Удерживайте',capture)
+        continue
+      }
+      const item=drop.item,ore=item.type==='mineral'
+      const name=cargoName(item)+(stackable(item)?' ×'+item.quantity:'')
+      const time=remaining<=60?remaining+' с':''
+      const space=item.volume+(item.volume===1?' место':item.volume<5?' места':' мест')
+      const detail=ore?'':(stackable(item)?'':sockets(item)+'    ')+space+'    '+resale(item)+' CR'
+      const issue=g.captureIssue(tractorLock(p,drop))
+      if(issue?.message===feedback)feedback=''
+      const action=issue?hud.action(issue.hint??issue.message,'',warning):hud.action('Подобрать',capture)
+      hud.title(pos,r,name,color,time||(!ore||d>14?metres(d):''),detail,action)
     }
     for(const vein of g.veins){
+      if(rock===vein.id)continue
       if(!vein.scanned&&!vein.temporary||!vein.sections||!g.visible.has(vein.id))continue
       const r=g.rocks.get(vein.id)
       if(distance(r,p)>(vein.temporary&&game.campaign.industry.survey.enabled?52:scanRadius(game)))continue
       const pos=v.project(r.x,r.z)
-      ctx.fillStyle=MINERALS[vein.kind].color
-      ctx.font='500 11px "IBM Plex Mono",monospace'
-      ctx.textAlign='center'
-      ctx.fillText((vein.temporary?'Ⅱ Скол · ':'◇ ')+vein.id,pos.x,pos.y-pos.px*r.r-7)
+      const text=(vein.temporary?'Ⅱ Скол  ':'◇ ')+vein.id
+      const font='500 11px "IBM Plex Mono",monospace'
+      const tag=box(pos.x,pos.y-pos.px*r.r-10,hud.width(text,font)+8,16)
+      if(dial.occupied.some(b=>overlaps(b,tag)))continue
+      hud.text(text,tag.x,tag.y,MINERALS[vein.kind].color,font)
+      dial.occupied.push(tag)
     }
-    const feedback=g.until>game.time?g.message:''
     if(lock?.drone){
       const d=lock.drop,point=v.project(lock.position.x,lock.position.z,lock.position.y)
-      if(visible(v,point))label(ctx,v,point,['Сборщик · '+droneStages[lock.stage],
-        d.item.name+' · '+metres(reach(p,d))+' · '+d.item.volume+' мест'],cyan,[[lock.progress,cyan]])
-      active=null
+      if(visible(v,point)){
+        progressRing(ctx,point,13,lock.progress)
+        hud.title(point,13,'Сборщик',cyan,metres(reach(p,d)),droneStages[lock.stage]+'   '+d.item.name)
+      }
     }
-    if(active&&!contact){
-      const item=active.item
-      const d=reach(p,active)
-      const reason=lock?'Держите '+game.key('capture')+' · '+Math.floor(lock.progress*100)+'%':d>14?'Подойдите на 280 м':
-        game.blocked(p,active)?'Путь перекрыт':g.free<item.volume?'Не хватает места':'Удерживайте '+game.key('capture')
-      const ore=stackable(item)
-      const time=Math.max(0,Math.ceil((active.expires??Infinity)-game.time))
-      const lines=[cargoName(item)+(ore?' ×'+item.quantity:'')+' · '+metres(d),
-        (ore?'':sockets(item)+' · ')+'Объём '+item.volume+' · '+resale(item)+' CR',
-        reason+(active.slot!=null?' · Утиль':' · '+Math.floor(time/60)+':'+String(time%60).padStart(2,'0'))]
-      if(feedback)lines.push(feedback)
-      label(ctx,v,cursor,lines,time<=60?error:oreTint(item))
-    }else if(p.loadout.drill&&this.hover.rockId){
-      const r=g.rocks.get(this.hover.rockId)
-      const vein=g.vein(r.id)
-      const pos=v.project(r.x,r.z)
-      const size=r.r*pos.px
-      const status=g.obstruction(r,this.hover.hit)
-      const color=status?error:MINERALS[vein.kind].color
-      const range=metres(distance(p,this.hover.hit))
-      bracket(ctx,pos,size*1.1,color,true)
-      const lines=[],bars=[]
-      if(vein){
-        const ore=MINERALS[vein.kind]
-        lines.push((vein.temporary&&!vein.scanned?'Скол':ore.name)+' · '+range)
-        if(vein.scanned&&p.ship==='prototype-imprint'&&!game.blocked(p,r,r.id)){
-          lines.push('До зоны бурения · '+metres(Math.max(0,reach(p,this.hover.hit)-p.loadout.drill.range)))
-        }
-        if(vein.renewAt&&game.campaign.personnel?.skills.includes('survey3'))lines.push('Обновление через '+Math.max(0,Math.ceil(vein.renewAt-game.time))+' с')
-        if(vein.scanned)lines.push('Секций '+vein.sections+' · '+ore.price+' CR/ед. · Свободно '+g.free)
-        else lines.push(game.key('alt')+' · Осмотреть')
-        if(!status){
-          const q=sweetSpot(pos,size,game.time)
-          const accurate=this.hover.precise
-          ctx.fillStyle=accurate?'#99fff781':'#fffeb533'
-          ctx.beginPath();ctx.arc(q.x,q.y,q.size,0,tau);ctx.fill()
-          arc(ctx,q,q.size,1,accurate?cyan:warm,1.25)
-          const bonus=vein.progress?vein.precise>=vein.progress*.7:accurate
-          lines.push((contact?'Бурение '+Math.floor(vein.progress*100)+'%':game.key('fire')+' · Бурить')+
-            ' · Выход '+(bonus?'2 + 1':'2'))
-          if(g.free<(bonus?3:2))lines.push('Мало места · груз останется снаружи')
-          if(contact||vein.progress){
-            lines.push('Нагрев '+Math.round(g.heat*100)+'% · Точность '+Math.round(100*vein.precise/(vein.progress||1))+'%')
-            bars.push([vein.progress,cyan],[g.heat,g.heat>.8?error:warm])
-          }
-        }else lines.push(status)
-      }else lines.push((game.campaign.scanned[r.id]?'Ценной жилы нет':'Камень · '+game.key('alt')+' для осмотра')+' · '+range)
-      if(feedback&&!lines.some(s=>s.includes(feedback)))lines.push(feedback)
-      label(ctx,v,cursor,lines,color,bars)
-    }else if(feedback)label(ctx,v,cursor,[feedback],cyan)
+    if(feedback&&(!fragment||contact)&&!(showRock&&feedback==='Ценной жилы нет')){
+      hud.text(feedback,v.w/2,v.h-dial.footer-18,cyan)
+    }
     ctx.restore()
   }
 }

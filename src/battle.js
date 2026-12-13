@@ -8,11 +8,14 @@ import {primaryState,primary,aimAt,turrets,hostileFire,guide} from './arsenal.js
 export {MOUNTS} from './systems.js'
 export {RADIUS,ROCKS,covers,resolve,turn,integrate} from './flight.js'
 export const BOOST=3.5, SHIELD=100, HULL=180
-export const WAVES=[
-  [['scout',-10,-6],['scout',9,-8]],
-  [['heavy',4,-12],['scout',-12,2],['scout',13,3]],
-  [['heavy',-12,-7],['heavy',12,4],['scout',8,-10],['scout',-8,10]]
-]
+function wave(size,heavy){
+  return Array.from({length:size},(_,i)=>{
+    const bearing=Math.PI+.65+i*2*Math.PI/size
+    const radius=17+(i%3)*5
+    return [i<heavy?'heavy':'scout',Math.sin(bearing)*radius,Math.cos(bearing)*radius]
+  })
+}
+export const WAVES=[wave(12,0),wave(14,2),wave(15,4)]
 
 export function hull(kind,x,z,angle,loadout){
   const spec=kind==='player'&&shipSpec(loadout)
@@ -39,11 +42,11 @@ export function pilotHull(loadout,x,z,angle){
 
 function scar(e,shot,direct,shielded,time){
   let point=toLocal(e,shot)
+  let spread=shot.impactSpread
   if(direct&&!shielded&&shot.target===e&&shot.local){
-    // Per-shot error in the target's reference frame survives turns in flight.
     const {x,y,z}=shot.local
-    const angle=Math.random()*Math.PI*2,radius=(shot.local.part?.11:.16)*Math.sqrt(Math.random())
-    point={x:x+radius*Math.sin(angle),y:y??.38,z:z+radius*Math.cos(angle)}
+    point={x,y:y??.38,z}
+    spread=shot.local.part?.11:.16
   }else if(direct&&!shielded&&shot.r){
     // At first contact the centre of an unguided projectile still lies one
     // radius outside the plate. Use its leading edge for subsystem damage.
@@ -52,6 +55,11 @@ function scar(e,shot,direct,shielded,time){
       const advance=(shot.r+.025)/speed
       point=toLocal(e,{x:shot.x+shot.vx*advance,z:shot.z+shot.vz*advance})
     }
+  }
+  if(direct&&!shielded&&spread){
+    const angle=Math.random()*Math.PI*2,radius=spread*(shot.spreadFactor??1)*Math.sqrt(Math.random())
+    point.x+=radius*Math.sin(angle)
+    point.z+=radius*Math.cos(angle)
   }
   const mark={...point,radius:shot.kind==='plasma'?1.84:1.18,when:time}
   e.burns.push(mark)
@@ -89,17 +97,21 @@ export class Battle {
     this.between=0
     for(const [i,[kind,dx,dz]] of WAVES[this.wave-1].entries()){
       let x,z
-      for(let attempt=0;attempt<40;attempt++){
+      for(let attempt=0;attempt<120;attempt++){
         const a=attempt*.58
-        x=p.x+dx*Math.cos(a)-dz*Math.sin(a)
-        z=p.z+dz*Math.cos(a)+dx*Math.sin(a)
+        const scale=1+Math.floor(attempt/40)*.26
+        x=p.x+(dx*Math.cos(a)-dz*Math.sin(a))*scale
+        z=p.z+(dz*Math.cos(a)+dx*Math.sin(a))*scale
         if(Math.hypot(x,z)<RADIUS-1 &&
            this.enemies.every(e=>distance(e,{x,z})>5)&&
            ROCKS.every(r=>distance(r,{x,z})>r.r+2.28))break
       }
       const e=hull(kind,x,z,heading({x,z},p))
+      e.max*=1.5
+      e.hp=e.max
       const heavy=kind==='heavy',shield=heavy?65:20
-      Object.assign(e,{gun:2.74+i*.72,spin:i%2===0?1:-1,phase:i*2.17,burst:0,
+      // Stagger first volleys while the whole formation closes in.
+      Object.assign(e,{gun:2.74+i*4.5,spin:i%2===0?1:-1,phase:i*2.17,burst:0,
         shield,shieldMax:shield,vx:Math.sin(e.angle)*1.7,vz:Math.cos(e.angle)*1.7})
       this.enemies.push(e)
       this.emit('spawn',e)

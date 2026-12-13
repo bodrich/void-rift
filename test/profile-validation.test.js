@@ -74,7 +74,7 @@ test('archive payouts, drop results and patrol generations agree with the sector
     a=>a.rewards.patrols.R6.paid['R6-1-1']=null,a=>a.loot[0].item.source='R6-1-2',
     a=>delete a.rewards.patrols.R6,a=>a.world.kills++
   ],validMining)
-  defeat()
+  while(patrol.members.length)defeat()
   g.time=patrol.respawnAt+1
   g.populate()
   g.mining.drift(.01)

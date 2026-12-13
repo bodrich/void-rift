@@ -1,6 +1,6 @@
 import {ARCHIVES} from './puzzles.js'
 import {newSignals,validSignals,tickSignal,hitSignal,withdraw} from './signals.js'
-import {shipSpec,berth,HULLS} from './fleet.js'
+import {shipSpec,berth,HULLS,FLEET} from './fleet.js'
 import {Battle,hull,pilotHull} from './battle.js'
 import {distance,heading,clamp,turn,intercept,integrate,surface} from './flight.js'
 import {portAxis} from './sector.js'
@@ -9,7 +9,7 @@ import {jetsAt,covers} from './flight.js'
 import {bindWatches,validWatch,createWatch} from './watch.js'
 import {cancelOrders,freshContact,tickOrders,orderedFlight,finishMember,requestPassage,settle,outbound} from './patrol-orders.js'
 
-import {patrolZone,generation,patrolPose,validRoster,frames,envelope} from './patrol.js'
+import {patrolZone,generation,patrolPose,validRoster,frames,envelope,MIN_PATROL,MAX_PATROL} from './patrol.js'
 import {configureRaider,raiderAttack,inspectScrap} from './patrol-combat.js'
 
 const homes=POINTS.filter(patrolZone)
@@ -89,6 +89,19 @@ function initGroup(game,g,saved,migrate){
   if(!g.roster){
     g.pastKills=(g.generation-1)*g.total
     g.previousSize=g.generation>1?g.total:0
+  }
+  // Upgrade untouched watches from older campaigns. Encounters in progress
+  // keep every survivor and receipt until the next normal change of watch.
+  if(g.roster&&g.total<MIN_PATROL&&!g.detected&&g.state==='patrol'&&saved.members.length===g.total&&
+    saved.members.every(m=>m.hp===FLEET[g.roster[m.index].classId].hp)&&
+    !g.watch?.tickets.some(t=>t.aid)&&!g.truceUntil&&!g.decoyUntil){
+    const next=generation(g,game.campaign.seed,g.generation,game.terrain,null,g.reverse)
+    if(next){
+      Object.assign(g,next,{total:next.roster.length})
+      g.watch=createWatch(game.campaign,g)
+      g.members=g.roster.map((_,i)=>member(g,i,game.time))
+      return
+    }
   }
   const restoreMember=row=>{
     const ship=member(g,row.index,game.time)
@@ -176,12 +189,15 @@ function validGroup(g,home){
   const modern=g.roster!==undefined
   if(modern){
     const {route:r}=g
-    if(!validRoster(home.id,g.roster)||!r||![r.phase,r.rate,r.angle,r.a,r.b,r.offset].every(Number.isFinite)||
+    if(!r||!validRoster(home.id,g.roster,r.slots===undefined)||
+      r.slots!==undefined&&(!Array.isArray(r.slots)||r.slots.length!==g.roster.length||
+        !r.slots.every((a,i)=>nonnegative(a)&&a<2*Math.PI&&(i?a>r.slots[i-1]:a===0)))||
+      ![r.phase,r.rate,r.angle,r.a,r.b,r.offset].every(Number.isFinite)||
       !r.rate||Math.abs(r.rate)>2||r.a<1||r.a>40||r.b<1||r.b>40||r.offset<0||r.offset>50||
       ![g.truceUntil,g.decoyUntil].every(nonnegative)||!flag(g.detected)||!flag(g.reverse)||
       !integer(g.pastPassages??0)||(g.pastPassages??0)>g.generation-1||
-      !integer(g.pastKills)||g.pastKills+(g.pastPassages??0)<g.generation-1||g.pastKills+(g.pastPassages??0)>(g.generation-1)*5||
-      !integer(g.previousSize)||g.previousSize>5||g.previousSize>g.pastKills+Number(!!g.previousPassage)||(g.previousSize===0)!==(g.generation===1)||
+      !integer(g.pastKills)||g.pastKills+(g.pastPassages??0)<g.generation-1||g.pastKills+(g.pastPassages??0)>(g.generation-1)*MAX_PATROL||
+      !integer(g.previousSize)||g.previousSize>MAX_PATROL||g.previousSize>g.pastKills+Number(!!g.previousPassage)||(g.previousSize===0)!==(g.generation===1)||
       (g.lastKnown!=null||g.state==='search')&&![g.lastKnown?.x,g.lastKnown?.z].every(Number.isFinite))return false
   }else if(home.type!=='patrol'||g.route!==undefined)return false
   const total=modern?g.roster.length:home.scouts+home.heavies
@@ -395,6 +411,9 @@ export class SectorBattle extends Battle{
         return edge.distance<=range&&!this.blocked(e,edge)
       })
       if(g.state==='patrol'&&!leaving){
+        // The larger training patrol covers the shortcut. Keep its outer
+        // scouts from pulling a passing miner into a full pursuit.
+        if(g.id==='R6'&&surface(p,g).distance>17)continue
         // Y5's northern training vein remains quiet even with a running drill.
         if(g.id==='Y5'&&p.z<=g.z+2)continue
         if(visible(field?15:ruin?10:26))this.engage(g)

@@ -218,7 +218,8 @@ function generator(b,{kind,color,level},z){
 // Kept outside the precomputed voxel grid, so browsing the hold does not
 // rebuild a 10 MiB texture on every change.
 export function addFittings(b,loadout){
-  shipSpec(loadout).guns.forEach((x,i)=>{
+  const spec=shipSpec(loadout)
+  spec.guns.forEach((x,i)=>{
     const start=b.pos.length,gun=i?loadout.gun2:loadout.gun
     if(!gun.empty)addPrimary(b,gun)
     else b.shell(0,[[-6.85,.247,.15,.46],[-6.54,.349,.15,.54],[-5.5,.335,.15,.613]],steel)
@@ -228,6 +229,14 @@ export function addFittings(b,loadout){
   if(!loadout.repair.empty)generator(b,loadout.repair,-1.09)
   if(loadout.drill)addDrillFrame(b)
   const {color,level,nozzles}=loadout.engine
+  if(spec.ringDrive){
+    for(const side of [-1,1])for(let i=1;i<level;i++){
+      const x=side*(.735+i*.185)
+      b.box(x,.922,3.87,.134,.194,.86,titanium)
+      b.box(x,1.026,3.92,.077,.026,.59,[color,1])
+    }
+    return
+  }
   for(const side of [-1,1]){
     for(let i=1;i<level;i++){
       const x=side*(1.492+.208*i)
@@ -242,7 +251,7 @@ export function addFittings(b,loadout){
     }
     if(nozzles===8){
       b.box(side*.823,0,4.978,1.411,.855,.312,titanium)
-      b.box(side*(capitalFrame(shipSpec(loadout))?2.08:2.298),0,5.123,1.563,.89,.526,iron)
+      b.box(side*(capitalFrame(spec)?2.08:2.298),0,5.123,1.563,.89,.526,iron)
     }
   }
 }

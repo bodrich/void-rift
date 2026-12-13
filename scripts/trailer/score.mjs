@@ -2,7 +2,7 @@
 import {spawnSync} from 'node:child_process'
 import {readFileSync,writeFileSync} from 'node:fs'
 import {join} from 'node:path'
-import {cuts,duration,shots} from './edit.mjs'
+import {cuts,duration,shots,titleAt} from './edit.mjs'
 const out=process.argv[2],ff=process.env.FFMPEG||'ffmpeg'
 const rate=48000,len=duration*rate
 const {sin,cos,exp,PI,tanh,min,max,abs,sqrt}=Math,tau=2*PI
@@ -101,9 +101,9 @@ const bars=[D,D,Bb,C,D, Bb,F,C, Gm,D, Bb,C,A, D,Bb,
   D,D,Bb,C,Gm,Bb,A, D,A, D,Bb,C,F, D,D]
 if(bars.length*2!==duration)throw Error('Score length')
 for(const [i,[root,...chord]] of bars.entries()){
-  const at=i*2,hard=i>=15&&i<22
-  const beat=(i>=2&&i<=4)||(i>=10&&i<=21)||i===25||i===26
-  if(i!==24&&i!==29)pad(at,i===28?3.42:1.96,chord,i===28?.044:beat?.028:.036)
+  const at=i*2,hard=at>=28&&at<38||at>=42&&at<48
+  const beat=at>=4&&at<8||at>=22&&at<38||at>=40&&at<52
+  if(at<=titleAt)pad(at,at===titleAt?3.42:1.96,chord,at===titleAt?.044:beat?.028:.036)
   if(beat){
     for(let j=0;j<8;j++){
       const start=at+j*.25,f=tau*hz(root+(j===7||j===3&&hard?24:12))
@@ -125,11 +125,10 @@ for(const [i,[root,...chord]] of bars.entries()){
       const f=tau*hz(root)
       hit(music,at+.5*j,.54,t=>.225*sin(f*t)*sat(t*26)*sat((.54-t)*12)*exp(-1.5*t))
     }
-  }else if(i<10||i===27){
+  }else if(at<22||at>=52&&at<titleAt){
     for(let j=0;j<4;j++){
       const n=chord[[1,2,1,3][j]]
       pluck(at+j*.5,n+(i===8?0:12),.074,.4*sin(j*4))
-      if(i===5||i===6)pluck(at+j*.5+.25,n,.04,-.4*sin(j*4))
     }
   }
 }
@@ -138,21 +137,20 @@ const motif=[
   [16,43,1.5],[18,38,1.87],[20,46,1.37],[21.5,50,.39],[22,48,1.4],[24,45,1.58],
   [26,38,1.21],[27.5,45,.58],[28,46,1.67],
   [30,38,1.27],[31.5,45,.56],[32,50,1.69],[34,46,1.33],[35.5,53,.42],[36,48,1.65],
-  [38,43,1.35],[39.5,50,.43],[40,46,1.39],[41.5,50,.44],[42,45,1.84],
-  [44,38,1.16],[46.5,45,1.21],[49,38,.85],[50,46,1.65],[52,48,1.64],[54,53,1.81],
-  [56.5,38,2.56],[56.5,57,2.16]]
+  [38,43,.86],[40,46,1.39],[41.5,50,.44],[42,45,1.84],
+  [44,38,1.16],[46,45,1.67],[48,38,1.65],[50,46,1.65],[52,48,1.64],[54,53,1.81],
+  [titleAt,38,2.56],[titleAt,57,2.16]]
 for(const [at,n,d] of motif)horn(at,n,d,at>=49?.099:at>=30?.087:.077)
-for(const at of [.03,3.5,7,10,13,16,20,23,26,30,32,34,38,40.5,44,46.5,49,51,54,56.5]){
-  bassDrop(at,at===49?.65:.38,at===56.5?3.1:1.83)
+for(const at of [.03,8,16,24,34,40,42,47,52,titleAt]){
+  bassDrop(at,at===40?.55:.38,at===titleAt?3.1:1.83)
   drum(at,55,.31)
 }
-for(const at of [6.5,6.75,6.875,22.5,22.75,25,25.375,25.625,25.75,25.875,
-  29.25,29.5,29.625,29.75,29.875,37.5,37.75,40,40.25,43,43.25,43.5,43.625,43.75,43.875,53,53.5,53.75,53.875]){
+for(const at of [23,23.5,23.75,33,33.5,33.75,41.5,41.75,46.5,46.75,50.5,51,51.5]){
   drum(at,84,.28,random()*.45)
 }
-for(const at of cuts.slice(1,-1))swish(at,.72,.193,random()*.4)
-for(const at of [3.41,6.93,15.98,25.94,29.96,33.9,43.97,50.95,53.92,56.5])swish(at,1.55,.41)
-for(const [at,n] of [[16.1,74],[17.65,81],[18,77],[54,72],[55,69],[56.5,74],[57,69],[57.5,65],[58.25,76]])pluck(at,n,.11,.3)
+for(const at of cuts.slice(1,-1))swish(at,1.05,.19,random()*.4)
+for(const at of [24,52,titleAt])swish(at,1.55,.33)
+for(const [at,n] of [[16.1,74],[17.65,81],[18,77],[54,72],[55,69],[titleAt,74],[57,69],[57.5,65],[58.25,76]])pluck(at,n,.11,.3)
 function zap(at,pan,heavy=false){
   const f=(heavy?114:277)*(1+.27*random())
   let n=0
@@ -181,8 +179,10 @@ function rise(at,duration,pitch,level,pan=0){
 for(const [i,[name,start]] of shots.entries()){
   const end=cuts[i+1]
   const {cues}=JSON.parse(readFileSync(join(out,'frames',name+'.json')))
-  const quiet=['ore','wreck','spinner','platform'].includes(name)
-  sample('spaceEngineLarge_001',start,.85+random()*.1,quiet?.039:.094,random()*.22,.08,end-start)
+  const quiet=['ore','rift','platform'].includes(name)
+  for(let t=start;t<end;t+=5.2){
+    sample('spaceEngineLarge_001',t,.85+random()*.1,quiet?.039:.094,random()*.22,.08,end-t)
+  }
   for(const c of cues){
     const {event,at,pan,kind}=c
     if(event==='boost')sample('thrusterFire_002',at,1.04,.23,-.17,.1,end-at)
@@ -221,28 +221,27 @@ for(const [i,[name,start]] of shots.entries()){
     }
   }
 }
-for(const [at,pan] of [[2.3,-.69],[4.7,.48],[7.9,-.6],[9.44,.73],[20.43,.36],[22.58,-.7],
-  [23.68,.59],[30.22,.58],[33.07,-.65],[38.7,.72],[42.92,-.62],[52.91,.59],[55.39,-.53]]){
+for(const [at,pan] of [[3.2,-.48],[22.58,-.7],[30.22,.58],[43.2,-.62],[50.7,.59]]){
   swish(at,.62,.41,pan)
   hit(effects,at-.6,1.53,t=>{
     const w=tau*((152+38*pan)*t-29*t*t)
     return .072*(sin(w)+.73*sin(w*.52)+.33*sin(w*3.08))*exp(-abs(t-.6)*5.74)
   },pan,.22)
 }
-rise(23,2.97,66,.061,-.26)
-rise(44,2.49,62,.071,.23)
-for(const side of [-1,1])rise(51,2.91,86+side*.45,.079,side*.66)
-sample('lowFrequency_explosion_000',54,.72,.43)
-sample('impactMetal_heavy_002',56.5,.4,.51,0,.52)
+rise(21.5,2.5,66,.061,-.26)
+rise(37.5,2.43,62,.071,.23)
+for(const side of [-1,1])rise(48.5,3.5,86+side*.45,.079,side*.66)
+sample('lowFrequency_explosion_000',52,.72,.43)
+sample('impactMetal_heavy_002',titleAt,.4,.51,0,.52)
 
 // The lead returns an octave higher as the gate fills the screen.
 for(const [when,key,span] of [
   [4,65,1.3],[5.5,62,.42],[6,64,1.3],[7.5,67,.39],[8,69,1.45],
   [20,65,1.27],[21.5,62,.42],[22,64,1.34],[23.5,67,.37],[24,69,1.66],
   [26,69,1.3],[27.5,67,.36],[28,65,1.48],[30,74,1.28],[31.5,72,.41],[32,69,1.61],
-  [34,70,1.3],[35.5,69,.39],[36,67,1.5],[38,67,1.25],[39.5,65,.41],
+  [34,70,1.3],[35.5,69,.39],[36,67,1.5],[38,67,.8],
   [40,62,1.37],[41.5,64,.43],[42,61,1.23],[43.5,64,.34],[46.5,69,1.25],
-  [49,62,.94],[50,65,1.33],[51.5,69,.42],[52,67,1.33],[53.5,72,.41],[54,77,1.88],[56.5,74,2.13]
+  [48,62,1.49],[50,65,1.33],[51.5,69,.42],[52,67,1.33],[53.5,72,.41],[54,77,1.88],[titleAt,74,2.63]
 ]){
   for(const side of [-1,1]){
     const f=hz(key+side*.084)*tau
@@ -271,7 +270,7 @@ for(let ch=0;ch<2;ch++){
 const mix=new Float32Array(len*2)
 for(let i=0;i<len;i++){
   const t=i/rate,room=sat((duration-t)/1.1)*sat(t/.12)
-  const dropout=1-.89*sat((t-47.73)/.32)*sat((49.07-t)/.15)
+  const dropout=1-.89*sat((t-38.67)/.32)*sat((40.05-t)/.15)
   for(let ch=0;ch<2;ch++){
     const echo=i>=18000?delay[1-ch][i-18000]:0
     delay[ch][i]+=echo*.58

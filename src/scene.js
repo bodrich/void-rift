@@ -1,7 +1,7 @@
 import {QuestScene} from './quest-scene.js'
 import {prepareCraft} from './civilian-hulls.js'
 import {fitPatrolModel,preparePatrol} from './patrol-model.js'
-import {DEFAULT_VIEW,adjustView,returnToFlight,advanceReturn,setFlightView} from './flight-camera.js'
+import {DEFAULT_VIEW,advanceReturn,setFlightView} from './flight-camera.js'
 import {turn} from './flight.js'
 import {Traffic,cameraFrustum,inFrame} from './traffic.js'
 import {SignalScene} from './signal-scene.js'
@@ -120,10 +120,10 @@ export class View {
   questScene=new QuestScene(this.scene)
   menuCamera=new T.OrthographicCamera(-1,1,1,-1,.1,300)
   camera=new T.PerspectiveCamera(44,1,.36,1800)
-  bearing=0
-  inclination=55
-  range=28.8
-  targetRange=28.8
+  bearing=DEFAULT_VIEW.bearing
+  inclination=DEFAULT_VIEW.inclination
+  range=DEFAULT_VIEW.range
+  targetRange=DEFAULT_VIEW.range
   ray=new T.Raycaster()
   plane=new T.Plane(new T.Vector3(0,1,0),0)
   center=new T.Vector3()
@@ -281,13 +281,6 @@ export class View {
       }
     })
   }
-  resetCamera(){
-    this.pilotView={...DEFAULT_VIEW}
-    this.onViewChange?.()
-    returnToFlight(this)
-  }
-  rotate(dx,dy){adjustView(this,dx,dy,0)}
-  scale(delta){adjustView(this,0,0,delta)}
   cameraUpdate(p,dt,shake={x:0,z:0}){
     const c=this.camera
     advanceReturn(this,dt)

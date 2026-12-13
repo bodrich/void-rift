@@ -62,18 +62,18 @@ body.flying:has(.console-ui[open]){cursor:auto}
 #transmission,#hazard{position:absolute;z-index:4;text-shadow:0 1px 2px #000;color:#fcfdff;max-width: min(38vw,51ch);
  font:500 clamp(12px,1.1vw,19px)/1.4 var(--font);letter-spacing:.02em;background:linear-gradient(90deg,#050f24f7,#040e1dc9);padding:.55em .95em;
  border-left:2px solid var(--cyan);pointer-events:none}
-#transmission{bottom:18%;left:var(--edge);text-align:left;text-transform:none;max-width:min(34vw,51ch);letter-spacing:normal}
+#transmission{bottom:calc(var(--footer-height,18vh) + .5em);left:var(--edge);text-align:left;text-transform:none;max-width:min(34vw,51ch);letter-spacing:normal}
 #transmission span{display:block}
 #transmission strong{font:500 .87em var(--mono);letter-spacing:.06em;color:#91ffff;display:block}
 #transmission.large{font-size:clamp(15px,1.5vw,24px)}
 #hazard{top:22%;right:var(--edge);border-color:#ffad68;color:#ffe4be}
 @media(max-width:690px){#hazard{font-size:10px;max-width:46vw}}
 @media(max-width:690px),(max-height:540px){
- #transmission{font-size:12px;line-height:1.2;padding:2px 7px;left:2vw;bottom:21.7%;max-width:96vw}
+ #transmission{font-size:12px;line-height:1.2;padding:2px 7px;left:2vw;max-width:96vw}
  #transmission strong{font-size:.8em}
 }
 @media(max-height:540px) and (orientation:landscape){
- #transmission{bottom:24%;left:6px;max-width:clamp(112px,calc(50vw - 113px),38vw);padding-inline:4px}
+ #transmission{left:6px;max-width:clamp(112px,calc(50vw - 113px),38vw);padding-inline:4px}
  #transmission strong{letter-spacing:0}
 }
 @media(min-aspect-ratio:1/1){.menu nav.choices button{min-height:min(4.3vw,6.95vh)}}

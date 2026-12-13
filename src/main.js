@@ -105,7 +105,7 @@ const cursor={x:innerWidth*.5,y:innerHeight*.5}
 let draggingPhoto=false
 let view,fx,game,departure,phase,screen='home',panel='',noticeUntil=0
 let photo,miningView,move,prediction,saveAt=0,dirty=false
-let rewards=[],cameraSave=Infinity,pendingArchive=null
+let rewards=[],pendingArchive=null
 const consoleOpen=()=>bindings.open||archive.open||radar.open||signals.open||industry.open||frontier?.open||radio.open
 const active=()=>screen==='flight'&&!consoleOpen()&&!dialog.open&&!photo&&!chart.open&&!hangar.open&&!miningView?.open&&!puzzles.open
 new ResizeObserver(([entry])=>{
@@ -237,13 +237,13 @@ function navigation(p,layout){
   if($('#leg').textContent!==line)$('#leg').textContent=line
   if(!fx.hideUI&&!move){
     mark(view,game,fx.ctx,layout)
-    miningView.hud(game,cursor,fx.ctx,layout)
+    miningView.hud(game,fx.ctx,layout)
     chart.hud(game,view,fx.ctx,layout)
   }
 }
 function settle(){
   if(!game.sector)return
-  if(dirty||game.time>=saveAt||game.time>=cameraSave){save();cameraSave=Infinity}
+  if(dirty||game.time>=saveAt)save()
   if(!rewards.length)return
   const amount=rewards.reduce((sum,o)=>sum+o.amount+o.bonus,0)
   notice('+'+amount+' CR',rewards.map(o=>o.id+' +'+o.amount+(o.bonus?' · Группа +'+o.bonus:'')).join('   /   '))
@@ -483,11 +483,6 @@ function changeScreen(next,mode,skipSave=false){
       if(mode==='new')save()
     }else game=new Battle(event,mode==='free',demo)
     departure=view.depart(game)
-    if(game.sector){
-      const remember=view.onViewChange
-      view.onViewChange=()=>{remember();cameraSave=game.time+.4}
-    }
-    cameraSave=Infinity
     if(game.campaign?.docked){openDock(game.campaign);return}
     phase=fromMenu&&!game.end&&!matchMedia('(prefers-reduced-motion: reduce)').matches?0:1
     if(!phase) audio.play('launch')
@@ -630,8 +625,16 @@ function drawHud(){
   scanner.draw(game,view.bearing,opts.radar)
   const failures=[]
   const drill=p.loadout.drill
+  $('#transmission').classList.toggle('clear-sight',!!(drill&&miningView.hover.rockId&&cursor.x<view.w*.5))
   $('#drilling').hidden=!drill
-  if(drill)set('drilling',controls.label('fire')+' · Бур Mk '+['','I','II','III'][drill.mk]+' · '+Math.round(drill.range*20)+' м\n'+controls.label('alt')+' · Осмотр  /  Нагрев '+Math.round(game.mining.heat*100)+'%')
+  if(drill){
+    const {heat}=game.mining
+    set('drill-model','Бур Mk '+['','I','II','III'][drill.mk])
+    set('drill-status',game.campaign.overheated?'Перегрев':!miningView.hover.rockId&&heat>.005?
+      'Нагрев '+Math.round(heat*100)+'%':Math.round(drill.range*20)+' м')
+    set('drill-fire',controls.label('fire'))
+    set('drill-scan',controls.label('alt'))
+  }
   fleetHUD(p,set,bar,controls.label)
   for(const [system,parts] of [['Тяга',p.engines],['Манёвр',p.rcs]]){
     const working=parts.filter(part=>part.hp>0).length
@@ -646,8 +649,6 @@ function drawHud(){
   bar('drive',p.boost/p.boostMax)
   set('velocity',String(Math.round(Math.hypot(p.vx,p.vz)*20)).padStart(3,'0'))
   set('azimuth',String((Math.round(180-p.angle*180/Math.PI)%360+360)%360).padStart(3,'0')+'°')
-  set('shield-value',String(Math.ceil(p.shield)))
-  set('hull-value',String(Math.ceil(p.hp)))
 }
 
 dialog.oncancel=e=>{e.preventDefault();back()}
@@ -669,8 +670,6 @@ function refreshBindings(){
   button('journal').textContent='Журнал · '+label('map')
   hangar.key=label
   $('#chart-close kbd').textContent=label('map')
-  $('#turrets kbd').firstChild.textContent=label('fire')+' · Все '
-  $('#turrets kbd span').textContent=label('alt')+' · Корма'
   $('.boost').firstChild.textContent=label('boost')+' · Форсаж'
   button('subject').querySelector('kbd').textContent=label('subject')
   button('save').querySelector('kbd').textContent=label('capturePhoto')
@@ -681,7 +680,7 @@ function refreshBindings(){
   tips[4].textContent=label('photoHud')+' — скрыть панель'
   button('resetView').title='Сбросить ракурс ('+label('inspect')+')'
   button('undock').title='Вылет ('+label('launch')+')'
-  const keys=['forward','reverse','left','right','port','starboard','boost','brake','pause',null,'fire','alt','primary','orbit',null,'light','photo','hud','reset','map','interact','alt','fire','capture','cargo']
+  const keys=['forward','reverse','left','right','port','starboard','boost','brake','pause',null,'fire','alt','primary','light','photo','hud','map','interact','alt','fire','capture','cargo']
   dialog.querySelectorAll('.bindings kbd').forEach((node,i)=>{if(keys[i])node.textContent=label(keys[i])})
 }
 refreshBindings()
@@ -715,7 +714,6 @@ function execute(id){
     return
   }
   if(move)return
-  if(id==='reset')view.resetCamera()
   if(id==='hud')fx.hideUI=document.body.classList.toggle('cinematic')
   if(['radar','narrow','wide'].includes(id)){
     radar.act(id)
@@ -769,7 +767,6 @@ function down(code){
   return true
 }
 function moveCursor(x,y){
-  if(active()&&phase===1&&!move&&controls.held('orbit'))view.rotate(x-cursor.x,y-cursor.y)
   cursor.x=x;cursor.y=y
 }
 addEventListener('pointermove',e=>{
@@ -782,14 +779,14 @@ addEventListener('pointermove',e=>{
 addEventListener('wheel',e=>{
   const code=e.deltaY>0?'WheelDown':'WheelUp'
   if(bindings.open&&bindings.inputEvent(code,true)){e.preventDefault();bindings.inputEvent(code,false);return}
-  if((active()&&phase===1&&!move)||photo){
+  if(photo){
+    e.preventDefault()
+    photo.zoom(e.deltaY*(e.deltaMode===1?15:1))
+  }else if(active()&&phase===1&&!move){
     const id=resolve(controls.map,code,'flight')
     if(!id)return
     e.preventDefault()
-    if(id==='near'||id==='far'){
-      const delta=Math.abs(e.deltaY)*(e.deltaMode===1?15:1)*(id==='near'?-1:1)
-      if(photo)photo.zoom(delta);else view.scale(delta)
-    }else execute(id)
+    execute(id)
   }
 },{passive:false})
 const mouseCode=e=>(e.altKey&&e.button===0?'Alt+':'')+'Mouse'+e.button
@@ -911,7 +908,7 @@ function padMove(left,right,dt){
   if(active()&&phase===1&&!move){
     if(controls.held('aim')){
       moveCursor(Math.max(1,Math.min(view.w-1,cursor.x+right.x*dt*680)),Math.max(1,Math.min(view.h-1,cursor.y+right.y*dt*680)))
-    }else if(right.x||right.y)view.rotate(right.x*dt*310,right.y*dt*174)
+    }
     return
   }
   if(chart.open&&right.y)chart.zoom(Math.exp(-right.y*dt*1.7))
@@ -971,9 +968,6 @@ function fly(dt) {
     if(finished)arrive()
     return
   }
-  const pressed=id=>Number(controls.press(id))
-  view.rotate((pressed('spinR')-pressed('spinL'))*dt*204,0)
-  view.scale((pressed('far')-pressed('near'))*dt*810)
   const input={...controls.motion(),...view.aim(cursor,game.player,game.enemies),
     primary:controls.press('primary'),interact:controls.press('interact'),capture:controls.press('capture'),
     ...miningView.pick(game,cursor),fire:controls.press('fire'),alt:controls.press('alt')}

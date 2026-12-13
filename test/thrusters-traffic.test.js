@@ -76,13 +76,14 @@ function viewAt(p,w,h,inclination,range,bearing=0){
 }
 test('S1 to R3, the same remote patrol remains visible during the entire transition to local simulation',()=>{
   const g=world(),p=g.player,e=g.groupsById.R3.members[0],traffic=new Traffic()
+  const contact=(distance(START,e)-44-p.extent-e.sensorReach)*20
   for(let m=0;m<=358;m++){
     const f=m/(distance(START,e)*20)
     p.x=START.x+(e.x-START.x)*f;p.z=START.z+(e.z-START.z)*f
     g.populate()
     const result=traffic.update(viewAt(p,1280,720,55,28.8),g).get(e)
     assert.ok(result?.light>0)
-    assert.equal(g.enemies.includes(e),m>=357)
+    assert.equal(g.enemies.includes(e),m>contact)
     assert.equal(e.id,'R3-1-1')
     assert.equal(g.groupsById.R3.state,'patrol')
   }

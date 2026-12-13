@@ -104,6 +104,7 @@ test('both forward mounts fire while the railgun charges and the aft turret hold
 
 test('plasma splash destroys nearby frigates exactly once',()=>{
   const g=new Battle()
+  g.enemies.length=2
   const [a,b]=g.enemies
   Object.assign(a,{x:2,z:0,hp:50})
   Object.assign(b,{x:5,z:0,hp:50})
@@ -140,14 +141,21 @@ test('inactive player loses and terminal states freeze simulation',()=>{
   assert.equal(g.player.hp,0)
   assert.equal(g.shots.length,0)
 })
-test('strafing and turning the bow into the engagement can clear all waves',()=>{
-  const g=new Battle()
-  for(let i=0;i<480&&!g.end;i++){
-    const e=g.enemies[0]
+test('strafing and prioritising nearby attackers can clear the expanded waves',t=>{
+  t.mock.method(Math,'random',()=>.5)
+  const fit=createFit()
+  assert.ok(install(fit,'shield','prism'))
+  const g=new Battle(undefined,false,resolveLoadout(fit))
+  assert.deepEqual(WAVES.map(w=>w.length),[12,14,15])
+  assert.equal(g.enemies[0].hp,222)
+  const score=e=>Math.hypot(e.x-g.player.x,e.z-g.player.z)+3*e.gun
+  let e
+  for(let i=0;i<3000&&!g.end;i++){
+    if(!e?.hp)e=g.enemies.slice().sort((a,b)=>score(a)-score(b))[0]
     const aim=e?{ax:e.x-g.player.x,az:e.z-g.player.z,alt:true,fire:true}:{}
     const error=e?turn(g.player.angle,Math.atan2(aim.ax,aim.az)):0
     const steer=Math.min(1,Math.max(-1,error*1.7-g.player.omega*.54))
-    run(g,.18,{...aim,steer,light:!!e,strafe:Math.sin(g.time*.35)})
+    run(g,.15,{...aim,steer,primary:!!e,strafe:1})
   }
   assert.equal(g.end,'won')
   assert.equal(g.kills,WAVES.flat().length)

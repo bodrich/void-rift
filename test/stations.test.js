@@ -4,10 +4,11 @@ import * as T from 'three'
 import {station,portLOD} from '../src/ports.js'
 import {dock} from '../src/station.js'
 import {Atlas} from '../src/atlas.js'
-import {portStation,portAxis,portBeacon,STATIONS} from '../src/sector.js'
+import {wreck} from '../src/landmarks.js'
+import {BY_ID,portStation,portAxis,portBeacon,STATIONS} from '../src/sector.js'
 import {localPoints} from '../src/star-routes.js'
 import {approach,Manoeuvre} from '../src/docking.js'
-import {setFlightView} from '../src/flight-camera.js'
+import {DEFAULT_VIEW,setFlightView} from '../src/flight-camera.js'
 import {berth,coupler} from '../src/fleet.js'
 import {harbourRoute,railDrop} from '../src/port-routes.js'
 
@@ -16,6 +17,28 @@ const ports=system=>system==='atlas'?STATIONS:localPoints(system).filter(o=>o.ty
 const all=systems.flatMap(ports)
 const close=(x,y,eps=1e-6)=>assert.ok(Math.abs(x-y)<eps,x+' vs '+y)
 const map=new T.Texture(),metal=new T.MeshBasicMaterial()
+test('P5 bucket extends below the flight plane without moving the archive',()=>{
+  const site=BY_ID.P5,root=new T.Group()
+  const animate=wreck(root,metal,map,site)
+  const solids=root.children.filter(m=>m.isMesh)
+  const pod=solids.find(m=>m.position.x===site.cache.x-site.x&&m.position.z===site.cache.z-site.z)
+  const claw=solids.find(m=>m.position.x<0)
+  const docked=claw.position.x
+  assert.ok(pod)
+  for(const m of solids){
+    assert.ok(m.geometry.attributes.position.array.every(Number.isFinite))
+    m.geometry.computeBoundingBox()
+    if(m!==pod)assert.ok(m.geometry.boundingBox.max.y<0)
+  }
+  for(const age of [0,.5,1,5]){
+    animate(10+age,0,null,{opened:true,completedAt:10})
+    close(claw.position.x,docked-2.5*Math.min(1,age))
+    close(pod.position.x,site.cache.x-site.x)
+  }
+  animate(0,0,null,{opened:false})
+  close(claw.position.x,docked)
+})
+
 const rings=dock(map)
 const models=new Map(STATIONS.map(site=>{
   const group=new T.Group()
@@ -165,7 +188,7 @@ test('38 · all port axes, beacon, gates and full manoeuvres for both nose coupl
       for(let i=0;i<=50;i++){
         m.step(game,m.duration/50,view)
         visit(o,44,i*1.17,game)
-        close(view.bearing,1.21)
+        close(view.bearing,DEFAULT_VIEW.bearing)
         close(doors[0].position.z,-doors[1].position.z)
         // Use boxes in the pier frame. World AABBs would overlap at 45°.
         const bounds=m=>{
@@ -182,7 +205,7 @@ test('38 · all port axes, beacon, gates and full manoeuvres for both nose coupl
         close(node.x,beacon.x);close(node.z,beacon.z)
       }
     }
-    close(view.range,21);close(view.inclination,42)
+    close(view.range,DEFAULT_VIEW.range);close(view.inclination,DEFAULT_VIEW.inclination)
   }
 })
 

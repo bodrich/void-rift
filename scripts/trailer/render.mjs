@@ -4,7 +4,7 @@
 //   node scripts/trailer/render.mjs "$work" [--preview]
 //   node scripts/trailer/score.mjs "$work"
 //   node scripts/trailer/encode.mjs "$work" "$work/trailer.mp4"
-// SHOTS=atlas,port renders just those shots. Reruns always start from a cut.
+// SHOTS=atlas,ore renders just those shots. Reruns always start from a cut.
 import {createServer} from 'vite'
 import {resolve,join} from 'node:path'
 import {mkdir,writeFile} from 'node:fs/promises'
@@ -60,7 +60,7 @@ try{
     const length=(cuts[i+1]-at)*fps
     await page.evaluate(i=>film.begin(i),i)
     const samples=process.env.TIMES?process.env.TIMES.split(',').map(Number).map(t=>Math.round((t-at)*fps)):
-      [.04,.34,.66,.95].map(k=>Math.floor(length*k))
+      [.01,.19,.38,.58,.78,.98].map(k=>Math.floor(length*k))
     for(let j=0;j<length;j++){
       if(preview&&!samples.includes(j))continue
       const n=at*fps+j

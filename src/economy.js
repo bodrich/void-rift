@@ -32,7 +32,7 @@ export function claimReward(campaign,name,source,rollDrop){
     // A null entry is a recorded unsuccessful roll, not an unclaimed kill.
     roster.paid[id]=rollDrop?.(source)?.id??null
     if(last&&!roster.cleared&&!roster.passed&&Object.keys(roster.paid).length===total){
-      bonus={1:0,2:100,3:150,4:225,5:300}[total]
+      bonus=total===2?100:(total-1)*75
       roster.cleared=true
     }
   }else return null

@@ -89,11 +89,48 @@ test('a grenade damages a cluster, plasma trades muzzle velocity for a stronger 
   }
 })
 
-test('pulse laser stays within seven degrees of the nose and preferentially drains shields',()=>{
-  const {game,p,targets:[e]}=range('pulse',[[10,0]])
+test('sweeping the cursor across the bow cannot steer fixed guns or already launched shots',()=>{
+  for(const kind of ['gatling','pulse','grenade','plasma','emp','salvo','rail','beam','cutter']){
+    const {game,p,eventsOf}=range(kind)
+    Object.assign(p,{angle:2.4,vx:4,vz:1})
+    const check=angle=>assert.ok(Math.abs(turn(p.angle,angle))<1e-9,kind)
+    for(let i=0;i<60;i++){
+      game.step(dt,{primary:true,ax:i%2?20:-20,az:-15})
+      for(const s of game.shots)check(Math.atan2(s.vx,s.vz))
+      for(const b of game.beams)check(Math.atan2(b.endX-b.x,b.endZ-b.z))
+    }
+    assert.ok(eventsOf('muzzle').length,kind)
+  }
+})
+
+test('a fixed gun hits the plate in its path even when the cursor is on a nearby module',()=>{
+  const {game,targets:[e]}=range('pulse',[[0,-14]])
+  const jet=e.rcs[0]
+  run(game,.22,{primary:true,target:e,local:{...jet,part:jet}})
+  assert.ok(e.hp<1000)
+  assert.equal(jet.hp,jet.max)
+})
+
+test('a stabilizer shrinks impact scatter without changing the firing line',t=>{
+  t.mock.method(Math,'random',()=>.25)
+  function hit(factor){
+    const {game,gun,eventsOf}=range('gatling',[[0,-10]])
+    gun.spreadFactor=factor
+    run(game,dt,{primary:true,ax:17})
+    const [s]=game.shots
+    assert.ok(Math.abs(s.vx)<1e-9)
+    run(game,.3)
+    return Math.abs(eventsOf('impact')[0].mark.x)
+  }
+  const standard=hit(1)
+  assert.ok(standard>0)
+  assert.ok(Math.abs(hit(.8)-.8*standard)<1e-7)
+})
+
+test('pulse laser preferentially drains shields',()=>{
+  const {game,targets:[e]}=range('pulse',[[10,0]])
   run(game,dt,{light:true,ax:10,az:0})
   const [s]=game.shots
-  assert.ok(Math.abs(turn(p.angle,Math.atan2(s.vx,s.vz)))<=7*Math.PI/180+1e-8)
   assert.ok(Math.hypot(s.vx,s.vz)>60)
   e.shield=100
   game.damage(e,s)

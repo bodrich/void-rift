@@ -13,7 +13,16 @@ export function engineLayout(kind,nozzles=4,fit){
   if(kind==='scout')return [[0,0,2.66,.765],[-1.295,0,1.841,.312],[1.295,0,1.841,.312]]
   if(kind==='heavy')return [[0,0,2.66,.765],[-1.82,0,3.062,.53],[1.82,0,3.062,.53]]
   if(nozzles===0)return []
-  const narrow=capitalFrame(shipSpec(fit))
+  const spec=shipSpec(fit)
+  if(spec.ringDrive){
+    // Keep each replaceable nozzle inside the common bell, including its collar.
+    const [orbit,r]={2:[.7,.548],4:[.8,.44],8:[1.02,.296]}[nozzles]
+    return Array.from({length:nozzles},(_,i)=>{
+      const a=(2*i+1)*Math.PI/nozzles
+      return [orbit*Math.sin(a),orbit*Math.cos(a),5.56,r]
+    })
+  }
+  const narrow=capitalFrame(spec)
   return [-1,1].flatMap(s=>{
     if(narrow&&nozzles===2)return [[s*1.71,0,5.74,.846]]
     if(narrow&&nozzles===8)return [[s*.37,0,5.43,.27],[s*1.07,0,5.44,.27],

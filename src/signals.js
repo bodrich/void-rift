@@ -215,6 +215,7 @@ export function hitSignal(game,e,shot,direct=true){
   e.hp=s.hp-=amount
   e.flash=.19
   game.emit('spark',shot)
+  if(amount>0)game.emit('signalImpact',{shot,target:e,loss:amount})
   if(!s.hp){
     game.emit('blast',{...e,height:.4,r:5,kind:'plasma'})
     withdraw(game,true)

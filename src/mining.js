@@ -17,6 +17,8 @@ const fields=[
 const kinds=Object.keys(MINERALS)
 const deposits=fields.map(row=>row.flatMap((n,i)=>Array(n).fill(kinds[i])))
 const categories=['turret','gun','shield','engine','repair']
+// The sight forecasts the current section at the pilot's precision so far.
+export const sectionYield=(precise,progress=1)=>progress>0&&precise+1e-8>=.7*progress?3:2
 const subset=type=>MODELS.filter(model=>model.type===type)
 const pick=(list,rng)=>list[Math.floor(rng()*list.length)]
 function roll(limits,rng){
@@ -231,8 +233,9 @@ export class Mining {
   get reserved(){return this.lock?.drop.item.volume??0}
   get free(){return shipSpec(this.campaign).capacity-cargoUsed(this.campaign)-this.reserved}
 
-  notify(message,denied=false){
+  notify(message,denied=false,fragment=null){
     this.message=message
+    this.fragment=fragment
     this.until=this.game.time+1.65
     if(denied)this.game.emit('denied',this.game.player)
   }
@@ -346,21 +349,27 @@ export class Mining {
     this.needsPress=this.held=this.scanning=this.firing=false
     this.message=''
   }
+  // The pickup prompt and the actual lock must use the same receiver and cargo reserve.
+  captureIssue(lock,boost=false){
+    const {game:g,campaign:c}=this,d=lock.drop
+    if(reach(g.player,d)>14)return {message:'Подойдите на 280 м'}
+    if(obstructed(g,receiver(g.player,lock),d))return {message:'Путь перекрыт'}
+    const free=this.free,need=d.item.volume-free
+    if(need>0)return {message:'Свободно '+free+' из '+shipSpec(c).capacity+' мест, нужно ещё '+need,
+      hint:free?'Не хватает места в трюме':'Трюм полон'}
+    if(this.returning&&g.time-this.returning.start<.29&&d===this.returning.drop)return {message:'Дождитесь выхода груза'}
+    if(boost||g.player.overdrive)return {message:'Отключите форсаж'}
+  }
   capture(dt,{capture,lootId,boost}){
-    const {game:g,campaign:c}=this,p=g.player
+    const g=this.game,p=g.player
     const start=capture&&!this.held
     this.held=!!capture
     if(start){
       const d=this.drops().find(drop=>drop.id===lootId&&!(drop.expires<=g.time))
       if(!d)return this.notify('Наведите на груз',true)
-      const range=reach(p,d)
-      if(range>14)return this.notify('Подойдите на 280 м',true)
       const lock=tractorLock(p,d)
-      if(obstructed(g,receiver(p,lock),d))return this.notify('Путь перекрыт',true)
-      const need=d.item.volume-this.free
-      if(need>0)return this.notify('Свободно '+this.free+' из '+shipSpec(c).capacity+' · нужно ещё '+need,true)
-      if(this.returning&&g.time-this.returning.start<.29&&d===this.returning.drop)return this.notify('Дождитесь выхода груза',true)
-      if(boost||p.overdrive)return this.notify('Отключите форсаж',true)
+      const issue=this.captureIssue(lock,boost)
+      if(issue)return this.notify(issue.message,true)
       this.message=''
       this.lock=lock
       d.safe=lock.safe
@@ -397,7 +406,7 @@ export class Mining {
     recordTransfer(c,'pickup',d.item)
     if(!lock.drone)this.received={side:lock.side,time:g.time}
     this.lock=null
-    this.notify('В трюме · '+d.item.name)
+    this.notify(d.item.name+(d.item.quantity?' ×'+d.item.quantity:'')+' в трюме')
     g.emit('pickup',d)
   }
   inspect(rock){
@@ -429,7 +438,7 @@ export class Mining {
     const a=angle(rock,g.player)
     const q=this.freePoint(rock,a,rock.r+.48)
     if(!q)return
-    const quantity=v.precise+1e-8>=.7?3:2
+    const quantity=sectionYield(v.precise)
     const id=(g.remote?c.system+'-':'')+(v.temporary?'rare-':'ore-')+rock.id+'-'+v.cycle+'-'+v.sections
     const item=mineral(id,v.kind,quantity,rock.field)
     const drop=this.spawn(item,q,angle(rock,q),v.temporary?null:rock.id)
@@ -439,7 +448,7 @@ export class Mining {
       else v.renewAt=g.time+1200
     }
     recordTransfer(c,'extract',item)
-    this.notify(item.name+' ×'+quantity+' · удерживайте V')
+    this.notify(item.name+' ×'+quantity,false,drop)
     g.emit('extract',drop)
   }
   step(dt,input={}){

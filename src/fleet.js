@@ -52,7 +52,7 @@ export const FLEET={
 // Original keys remain valid for old saves, the starter and demo loadouts.
 export const VARIANTS=Object.fromEntries(Object.values(FLEET).map(base=>[base.key,designs(base).map(layout)]))
 // The experimental frames reuse the same dimensional stations, mounts
-// and collision builder as the production yard. They never enter its 200 rows.
+// and collision builder as the production yard. They are listed separately.
 function prototype(classId,source,id,model,capacity,hp,price){
   const base=designs(FLEET[classId]).find(v=>v.key===classId+'-'+source)
   return layout({...base,key:'prototype-'+id,prototypeId:id,name:FLEET[classId].name+' «'+model+'»',

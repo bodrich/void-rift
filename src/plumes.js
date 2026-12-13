@@ -1,8 +1,8 @@
 import * as T from 'three'
 import {noiseVolume} from './noise.js'
 
-// Each pair of vertices is left at the former nozzle position, so the wake
-// curves with the actual path of the drive instead of rotating with the hull.
+// Cruise leaves a wake along the flight path. Under boost the bright stream
+// is an extension of the exhaust and follows the nozzle's current axis.
 const count=47, step=.75/(count-2)
 export class Plumes extends T.Group {
   strips=[]
@@ -82,6 +82,7 @@ export class Plumes extends T.Group {
     this.x=p.x;this.z=p.z
     mesh.updateMatrixWorld()
     const pos=new T.Vector3()
+    const axis=p.overdrive?new T.Vector3(0,0,1).transformDirection(mesh.matrixWorld):null
     for(const [i,strip] of this.strips.entries()){
       const {mount,attr,power,material}=strip
       const {x,y,z,r}=mount
@@ -91,22 +92,28 @@ export class Plumes extends T.Group {
       // Row zero follows the live nozzle. Rows 1…46 lie on a fixed clock,
       // interpolating both edges in world space over skipped ticks.
       if(ticks){
-        attr.array.copyWithin((ticks+1)*6,6)
+        if(!axis)attr.array.copyWithin((ticks+1)*6,6)
         power.array.copyWithin((ticks+1)*2,2)
       }
       for(let j=0;j<2;j++){
         pos.set(x+(j-.5)*r*2.46,y,z+.054*r).applyMatrix4(mesh.matrixWorld)
         for(let k=1;k<=ticks;k++){
           const f=T.MathUtils.clamp((t-this.sample+(k-1)*step)/dt,0,1)
-          attr.setXYZ(2*k+j,T.MathUtils.lerp(pos.x,attr.getX(j),f),
+          if(!axis)attr.setXYZ(2*k+j,T.MathUtils.lerp(pos.x,attr.getX(j),f),
             T.MathUtils.lerp(pos.y,attr.getY(j),f),T.MathUtils.lerp(pos.z,attr.getZ(j),f))
           power.setX(2*k+j,T.MathUtils.lerp(strength,power.getX(j),f))
         }
         attr.setXYZ(j,pos.x,pos.y,pos.z)
         power.setX(j,strength)
+        if(axis){
+          for(let k=1;k<count;k++){
+            const d=speed*(t-this.sample+(k-1)*step)
+            attr.setXYZ(2*k+j,pos.x+axis.x*d,pos.y+axis.y*d,pos.z+axis.z*d)
+          }
+        }
       }
       if(reset){
-        for(let j=1;j<count;j++)attr.array.copyWithin(j*6,0,6)
+        if(!axis)for(let j=1;j<count;j++)attr.array.copyWithin(j*6,0,6)
         power.array.fill(strength)
       }
       material.uniforms.lag.value=(step-(t-this.sample))/.75

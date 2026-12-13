@@ -27,6 +27,24 @@ test('spawn poses and independent fire sectors include both broadsides',()=>{
   }
 })
 
+test('moving turrets launch along each bore and sweeping to the other side leaves shots on course',()=>{
+  const fit=defaultLoadout()
+  fit.turrets[1].kind='bullet'
+  const g=new Battle(undefined,true,fit),p=g.player
+  Object.assign(p,{vx:4,vz:1,bank:.18,pitch:.04})
+  slew(g,15)
+  const bores=p.turrets.map(t=>muzzle(p,t))
+  assert.deepEqual(fire(g,15),[0,1])
+  slew(g,-45)
+  for(const shot of g.shots){
+    const bore=bores[shot.mount]
+    assert.ok(Math.abs(muzzle(p,p.turrets[shot.mount]).angle-bore.angle)>.5)
+    g.projectile(shot,.1)
+    close(shot.x,bore.x+Math.sin(bore.angle)*shot.travel)
+    close(shot.z,bore.z+Math.cos(bore.angle)*shot.travel)
+  }
+})
+
 test('the aft mount parks steadily near the bow and traverses via the stern to switch sides',()=>{
   const g=new Battle(undefined,true),p=g.player,aft=p.turrets[2]
   slew(g,30)

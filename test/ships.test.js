@@ -427,12 +427,12 @@ test('dreadnought reaches the R8 perimeter from its outer pier through G1 and re
   t.diagnostic('B2 → G1 → R8 → G1 → B2 '+g.time.toFixed(2)+' s')
 })
 
-test('cruiser traverses R8 with each side exposed, dreadnought engages a five-member R10 patrol',t=>{
+test('cruiser traverses R8 with each side exposed, dreadnought engages a full R10 patrol',t=>{
   for(const [key,id,seed,separation] of [['cruiser','R8',432,28],['dreadnought','R10',1,35]]){
     for(const sign of [1,-1]){
       const c={...rig(key),seed,docked:false},g=arena(c),p=g.player
       const group=g.groupsById[id],fired=new Set()
-      assert.equal(group.members.length,5)
+      assert.equal(group.members.length,id==='R8'?15:12)
       Object.assign(p,{x:group.x-separation,z:group.z-sign*15,angle:sign===1?0:Math.PI,vz:sign*6})
       g.emit=(name,shot)=>{
         if(name==='muzzle'&&shot.friend&&shot.mount!==undefined)fired.add(shot.mount)

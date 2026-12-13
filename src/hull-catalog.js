@@ -79,7 +79,7 @@ export function designs(base){
   const heavy=capitalFrame(base)
   const maxWidth=base.key==='dreadnought'?2.91:3.39
   const keel={scout:1.15,frigate:1.62,corvette:1.81,cruiser:2.16,dreadnought:2.23}[base.key]
-  return projects.flatMap((project,i)=>yards.map((yard,j)=>{
+  const list=projects.flatMap((project,i)=>yards.map((yard,j)=>{
     const rarity=project.tiers[j],model=names[base.key][i].split(' ')[j]
     const key=[base.key,project.id,yard.id].join('-')
     const count=[1,2,2,3,4][rarity]+Number(rarity<3&&project.id==='deep')
@@ -109,6 +109,23 @@ export function designs(base){
       lateral:round(adjust(base.lateral,-turn)),mass:round(adjust(base.mass,hp*.6+hold*.3)),
       sections:footprint(width,yard.id,heavy)}
   }))
+  // A compact escort with its own silhouette and a single circular engine bay.
+  // Keep the original project/yard grid and its save keys intact.
+  if(base.key==='frigate'){
+    const escort=projects.find(p=>p.id==='wing')
+    list.push({
+      key:'frigate-rocinante',classId:base.key,name:'Фрегат «Росинант»',model:'Росинант',
+      aliases:['Россинант','Rocinante'],project:escort.id,role:escort.role,
+      yard:yards.find(y=>y.id==='forge'),rarity:3,price:2400,scale:base.scale,
+      hp:210,capacity:18,thrust:1.16,turn:3.08,lateral:1.03,mass:3.35,
+      guns:base.guns,size:base.size,mounts:base.mounts,drill:base.drill,
+      modules:['engine','shield','repair'],ringDrive:true,
+      ports:[[2.18,.04,-1.58,.18],[1.96,.03,3.17,.19]],
+      sections:[[-2.16,.76],[-1.57,.94],[-.83,.81],[-.16,1.02],[.68,1.06],
+        [1.22,.95],[1.96,.77],[2.58,.62],[3.04,.47,.18],[3.04,.47,-.18]]
+    })
+  }
+  return list
 }
 
 // Forebody and flanks are separate from the engine pods. Avoid inflating

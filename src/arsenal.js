@@ -34,7 +34,6 @@ const TURRET={
 }
 const offset=(origin,a,d)=>({x:origin.x+Math.sin(a)*d,z:origin.z+Math.cos(a)*d})
 const random=()=>Math.random()*2-1
-const gimbal=Math.PI*7/180
 
 // When the trigger stays down, carry the fraction of the final simulation
 // step into the next cycle. Waiting for aim or releasing the trigger never
@@ -61,11 +60,19 @@ function recoil(p,a,amount){
 
 function launch(game,p,origin,angle,spec,aim){
   const {kind,speed,damage,r,life,color,blast,shieldFactor}=spec
+  const guided=kind==='missile'||kind==='swarm'
+  // Player rounds keep the world-space bore direction, even while strafing.
+  // Guided motors and hostile lead calculations still use launch momentum.
+  const inherit=guided||p!==game.player
   const shot={...origin,kind,damage,r,life:life*(spec.rangeFactor??1),color,blast,shieldFactor,
     hullBonus:spec.hullBonus,shieldBonus:spec.shieldBonus,age:0,friend:p===game.player,
-    vx:Math.sin(angle)*speed+p.vx,vz:Math.cos(angle)*speed+p.vz,
+    vx:Math.sin(angle)*speed+(inherit?p.vx:0),vz:Math.cos(angle)*speed+(inherit?p.vz:0),
     target:aim?.target,local:aim?.local}
-  if(kind==='missile'||kind==='swarm')shot.angle=angle
+  // A stabilizer tightens the impact pattern on the plate. It never
+  // rotates the velocity away from the barrel.
+  if(kind==='gatling')shot.impactSpread=.04+.12*spec.heat
+  if(!guided&&spec.spreadFactor!==undefined)shot.spreadFactor=spec.spreadFactor
+  if(guided)shot.angle=angle
   recoil(p,angle,spec.recoil)
   game.shots.push(shot)
   game.emit('muzzle',shot)
@@ -126,8 +133,9 @@ export function turrets(game,dt,input,aim){
     let point=aim
     if(aim.target){
       const range=distance(fromLocal(p,t),aim)-t.rig.muzzle*p.scale
-      const time=Math.max(0,range)/(item.kind==='missile'?23:item.speed)
-      point={x:aim.x+(aim.target.vx-p.vx)*time,z:aim.z+(aim.target.vz-p.vz)*time}
+      const missile=item.kind==='missile'
+      const time=Math.max(0,range)/(missile?23:item.speed)
+      point={x:aim.x+(aim.target.vx-(missile?p.vx:0))*time,z:aim.z+(aim.target.vz-(missile?p.vz:0))*time}
     }
     track(p,t,dt,point,2.88*(item.turnFactor??1))
   }
@@ -143,7 +151,7 @@ export function turrets(game,dt,input,aim){
       if(t.heat<1e-8){t.heat=0;t.overheated=false}
     }
     const requested=held&&!t.cooldown&&!t.overheated
-    const spread=requested?random()*(item.kind==='bullet'?.006:.0025)*(item.spreadFactor??1):0
+    const spread=requested&&item.kind==='missile'?random()*.0025*(item.spreadFactor??1):0
     if(!ready(p,t,spread)||!requested)continue
     launchTurret(game,p,t,spread,{...item,...TURRET[item.kind]},aim)
     t.cooldown=nextCycle
@@ -156,7 +164,7 @@ export function turrets(game,dt,input,aim){
   if(fired)game.emit('gun',{x:p.x,z:p.z,kind:fired})
 }
 
-function trace(game,g,origin,angle,aim,dt,nextCycle){
+function trace(game,g,origin,angle,dt,nextCycle){
   const rail=g.kind==='rail'
   const dx=Math.sin(angle),dz=Math.cos(angle)
   let range=g.range
@@ -192,8 +200,7 @@ function trace(game,g,origin,angle,aim,dt,nextCycle){
   const damage=rail?g.damage:g.damage*g.cycle*(g.kind==='beam'?1+1.8*g.focus:1)
   for(const {e,d} of hits){
     game.damage(e,{...beam,...offset(origin,angle,d),damage,shieldFactor:g.shieldFactor,
-      shieldBonus:g.shieldBonus,hullBonus:g.hullBonus,
-      target:aim?.target,local:aim?.local})
+      shieldBonus:g.shieldBonus,hullBonus:g.hullBonus})
     if(!rail)break
   }
 }
@@ -226,12 +233,11 @@ function firePrimary(game,dt,input,aim,g,x){
   const firing=pressed&&!g.overheated
   const nextCycle=advanceCycle(g,dt)
   const origin={...fromLocal(p,{x,z:-7.32}),height:.39*p.scale}
-  const delta=turn(p.angle,heading(origin,aim))
-  const angle=p.angle+clamp(delta,-gimbal,gimbal)
-  const onAxis=Math.abs(delta)<=gimbal?aim:undefined
+  // Fixed mounts share the hull heading. Only the swarm uses the cursor to lock.
+  const angle=p.angle
   if(g.kind==='beam'||g.kind==='cutter'){
     if(firing){
-      trace(game,g,origin,angle,onAxis,dt,nextCycle)
+      trace(game,g,origin,angle,dt,nextCycle)
       g.energy=Math.max(0,g.energy-dt/((g.kind==='beam'?3.2:2.34)*(g.energyFactor??1)))
       if(!g.energy)g.overheated=true
     }else{
@@ -251,7 +257,7 @@ function firePrimary(game,dt,input,aim,g,x){
     if(g.next>0)return
     g.burst--
     g.next=.062
-    launch(game,p,origin,p.angle,g,onAxis)
+    launch(game,p,origin,angle,g)
     return
   }
   if(!pressed){g.lock=0;g.lockTarget=null}
@@ -267,12 +273,12 @@ function firePrimary(game,dt,input,aim,g,x){
       g.charge+=dt/.45
       if(g.charge<1-1e-8)return
       g.charge=0
-      trace(game,g,origin,angle,onAxis,dt,nextCycle)
+      trace(game,g,origin,angle,dt,nextCycle)
       break
     case 'swarm':
       if(!lockMissiles(game,g,dt,aim,origin))return
       for(let i=0;i<8;i++){
-        launch(game,p,origin,p.angle+(i-3.5)*.105*spreadFactor,g,{
+        launch(game,p,origin,angle+(i-3.5)*.105*spreadFactor,g,{
           target:g.lockTarget,local:g.lockTarget===aim.target?aim.local:undefined})
       }
       g.lock=0
@@ -281,20 +287,20 @@ function firePrimary(game,dt,input,aim,g,x){
     case 'salvo':
       g.burst=5
       g.next=.062
-      launch(game,p,origin,p.angle,g,onAxis)
+      launch(game,p,origin,angle,g)
       break
     case 'flak':
       for(let i=-5;i<=5;i++){
         const spread=(i*.069+random()*.018)*spreadFactor
-        launch(game,p,origin,angle+spread,{...g,recoil:g.recoil/11},i===0?onAxis:undefined)
+        launch(game,p,origin,angle+spread,{...g,recoil:g.recoil/11})
       }
       break
     case 'gatling':
       g.heat=Math.min(1,g.heat+.024*(g.heatFactor??1))
       if(g.heat===1)g.overheated=true
-      launch(game,p,origin,angle+random()*(.009+.024*g.heat)*spreadFactor,g,onAxis)
+      launch(game,p,origin,angle,g)
       break
-    default:launch(game,p,origin,angle,g,onAxis)
+    default:launch(game,p,origin,angle,g)
   }
   g.cooldown=nextCycle
   game.emit(g.heavy?'plasma':'gun',{...origin,kind:g.kind})

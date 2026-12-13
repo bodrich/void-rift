@@ -41,6 +41,7 @@ test('each of the 27 homes varies classes, size and loadout independently across
   const terrain=new Obstacles(createRocks())
   assert.equal(Object.keys(patrolRules).length,27)
   for(const [id,{min,max,budget}] of Object.entries(patrolRules)){
+    assert.deepEqual([min,max],[12,15])
     const home=BY_ID[id],sizes=new Set(),classes=new Set(),kits=new Set()
     for(let seed=1;seed<=100;seed++){
       const plan=generation(home,seed,1,terrain)
@@ -71,14 +72,14 @@ test('generated 3D hulls agree with the yard within 10 cm, legacy scout keeps it
     geometry.computeBoundingBox()
     const {min,max}=geometry.boundingBox
     assert.ok(Math.abs((max.z-min.z)*spec.scale*20-FLEET[id].length)<.1)
-    assert.equal(spec.hp,FLEET[id].hp)
+    assert.equal(spec.hp,FLEET[id].hp*1.5)
   }
   assert.equal(hullGeometry('scout'),original)
 })
 
 test('a completely blocked lane defers an entire generation without touching the old ledger',()=>{
   const g=world(3),r=g.groupsById.R6
-  hit(g,r.members[0])
+  for(const e of r.members)hit(g,e)
   const before=saved(g)
   const wall={...r,r:100,kind:'rock'}
   g.terrain=new Obstacles([wall])
@@ -154,6 +155,7 @@ test('search follows drill noise behind a rock, then ends, including after a sav
   at(g,rock,-x*4,-z*4)
   g.player.z=Math.max(g.player.z,y.z+2.1)
   const e=y.members[0]
+  for(const other of y.members.slice(1))Object.assign(other,{x:y.x,z:y.z+y.r+26})
   const b=heading(g.player,rock)
   Object.assign(e,{x:rock.x+Math.sin(b)*9,z:rock.z+Math.cos(b)*9})
   assert.ok(g.blocked(e,g.player))
@@ -232,8 +234,8 @@ test('neighbouring patrols keep separate identities, pursuit and peaceful outcom
   }
 })
 
-test('one-ship and five-ship receipts survive timers, quests, visibility and roster changes',()=>{
-  for(const [seed,id,count,bonus] of [[3,'R6',1,0],[5,'R10',5,300]]){
+test('full squad receipts survive timers, quests, visibility and roster changes',()=>{
+  for(const [seed,id,count,bonus] of [[5,'R6',15,1050],[5,'R10',12,825]]){
     const g=world(seed),home=g.groupsById[id],c=g.campaign
     const original=structuredClone(home.roster)
     const payment=home.members.reduce((n,e)=>n+(e.classId==='cruiser'?600:e.kind==='heavy'?250:100),bonus)
@@ -278,6 +280,29 @@ test('one-ship and five-ship receipts survive timers, quests, visibility and ros
     saved(g)
     assert.equal(claimReward(c,'defeat',last,()=>null),null)
   }
+})
+
+test('only untouched small patrols expand on loading a campaign',()=>{
+  const c=saved(world()),r=c.world.groups.find(g=>g.id==='R6')
+  r.members.length=r.roster.length=r.watch.tickets.length=2
+  delete r.route.slots
+  for(const e of r.members)e.hp=FLEET[r.roster[e.index].classId].hp
+  const load=()=>{
+    assert.ok(validProfile(c))
+    const g=new SectorBattle(undefined,getLoadout(c),structuredClone(c))
+    saved(g)
+    return g.groupsById.R6
+  }
+  const fresh=load()
+  assert.equal(fresh.total,15)
+  assert.ok(fresh.members.every(e=>e.hp===frames[e.classId].hp))
+  r.detected=true
+  assert.equal(load().total,2)
+  r.detected=false
+  r.members[0].hp-=5
+  const hurt=load()
+  assert.equal(hurt.total,2)
+  assert.equal(hurt.members[0].hp,r.members[0].hp)
 })
 
 test('legacy R survivors, damage and ledger persist while local guards wait offscreen',()=>{

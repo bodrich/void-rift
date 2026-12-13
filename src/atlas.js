@@ -24,7 +24,7 @@ export class Atlas extends T.Group{
       group.position.set(o.x,o.type==='station'&&o.id!=='B2'?-8:0,o.z)
       this.add(group)
       const animate=o.type==='gate'?gate(group,metal,map):
-        o.type==='station'?station(group,ports,map,o.id):wreck(group,metal,map,o)
+        o.type==='station'?station(group,ports,map,o.id):wreck(group,o.id==='P5'?ports:metal,map,o)
       this.landmarks.push({group,animate,id:o.id})
     }
     const box=new T.BufferGeometry().setFromPoints([[-1,-1],[1,-1],[1,1],[-1,1]].map(

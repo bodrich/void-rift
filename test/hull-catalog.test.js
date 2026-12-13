@@ -7,6 +7,8 @@ import {createCampaign,transact,findItem,getLoadout,warehouse,validInventory} fr
 import {cargoUsed,mineral} from '../src/cargo.js'
 import {deckProfile} from '../src/clearance.js'
 import {hullGeometry} from '../src/hulls.js'
+import {engineLayout} from '../src/systems.js'
+import {CATALOG,defaultLoadout} from '../src/equipment.js'
 import {integrate} from '../src/flight.js'
 import {SectorBattle} from '../src/simulation.js'
 import {Mining} from '../src/mining.js'
@@ -36,14 +38,14 @@ const snapshot=c=>{
   return game
 }
 
-test('36 · B2 lists 200 named projects, sells 160, with fixed rarity counts and persistent IDs',()=>{
+test('B2 lists 201 named projects, sells 161, with fixed rarity counts and persistent IDs',()=>{
   const c=pilot()
   c.credits=1e7
   const names=new Set()
   for(const [key,base] of Object.entries(FLEET)){
     const list=VARIANTS[key]
-    assert.equal(list.length,40)
-    assert.deepEqual(HULL_RARITIES.map((_,i)=>list.filter(s=>s.rarity===i).length),[14,10,8,5,3])
+    assert.equal(list.length,key==='frigate'?41:40)
+    assert.deepEqual(HULL_RARITIES.map((_,i)=>list.filter(s=>s.rarity===i).length),[14,10,8,key==='frigate'?6:5,3])
     assert.equal(new Set(list.map(s=>s.role)).size,8)
     assert.equal(new Set(list.map(s=>s.yard.id)).size,5)
     assert.equal(new Set(list.map(s=>s.modules.length)).size,4)
@@ -65,15 +67,36 @@ test('36 · B2 lists 200 named projects, sells 160, with fixed rarity counts and
       assert.ok(Object.values(c.parked[spec.key].installed).every(id=>id===null))
     }
   }
-  assert.equal(names.size,200)
+  assert.equal(names.size,201)
   assert.equal(c.ship,'frigate')
-  assert.equal(Object.keys(c.parked).length,160)
+  assert.equal(Object.keys(c.parked).length,161)
   assert.ok(validInventory(c))
   snapshot(c)
   const storage=new Map()
   const store={getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)}
   assert.ok(new Profiles(store).save(c))
   assert.deepEqual(new Profiles(store).resume().parked,c.parked)
+})
+
+test('Rocinante is searchable across classes and fits every engine inside its circular stern',()=>{
+  const c=pilot(),spec=HULLS['frigate-rocinante']
+  for(const query of ['Росинант','россинант','Rocinante']){
+    assert.deepEqual(searchHulls({c,classId:'scout',query,stock:1}),[spec])
+  }
+  for(const engine of CATALOG.filter(e=>e.type==='engine')){
+    const fit={...defaultLoadout(),ship:spec.key,engine}
+    const nozzles=engineLayout('player',engine.nozzles,fit)
+    assert.equal(nozzles.length,engine.nozzles)
+    const geo=hullGeometry('player',fit)
+    geo.computeBoundingBox()
+    const {max,min}=geo.boundingBox
+    assert.ok(max.x<2.2&&min.x> -2.2)
+    assert.ok(Math.abs((max.z-min.z)*.505*20-spec.length)<.001)
+    for(const [i,[x,y,z,r]] of nozzles.entries()){
+      assert.ok(Math.hypot(x,y)+r*1.22<1.399&&z+r*.068<max.z)
+      for(const [u,v] of nozzles.slice(0,i))assert.ok(Math.hypot(x-u,y-v)>2*r*1.22)
+    }
+  }
 })
 
 // Comparing the outline of the actual upper deck catches geometry aliases
@@ -204,15 +227,16 @@ test('switching between two corvettes protects overflow, receipts and the parked
 })
 
 test('36 · all 207 local layouts are unchanged, all 41 cruiser meshes use the new length',()=>{
-  assert.equal(Object.keys(oldFleet.layouts).length,Object.keys(HULLS).length)
-  for(const {key,scale,length,...design} of Object.values(HULLS)){
+  assert.deepEqual(Object.keys(HULLS).filter(key=>!Object.hasOwn(oldFleet.layouts,key)),['frigate-rocinante'])
+  for(const id of Object.keys(oldFleet.layouts)){
+    const {key,scale,length,...design}=HULLS[id]
     assert.equal(createHash('sha256').update(JSON.stringify(design)).digest('hex'),oldFleet.layouts[key],key)
     if(design.classId==='cruiser'){
       assert.equal(scale,1.5)
       assert.ok(Math.abs(length-1.5*FLEET.frigate.length)<1e-8)
     }
   }
-  assert.equal(Object.values(VARIANTS).flat().filter(forSale).length,160)
+  assert.equal(Object.values(VARIANTS).flat().filter(forSale).length,161)
 })
 
 test('36 · no credits or receipts move on 82 attempts, even with an open comparison',()=>{

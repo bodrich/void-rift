@@ -111,10 +111,9 @@ export function drawContacts(c,view,game,cursor,aim,dial){
   const obscured=[]
   const sign=dial.above?-1:1
   const avoid=[box(cursor.x,cursor.y,48,48),box(dial.x,dial.y,dial.size*.9,dial.size*.9)]
-  // Weapon rows vary from one empty slot to two long names, and the dial
-  // flips as the camera leads the ship. Never cover actual control bounds.
+  // The fixed gauges are already covered by the measured footer.
   if(game.enemies.length||game.sector){
-    for(const node of document.querySelectorAll('#dial .count,#dial .weapon,#guard-report,#route,#prompt,#objective-card,#hazard,#transmission,#signal-strip,#signal-pointer')){
+    for(const node of document.querySelectorAll('#guard-report,#route,#prompt,#objective-card,#hazard,#transmission,#signal-strip,#signal-pointer')){
       if(node.hidden)continue
       const r=node.getBoundingClientRect()
       if(r.width&&r.height)controls.push(box(r.x+r.width/2,r.y+r.height/2,r.width+14,r.height+12))
@@ -162,7 +161,8 @@ export function drawContacts(c,view,game,cursor,aim,dial){
   c.letterSpacing='.6px'
   c.font='500 '+font+'px "VR Shift", sans-serif'
   c.textAlign='center'
-  for(const {e,b,focus,locking} of visible){
+  for(const contact of visible){
+    const {e,b,focus,locking}=contact
     const heavy=e.kind==='heavy'
     const color=focus?'#ffed99':'#ffb875'
     if(locking){
@@ -172,11 +172,11 @@ export function drawContacts(c,view,game,cursor,aim,dial){
     }
     if(focus)brackets(c,b,color)
     const type=frames[e.classId]?.name.toUpperCase()??(heavy?'ЭСМИНЕЦ':'ФРЕГАТ')
-    const t=e.ticket,g=game.groupsById?.[e.group],w=g?.watch
+    const t=e.ticket,g=game.groupsById?.[e.group],watch=g?.watch
     const leader=g?.detected&&command[t?.commander]
-    const action=w?.offer?.id===e.id?'ПРОХОД':t?.aid?'ПОДДЕРЖКА':g?.state==='chase'&&t?.retreat?'ОТСТУПАЕТ':w?.rally?'›‹ СБОР':''
+    const action=watch?.offer&&watch.offer.id===e.id?'ПРОХОД':t?.aid?'ПОДДЕРЖКА':g?.state==='chase'&&t?.retreat?'ОТСТУПАЕТ':watch?.rally?'›‹ СБОР':''
     const reward=t?t.base+(leader?' + '+t.base/2:'')+' CR':''
-    const order=leader?[leader.order,leader.hint,w.order?'Выполняется':w.ordered?'Использован':'Готов'].join(' · '):''
+    const order=leader?[leader.order,leader.hint,watch?.order?'Выполняется':watch?.ordered?'Использован':'Готов'].join(' · '):''
     const details=focus&&e.classId?[e.group+' / '+roleNames[e.role],reward,order||equipmentText(e)].filter(Boolean).join(' · '):''
     const label=e.disabled>0?'ЭМИ '+e.disabled.toFixed(1)+' С':[leader?'⌃⌃ '+leader.name:focus||heavy?type:'',action].filter(Boolean).join(' · ')
     const text=(label?label+'  ':'')+Math.round(Math.hypot(p.x-e.x,p.z-e.z)*20)+' М'
@@ -194,6 +194,7 @@ export function drawContacts(c,view,game,cursor,aim,dial){
     if(!focus&&!locking&&Math.hypot(p.x-e.x,p.z-e.z)>44&&
        Math.hypot(b.x-tag.x,b.y-tag.y)>Math.max(90,h*.14))continue
     labelHistory.set(e,tag.index)
+    contact.tag=tag
     const {x,top,left}=tag
     const dx=tag.x-b.x,dy=tag.y-b.y
     const factor=Math.min(1,(b.right-b.left+8)/Math.max(.01,2*Math.abs(dx)),(b.bottom-b.top+8)/Math.max(.01,2*Math.abs(dy)))
@@ -238,5 +239,5 @@ export function drawContacts(c,view,game,cursor,aim,dial){
     c.fillStyle='#96ddff';c.fillRect(left+4,top+font+10.5,length*e.shield/e.shieldMax,1.5)
   }
   c.restore()
-  return selected
+  return {selected,visible}
 }

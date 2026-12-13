@@ -10,7 +10,9 @@ import {approach} from '../src/docking.js'
 test('24.2 | context, duplicate, swap and emergency pause',()=>{
   const m=defaults()
   assert.equal(resolve(m,'KeyR','dock'),'inspect')
-  assert.equal(resolve(m,'KeyR','flight'),'reset')
+  for(const code of ['KeyR','KeyZ','KeyC','Equal','Minus','WheelUp','WheelDown','Mouse1','Alt+Mouse0','Pad14','Pad15']){
+    assert.equal(resolve(m,code,'flight'),undefined,code)
+  }
   assert.deepEqual(reassign(m,'interact',0,'KeyJ'),{})
   assert.ok(!resolve(m,'KeyG','flight'))
   assert.equal(resolve(m,'KeyJ','flight'),'interact')
@@ -122,14 +124,14 @@ test('G02 | a failed brake or a missing turn direction returns control before an
 })
 test('G03 | moving a common command resolves all of its exclusive contexts',()=>{
   const m=defaults()
-  assert.deepEqual(reassign(m,'map',0,'KeyR').conflicts,['reset','inspect'])
-  assert.deepEqual(reassign(m,'map',0,'KeyR','swap'),{})
-  for(const mode of ['flight','dock'])assert.equal(resolve(m,'KeyR',mode),'map')
-  assert.equal(resolve(m,'KeyM','dock'),'inspect')
-  assert.equal(resolve(m,'KeyM','flight'),'reset')
+  assert.deepEqual(reassign(m,'map',0,'KeyT').conflicts,['signals','subject'])
+  assert.deepEqual(reassign(m,'map',0,'KeyT','swap'),{})
+  for(const mode of ['flight','photo'])assert.equal(resolve(m,'KeyT',mode),'map')
+  assert.equal(resolve(m,'KeyM','photo'),'subject')
+  assert.equal(resolve(m,'KeyM','flight'),'signals')
   const previous=structuredClone(m)
   assert.ok(reassign(m,'map',0,'WheelUp','swap').error||resolve(m,'WheelUp','flight')==='map')
-  assert.equal(resolve(previous,'KeyR','dock'),'map')
+  assert.equal(resolve(previous,'KeyT','photo'),'map')
 })
 test('V06 | a moored convoy keeps the chart coordinate for the station, with separate selectable symbols',()=>{
   const positions=['station','civilian','civilian'].map(type=>({o:{type,x:2,z:6},x:80,y:140,r:12}))

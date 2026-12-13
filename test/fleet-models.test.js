@@ -94,10 +94,11 @@ test('37 · a hauler and a courier return to their pool without cargo, beacons o
   }
 })
 
-test('37 · old dreadnought crosses 357 m twice with the same contact, including a camera turn',()=>{
+test('37 · old dreadnought crosses the contact boundary twice, including a camera turn',()=>{
   const g=world(),p=g.player,e=g.groupsById.R3.members[0],traffic=new Traffic()
   const camera=new PerspectiveCamera(44,1280/720,.36,1800)
   const length=distance(START,e)*20
+  const contact=length-20*(44+p.extent+e.sensorReach)
   const r=28.8*p.scale/.505
   for(let i=0;i<=716;i++){
     const m=Math.min(i,716-i),f=m/length,yaw=i*Math.PI/358
@@ -106,7 +107,7 @@ test('37 · old dreadnought crosses 357 m twice with the same contact, including
     camera.position.set(p.x+r*.574*Math.sin(yaw),r*.819,p.z+r*.574*Math.cos(yaw))
     camera.lookAt(p.x,0,p.z);camera.updateMatrixWorld()
     assert.ok(traffic.update({camera,h:720},g).get(e)?.light>0)
-    assert.equal(g.enemies.includes(e),m>=357)
+    assert.equal(g.enemies.includes(e),m>contact)
     assert.equal(e.id,'R3-1-1')
   }
 })

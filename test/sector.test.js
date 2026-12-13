@@ -158,10 +158,10 @@ test('R6 keeps damage after return and saves each defeat and timer before reward
     assert.equal(claimReward(c,name,e,()=>null),null)
   }
   g=new SectorBattle(receive,getLoadout(c),c)
-  // Seed 5 reproduces a two-contact R6 and five-contact R10.
+  // Seed 5 covers both ends of the patrol size range.
   assert.equal(g.groups.length,27)
-  assert.deepEqual(g.groupsById.R6.members.map(e=>e.classId),['frigate','scout'])
-  assert.equal(g.groupsById.R10.members.length,5)
+  assert.equal(g.groupsById.R6.members.length,15)
+  assert.equal(g.groupsById.R10.members.length,12)
   const hit=(e,damage)=>g.damage(e,{kind:'pulse',x:e.x,z:e.z,damage})
   at(g,BY_ID.R6,0,12)
   g.step(.2)
@@ -171,23 +171,23 @@ test('R6 keeps damage after return and saves each defeat and timer before reward
   assert.equal(group.state,'chase')
   const [a,b]=group.members
   hit(a,53)
-  assert.equal(a.hp,153)
+  assert.equal(a.hp,243)
   hit(b,400)
   hit(b,400)
   assert.equal(c.credits,400)
   at(g,DOCK)
   g.step(18)
   assert.equal(group.state,'patrol')
-  assert.equal(a.hp,153)
-  assert.equal(group.members.length,1)
+  assert.equal(a.hp,243)
+  assert.equal(group.members.length,14)
   snapshot(g)
   g=new SectorBattle(receive,getLoadout(c),c)
   const r=g.groupsById.R6
-  assert.equal(r.members[0].hp,153)
+  assert.equal(r.members[0].hp,243)
   at(g,r,-16)
   g.step(dt)
-  hit(r.members[0],400)
-  assert.equal(c.credits,600)
+  for(const e of r.members)hit(e,400)
+  assert.equal(c.credits,2850)
   assert.equal(r.state,'cleared')
   assert.ok(r.respawnAt>=g.time+900&&r.respawnAt<=g.time+1500)
   const t=r.respawnAt
@@ -210,7 +210,7 @@ test('R6 keeps damage after return and saves each defeat and timer before reward
   assert.ok(!g.end&&!g.wave)
   at(g,BY_ID.R10,-10)
   g.step(dt)
-  assert.equal(g.enemies.filter(e=>e.group==='R10').length,5)
+  assert.equal(g.enemies.filter(e=>e.group==='R10').length,12)
 })
 
 test('all eight sites allow a direct find, protected holds cancel on release and on departure',()=>{

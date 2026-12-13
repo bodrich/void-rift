@@ -1,4 +1,5 @@
 import {drawContacts} from './contacts.js'
+import {DamageNumbers} from './damage-numbers.js'
 import { RADIUS } from './battle.js'
 import { partAt } from './systems.js'
 const TAU=Math.PI*2
@@ -36,6 +37,7 @@ export class Effects {
   canvas=document.querySelector('#effects')
   ctx=this.canvas.getContext('2d')
   recoil={x:0,z:0,vx:0,vz:0}
+  numbers=new DamageNumbers()
   marker=0
   hideUI=false
   constructor(view){
@@ -51,6 +53,7 @@ export class Effects {
   clear(){
     this.ctx.clearRect(0,0,innerWidth,innerHeight)
     Object.assign(this.recoil,{x:0,z:0,vx:0,vz:0})
+    this.numbers.clear()
     this.marker=0
   }
   impulse(x,z,power){
@@ -59,6 +62,7 @@ export class Effects {
     this.recoil.vz+=power*(d>.01?z/d:.78)
   }
   emit(event,pos){
+    if(event==='impact'||event==='signalImpact')this.numbers.hit(pos)
     switch(event){
       case 'muzzle':
         if(pos.friend){
@@ -101,6 +105,7 @@ export class Effects {
     s.x+=s.vx*dt
     s.z+=s.vz*dt
     this.marker=Math.max(0,this.marker-dt)
+    this.numbers.update(dt)
   }
   draw(game,cursor,dial,autopilot=false){
     const c=this.ctx
@@ -185,7 +190,8 @@ export class Effects {
       }
       c.restore()
     }
-    const lock=drawContacts(c,this.view,game,cursor,aim,dial)
+    const {selected:lock,visible}=drawContacts(c,this.view,game,cursor,aim,dial)
+    this.numbers.draw(c,this.view,dial,visible,cursor)
     const x=cursor.x,y=cursor.y
     const col=lock?'#ffed99':'#c2fbff'
     c.shadowColor='#092244';c.shadowBlur=3
@@ -214,6 +220,15 @@ export class Effects {
       c.strokeStyle=main.charge||main.lock?'#fff1af':'#ffa86c'
       c.lineWidth=main.charge?3:1.65
       c.stroke()
+    }
+    // The moving drill guide has its own ring. Keep just the beam's point
+    // of impact visible inside it, even against a white-hot vein.
+    const hover=this.view.miningView?.hover
+    if(game.mining?.contact||!aim.target&&(hover?.lootId||p.loadout.drill&&hover?.rockId)){
+      ring(c,x,y,3,'#031226',3)
+      ring(c,x,y,1.8,'#edffff',2.3)
+      c.shadowBlur=0
+      return
     }
     ring(c,x,y,12,col,1.45,.83)
     ring(c,x,y,1.4,col,2.4)

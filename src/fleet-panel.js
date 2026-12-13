@@ -15,6 +15,7 @@ import {money,num,matches,escapeText} from './shop.js'
 // Derive orthographic plans from the actual deck mesh. Baking once per
 // design keeps the same reference engine and empty mounts on every drawing.
 const plans=new Map()
+const modelCount=Object.values(VARIANTS).flat().length
 function blueprint(spec){
   if(plans.has(spec.key))return plans.get(spec.key)
   const fit={...defaultLoadout(),ship:spec.key,gun:{empty:true},gun2:{empty:true},
@@ -295,7 +296,7 @@ export class FleetPanel{
     }).join('')
     const rows=this.list()
     const header='<header><h3>Верфь · B2</h3><small class="model-count">Модели · '+rows.filter(v=>v.project&&!v.prototypeId).length+' / '+
-      (this.stars||this.query&&!this.limitClass?200:40)+'</small><strong>'+money(c.credits)+'</strong><button data-back>Закрыть · Esc</button></header>'+
+      (this.stars||this.query&&!this.limitClass?modelCount:VARIANTS[this.classId].length)+'</small><strong>'+money(c.credits)+'</strong><button data-back>Закрыть · Esc</button></header>'+
       '<nav aria-label="Классы кораблей">'+buttons+'</nav>'+this.catalog(rows)
     if(!spec){
       box.innerHTML=header+'<section class="no-hulls">Нет моделей с такими условиями.'+[...this.constraints].map(k=>'<button data-constraint="'+k+'">Снять «'+conditions[k]+'» · '+this.list(k).length+'</button>').join('')+'<button data-hull="'+this.classId+'">Сбросить фильтры</button></section>'

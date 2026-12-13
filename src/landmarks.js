@@ -2,6 +2,7 @@ export {station} from './ports.js'
 import {serviceCraft} from './service-craft.js'
 import * as T from 'three'
 import {Fabricator} from './fabricator.js'
+import {miningRig} from './mining-rig.js'
 import {surfaceMap} from './finish.js'
 import {lighting,lightShader} from './lighting.js'
 import {spillShader,driveLamp} from './rays.js'
@@ -251,11 +252,7 @@ export function wreck(parent,mat,map,o){
     }
     for(let i=0;i<8;i++)f.box(0,-5.46,.14,.97,8.7-i*.7,steel,3.49+i*.24)
   }else if(id==='P5'){
-    beam(f,-5,-4,0,11,2.23,brass)
-    f.box(0,-3.61,12,.57,2.08,iron,1.62)
-    for(let i=0;i<26;i++)f.box(0,-3.21,.36,.18,1.87,i%5?steel:warm,i*.46-4.06)
-    const bucket=new Fabricator()
-    for(let i=-2;i<=2;i++)bucket.box(i*.53,-2.27,2,.98,.42,rust,0,.19)
+    const bucket=miningRig(f,(...args)=>flare(parent,map,...args))
     claw=model(bucket,mat,parent,-6.73)
   }else if(id==='P6'){
     for(let j=0;j<2;j++){
@@ -288,13 +285,25 @@ export function wreck(parent,mat,map,o){
   // Torqued spars, scraps of insulated plating and a separate live archive.
   for(let i=0;i<53;i++){
     const a=i*2.39996,r=4.7+Math.sin(i*1.04)*3.42
-    f.frame(a);f.box(r,-5.3+1.9*Math.sin(i*132),.14+(i%4)*.074,.15,.34+(i%5)*.17,i%3?iron:rust)
+    // Keep scrap below the open truss and the bucket's full travel.
+    const y=(id==='P5'?-7.1:-5.3)+1.9*Math.sin(i*132)
+    f.frame(a);f.box(r,y,.14+(i%4)*.074,.15,.34+(i%5)*.17,i%3?iron:rust)
   }
   model(f,mat,parent)
   const pod=new Fabricator()
   pod.box(0,0,.89,.49,.68,white,0,.088)
   for(const s of [-1,1])pod.box(0,0,.13,.55,.72,dark,s*.31)
   pod.box(0,.263,.42,.035,.32,violet)
+  if(id==='P5'){
+    for(const s of [-1,1]){
+      pod.box(s*.304,.22,.52,.11,.119,steel,0,.03)
+      pod.box(s*.35,0,.31,.097,.044,violet)
+      for(const k of [-1,1]){
+        pod.box(s*.3,0,.154,.62,.168,brass,k*.35,.051)
+        pod.box(s*.3,.32,.087,.034,.083,beacon,k*.35)
+      }
+    }
+  }
   model(pod,mat,parent,x,0,z)
   const light=flare(parent,map,x,.34,z,id==='P7'||id==='P6'?1.78:3.13,0xc266ff)
   const echo=flare(parent,map,x,.34,z,.116,0xff7ccc,34)
@@ -310,7 +319,7 @@ export function wreck(parent,mat,map,o){
   if(id==='P2')lamp(5.19,-2.44,0,5)
   if(id==='P3')lamp(x,.46,z,4)
   if(id==='P4')for(let i=-1;i<=1;i++)lamp(i*.15,-4.38,4.9,3)
-  if(id==='P5')lamp(4,-2.8,0,3)
+  if(id==='P5')lamp(6.16,-2.24,0,3)
   if(id==='P6')lamp(0,-1,0,2)
   if(id==='P7'){
     const ghost=new Fabricator()

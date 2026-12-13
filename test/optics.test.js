@@ -58,6 +58,25 @@ test('39.1 · fixed flight-time wake on a bank, straight, pause, outage and tele
   }
 })
 
+test('boost ribbons stay parallel to banked nozzles during a hard turn despite sideways drift',()=>{
+  const jet=new T.Object3D(),p={x:0,z:0,vx:12,vz:0,overdrive:true}
+  jet.scale.setScalar(.505)
+  const trails=new Plumes([-1,1].map(x=>({...mount,x,z:5})))
+  for(let i=0;i<80;i++){
+    jet.position.x=p.x=i*.2
+    jet.rotation.set(.08,i*.04,-.3,'YXZ')
+    trails.update(jet,p,i/60)
+    for(const {mount:m,attr} of trails.strips){
+      for(let j=0;j<attr.count;j++){
+        const local=jet.worldToLocal(new T.Vector3().fromBufferAttribute(attr,j))
+        near(local.x,m.x+(j%2-.5)*m.r*2.46)
+        near(local.y,m.y)
+        if(j>=attr.count-2)near(local.z,m.z+.054*m.r+9/jet.scale.z)
+      }
+    }
+  }
+})
+
 test('39.1 · heat axis is the transformed area centroid of active bells only',()=>{
   const ship=new T.Object3D(),src=new T.Vector4(),axis=new T.Vector3()
   ship.material={uniforms:{drive:{value:new T.Vector2(2,0)}}}

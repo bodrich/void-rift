@@ -24,8 +24,8 @@ export class ControlPanel extends ConsolePanel{
       <p>${navigator.getGamepads?'Первая кнопка подключает устройство. Отпустите стики и кнопки перед полётом. Для привязки выберите «Пад +» на вкладке команды.':'Геймпад недоступен в этом браузере. Используйте мышь и клавиатуру.'}</p>
       <div class="padScreen"><i></i><i></i><progress max="1"></progress><progress max="1"></progress></div>
       <label>Мёртвая зона <input id="dz" value="${dz}" type="range" min=".02" max=".45" step=".01"></label>
-      <label>Чувствительность камеры <input id="sensitivity" value="${sensitivity}" type="range" min=".2" max="3" step=".1"></label>
-      ${[['soft','Мягкая кривая',soft],['invert','Инверсия обзора',invert],['swap','Поменять стики',swap]].map(([id,t,v])=>`<label><input type="checkbox" id="${id}" ${v?'checked':''}>${t}</label>`).join('')}
+      <label>Чувствительность правого стика <input id="sensitivity" value="${sensitivity}" type="range" min=".2" max="3" step=".1"></label>
+      ${[['soft','Мягкая кривая',soft],['invert','Инверсия по вертикали',invert],['swap','Поменять стики',swap]].map(([id,t,v])=>`<label><input type="checkbox" id="${id}" ${v?'checked':''}>${t}</label>`).join('')}
       ${btn('train','Проверить в свободном полёте')}`
     const tabs=Object.entries({...contexts,pad:'Геймпад'}).map(([id,t])=>btn('tab:'+id,t,id===tab?'selected':'')).join('')
     this.render(tab==='pad'?padPane:controls,tabs, this.conflict?btn('swap','Обмен')+btn('replace','Снять прежнюю')+btn('cancel','Отмена'):
