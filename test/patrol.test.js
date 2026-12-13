@@ -154,8 +154,9 @@ test('search follows drill noise behind a rock, then ends, including after a sav
   const a=heading(y,rock),x=Math.sin(a),z=Math.cos(a)
   at(g,rock,-x*4,-z*4)
   g.player.z=Math.max(g.player.z,y.z+2.1)
-  const e=y.members[0]
-  for(const other of y.members.slice(1))Object.assign(other,{x:y.x,z:y.z+y.r+26})
+  // Move only the closest guard behind the rock. Keep the rest on their
+  // individual orbits so reloading does not start with overlapping hulls.
+  const e=y.members.reduce((a,b)=>distance(a,g.player)<distance(b,g.player)?a:b)
   const b=heading(g.player,rock)
   Object.assign(e,{x:rock.x+Math.sin(b)*9,z:rock.z+Math.cos(b)*9})
   assert.ok(g.blocked(e,g.player))
@@ -168,7 +169,7 @@ test('search follows drill noise behind a rock, then ends, including after a sav
   assert.deepEqual(guard.lastKnown,{x:rock.x,z:rock.z})
   assert.equal(guard.reaction,y.reaction)
   at(h,START)
-  h.step(30)
+  h.step(22)
   assert.equal(guard.state,'patrol')
 })
 
