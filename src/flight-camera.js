@@ -1,6 +1,6 @@
 import {turn} from './flight.js'
 
-export const DEFAULT_VIEW={bearing:0,inclination:46,range:28.8}
+export const DEFAULT_VIEW={bearing:0,inclination:46,range:43.2}
 // Old saves can still contain a custom camera. Validate it without applying it.
 export function validView(v){
   return v===undefined||!!v&&Number.isFinite(v.bearing)&&Number.isFinite(v.inclination)&&
