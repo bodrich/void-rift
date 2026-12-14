@@ -4,7 +4,9 @@ import {Battle,integrate,turn} from '../src/battle.js'
 import {fullFit} from './loadout.js'
 import {PRIMARY} from '../src/arsenal.js'
 import {install,resolveLoadout,tune,itemFor} from '../src/equipment.js'
-import {intercept,fromLocal} from '../src/flight.js'
+import {intercept,fromLocal,surface} from '../src/flight.js'
+import {chapterShip,CHAPTERS} from '../src/chapters.js'
+import {batteries} from '../src/patrol-combat.js'
 import {partAt} from '../src/systems.js'
 
 const dt=1/120
@@ -199,6 +201,71 @@ test('unguided rockets form a forward salvo, homing rockets require a continuous
   e.x=1
   run(game,.75)
   assert.ok(eventsOf('impact').length>=5)
+})
+
+function missileRange(positions,rocks=[]){
+  const fit=fullFit()
+  fit.installed.port=fit.installed.starboard=null
+  const trial=range('gatling',positions,fit)
+  trial.game.obstacles=()=>rocks
+  return trial
+}
+
+test('an aft missile leaves along the bore and makes a wide turn to follow the picked ship',()=>{
+  const {game,p,targets:[e,near],eventsOf}=missileRange([[0,-14],[9,0]])
+  run(game,.1,{fire:true,az:-14})
+  const [s]=game.shots
+  assert.equal(p.turrets[2].blockReason,'arc')
+  assert.ok(s.vz>0&&Math.abs(s.vx)<1)
+  assert.equal(s.guidance.target,e)
+  assert.equal(s.local,undefined)
+  // Move the target across the bow and point the reticle at the other ship.
+  Object.assign(e,{angle:Math.PI/2,vx:3})
+  run(game,1,{ax:9,az:0})
+  assert.ok(Math.abs(s.x)>8&&s.vz<0)
+  run(game,1.5,{ax:9,az:0})
+  assert.ok(e.x>3&&e.hp<1000)
+  assert.equal(near.hp,1000)
+  assert.equal(eventsOf('impact')[0].target,e)
+})
+
+test('an empty reticle locks the nearest living ship only at launch',()=>{
+  const {game,targets:[dead,far,near]}=missileRange([[5,0],[16,0],[0,-14]])
+  dead.hp=0
+  run(game,dt,{fire:true})
+  const [s]=game.shots
+  assert.equal(s.guidance.target,near)
+  near.hp=0
+  run(game,.8,{ax:16,az:0})
+  assert.ok(s.vz>0&&Math.abs(s.vx)<1)
+  assert.equal(far.hp,1000)
+})
+
+test('an asteroid off the sight line stops a missile mid-turn',()=>{
+  const rock={kind:'rock',x:-7,z:10,r:1.5}
+  const {game,targets:[e],eventsOf}=missileRange([[0,-14]],[rock])
+  run(game,dt,{fire:true,az:-14})
+  run(game,2.5)
+  assert.equal(game.shots.length,0)
+  const blasts=eventsOf('blast')
+  assert.equal(blasts.length,1)
+  assert.equal(blasts[0].surface,'rock')
+  assert.equal(blasts[0].rock,rock)
+  assert.equal(e.hp,1000)
+})
+
+test('only the guided turret on a raider fires at a pilot behind its stops',()=>{
+  const game=new Battle(undefined,true)
+  game.obstacles=()=>[]
+  game.blocked=()=>false
+  const e=chapterShip(CHAPTERS[0].fleet.e,7),p=game.player
+  Object.assign(p,{x:0,z:-14,angle:0})
+  e.turrets[1].cooldown=0
+  batteries(game,e,dt,surface(p,e))
+  assert.deepEqual(game.shots.map(s=>s.kind),['missile'])
+  assert.ok(game.shots[0].vz>0)
+  run(game,2.5)
+  assert.ok(p.hp<p.max)
 })
 
 test('turret trigger includes aft but never the fixed gun, RMB is inert',()=>{

@@ -233,8 +233,8 @@ export function track(body,t,dt,point,rate){
 }
 
 export function ready(body,t,spread=0,allowTracking=false){
-  // Under manual fire, a stop limits traverse, not the trigger. Keep the
-  // current barrel direction and still check the deck and adjacent turrets.
+  // Manual fire and guided launches can use the current bearing at a stop.
+  // The deck and adjacent turrets still have to be clear.
   const atStop=allowTracking&&t.blockReason==='arc'
   if(!t.hp||(t.blocked&&!atStop)||(t.tracking&&!allowTracking))return false
   const line=sight(body,t,spread)

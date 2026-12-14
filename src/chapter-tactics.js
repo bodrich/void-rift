@@ -1,7 +1,7 @@
 import {distance,heading,turn,integrate,clamp,surface,RADIUS} from './flight.js'
 import {frames} from './patrol.js'
 import {batteries,reloadRaider} from './patrol-combat.js'
-import {rayLimit} from './arsenal.js'
+import {HOSTILE_RANGE,rayLimit} from './arsenal.js'
 
 // All manoeuvres go through the same engines, damaged jets and collisions
 // as ordinary flight. The range is measured from the front of the hull.
@@ -98,7 +98,7 @@ function armVolley(game,e){
   function path(side,angle,offset=0,hot=false){
     const x=e.x+side*dz+offset*dx,z=e.z-side*dx+offset*dz
     const r=hot?.28:.15
-    const {range}=rayLimit(game,{x,z},aim+angle,37,r*.4)
+    const {range}=rayLimit(game,{x,z},aim+angle,HOSTILE_RANGE,r*.4)
     if(range>.25)paths.push({x,z,angle:aim+angle,range,r,hot})
   }
   function fan(n,step,side=0,bias=0){
@@ -145,7 +145,7 @@ function releaseVolley(game,e){
   for(const {x,z,r,angle,hot} of e.volley.paths){
     const speed=hot?12:17
     const shot={x,z,height:.46,r,angle,kind:hot?'plasma':'pulse',friend:false,shooter:e.id,
-      vx:Math.sin(angle)*speed,vz:Math.cos(angle)*speed,age:0,time:game.time,life:37/speed,
+      vx:Math.sin(angle)*speed,vz:Math.cos(angle)*speed,age:0,time:game.time,life:HOSTILE_RANGE/speed,
       damage:hot?16:e.superboss?10:7,blast:0,color:hot?0xff7e35:0xff3357,shieldFactor:1}
     game.shots.push(shot)
     game.emit('muzzle',shot)
@@ -157,7 +157,7 @@ function releaseVolley(game,e){
 
 export function updateBoss(game,e,dt){
   const next=game.phases[0]
-  if(next&&e.hp<=e.max*next.at){
+  if(next&&!e.disabled&&e.hp+e.shield<=(e.max+e.shieldMax)*next.at){
     game.phases.shift()
     const {at,support,shield,...change}=next
     Object.assign(e,change)
@@ -168,7 +168,9 @@ export function updateBoss(game,e,dt){
       game.spawn(support)
       game.emit('support',e)
     }else if(shield){
-      e.shield=e.shieldMax*shield
+      // Phase batteries carry a fixed charge, independent of the much
+      // larger starting field. Restoring it never discards a live shield.
+      e.shield=Math.min(e.shieldMax,e.shield+e.shieldReserve*shield)
       game.emit('barrier',e)
     }else game.emit('surge',e)
   }
@@ -177,7 +179,7 @@ export function updateBoss(game,e,dt){
     e.nextVolley=Math.max(.8,e.nextVolley)
   }else if(e.volley){
     if(game.time>=e.volley.start+e.volley.duration)releaseVolley(game,e)
-  }else if((e.nextVolley-=dt)<=0&&distance(e,game.player)<34){
+  }else if((e.nextVolley-=dt)<=0){
     e.volley=armVolley(game,e)
     game.emit('charge',e)
   }

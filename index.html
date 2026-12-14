@@ -140,9 +140,18 @@
     </div>
     <button data-action="pause"><kbd>Esc</kbd> Пауза</button>
     <div id="commander" hidden>
-      <div class="boss-title"><small></small><span></span><output></output></div>
-      <div class="boss-meter"><i id="boss-hull"></i><div class="phase-marks"></div></div>
-      <i id="boss-shield"></i>
+      <div class="boss-title">
+        <small></small><span></span>
+        <div class="boss-plating">
+          <svg class="hud-symbol" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" stroke="none" d="m2 7 10-5 10 5-10 5Z"/><path d="m2 11 10 5 10-5M2 16l10 5 10-5"/></svg>
+          <output id="boss-hull-value" aria-label="Корпус босса"></output>
+        </div>
+        <div class="boss-field">
+          <svg class="hud-symbol" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 5v8l4 6 5 3 5-3 4-6V5Z"/><path fill="currentColor" stroke="none" d="M11 6h5l-3 5h3l-6 7 1-5H8Z"/></svg>
+          <output id="boss-shield-value" aria-label="Щит босса"></output>
+        </div>
+      </div>
+      <div class="boss-meter"><i id="boss-hull"></i><i id="boss-shield"></i><div class="phase-marks"></div></div>
     </div>
   </div>
   <dialog id="panel" aria-labelledby="panel-title"></dialog>

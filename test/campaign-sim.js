@@ -32,7 +32,7 @@ function controls(game,previous,pilot){
   for(const e of game.enemies){
     const [x,,z]=patrolProjects[e.projectId].bridgeSeat
     const aim=fromLocal(e,{x,z})
-    const score=distance(p,aim)+(game.blocked(p,aim)?90:0)+.009*e.hp+
+    const score=distance(p,aim)+(game.blocked(p,aim)?90:0)+.009*(e.hp+e.shield)+
       (e===previous?-9:0)+Math.abs(turn(p.angle,heading(p,aim)))*2
     if(score<best){best=score;target=e;point=aim}
   }

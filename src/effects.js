@@ -1,7 +1,7 @@
 import {box} from './hud-layout.js'
 import {drawContacts} from './contacts.js'
 import {DamageNumbers} from './damage-numbers.js'
-import { RADIUS } from './battle.js'
+import {RADIUS,RUSH_DURATION} from './flight.js'
 import { partAt } from './systems.js'
 import {FIELD_RADIUS} from './perks.js'
 import {muzzle} from './traverse.js'
@@ -40,27 +40,73 @@ function ring(c,x,y,r,col,width,opacity=1,h=r) {
 
 // Project the actual firing lanes onto the arena. The end of a lane is
 // clipped against the same asteroid that will stop the pulse.
-function drawVolley(c,game,project){
+function drawVolley(c,game,project,near){
   const salvo=game.flagship?.volley
   if(!salvo||!game.flagship.hp||game.end)return
   const u=(game.time-salvo.start)/salvo.duration
   c.save()
   for(const {x,z,angle,range,hot} of salvo.paths){
     const dx=Math.sin(angle)*range,dz=Math.cos(angle)*range
-    const a=project(x,z,.46),b=project(x+dx,z+dz,.46)
-    if(a.behind||b.behind)continue
+    let a=project(x,z,.46),b=project(x+dx,z+dz,.46)
+    // A lane can cross the player even when one end is behind the camera.
+    const hiddenOrigin=a.depth<near
+    if(hiddenOrigin&&b.depth<near)continue
+    if(hiddenOrigin||b.depth<near){
+      const t=(near-a.depth)/(b.depth-a.depth)
+      const edge=project(x+dx*t,z+dz*t,.46)
+      if(hiddenOrigin)a=edge
+      else b=edge
+    }
     const tint=hot?'#ff993d':'#ff435f'
-    const r=Math.max(4,a.px*(hot?.47:.29))
     c.setLineDash([7,6])
     line(c,a.x,a.y,b.x-a.x,b.y-a.y,tint,hot?2:1.3,.25+.45*u)
     c.setLineDash([])
+    if(hiddenOrigin)continue
+    const r=Math.max(4,a.px*(hot?.47:.29))
     dot(c,a.x,a.y,r*(1.5+u),tint,.7+u*.3)
     ring(c,a.x,a.y,r*(1.65-u),tint,1.3,.9)
   }
   c.restore()
 }
 
-function drawPerks(c,game,project){
+// Let the two navigation lights trail aft while the damage bonus lasts,
+// including the coast after the pilot releases boost.
+function drawRush(c,p,project,{hero,reducedMotion}){
+  const fade=Math.min(1,(RUSH_DURATION-p.rushTime)/.14,p.rushTime/.45)
+  const speed=reducedMotion?0:Math.min(1,Math.hypot(p.vx,p.vz)/12)
+  const length=1.2+4.6*speed
+  for(const tip of hero.userData.wingtips??[]){
+    const point=(dx,dz)=>{
+      const v=tip.clone()
+      v.x+=dx
+      v.z+=dz
+      v.applyMatrix4(hero.matrixWorld)
+      return project(v.x,v.z,v.y)
+    }
+    const side=Math.sign(tip.x)*speed
+    const a=point(0,0),mid=point(side*.92,length*.4)
+    const b=point(side*1.1-p.omega*speed,length)
+    if(a.behind||mid.behind||b.behind)continue
+    const size=a.px*p.scale
+    const light=c.createLinearGradient(a.x,a.y,b.x,b.y)
+    light.addColorStop(0,'#fff2c9')
+    light.addColorStop(.34,'#ffc570a0')
+    light.addColorStop(1,'#ff903800')
+    dot(c,a.x,a.y,size*1.12,'#ffac52',.35*fade)
+    c.beginPath()
+    c.moveTo(a.x,a.y)
+    c.quadraticCurveTo(mid.x,mid.y,b.x,b.y)
+    c.strokeStyle=light
+    c.lineWidth=size*.46
+    c.globalAlpha=.11*fade
+    c.stroke()
+    c.lineWidth=Math.max(1,size*.12)
+    c.globalAlpha=.56*fade
+    c.stroke()
+  }
+}
+
+function drawPerks(c,game,project,view){
   const p=game.player,{perks}=p.loadout
   if(!perks?.size||game.end)return
   c.save()
@@ -138,9 +184,10 @@ function drawPerks(c,game,project){
     if(e.coldUntil>game.time)ring(c,q.x,q.y,r,'#82eaff',2,.78,r*.78)
     if(e.burnUntil>game.time)dot(c,q.x,q.y,r*1.45,'#ff701c',.78)
   }
-  if(p.rushTime>0||p.glideTime>0){
+  if(p.rushTime>0&&p.hp>0)drawRush(c,p,project,view)
+  if(p.glideTime>0){
     const q=project(p.x,p.z,.4)
-    ring(c,q.x,q.y,q.px*3.2,p.rushTime>0?'#ffc86a':'#72ffbc',2,.5,q.px*2.4)
+    ring(c,q.x,q.y,q.px*3.2,'#72ffbc',2,.5,q.px*2.4)
   }
   c.restore()
 }
@@ -255,8 +302,8 @@ export class Effects {
       c.restore()
       return
     }
-    drawVolley(c,game,project)
-    drawPerks(c,game,project)
+    drawVolley(c,game,project,this.view.camera.near)
+    drawPerks(c,game,project,this.view)
     for(const e of game.enemies) {
       if(e.group==='Y6'&&!this.view.reducedMotion){
         // A broken wake of crystal dust points back along the actual

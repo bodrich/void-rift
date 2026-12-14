@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {Battle,WAVES,WAVE_SIZE} from '../src/battle.js'
+import {Battle,RADIUS,WAVES,WAVE_SIZE} from '../src/battle.js'
 import {equipment,newRun,settle} from '../src/chapters.js'
 import {SLOTS,LEVELS,trainingCatalog,trainingFit,install,remove,tune,itemFor} from '../src/equipment.js'
 import {stateFrom} from '../src/profile.js'
@@ -48,6 +48,27 @@ test('matching turrets share free module edits without changing the saved ship, 
   assert.equal(game.end,'won')
   assert.equal(settle(p,game),0)
   assert.deepEqual(p,before)
+})
+
+test('training shifts scout and heavy durability to shields without shielding the starting pilot',()=>{
+  const game=new Battle(undefined,false,undefined,5)
+  const stats=e=>[e.hp,e.max,e.shield,e.shieldMax]
+  assert.deepEqual(stats(game.player),[180,180,0,0])
+  assert.deepEqual(stats(game.enemies[0]),[121,121,484,484])
+  assert.deepEqual(stats(game.enemies[1]),[48,48,194,194])
+})
+
+test('scouts and heavies can return fire across the training arena',()=>{
+  const game=new Battle(undefined,false,undefined,5)
+  Object.assign(game.player,{x:RADIUS,z:0,angle:-Math.PI/2})
+  for(const e of game.enemies.slice(0,2)){
+    // The middle round of the scout burst has no spread.
+    Object.assign(e,{x:1-RADIUS,z:0,vx:-4,vz:0,angle:Math.PI/2,gun:0,burst:2})
+    const hp=game.player.hp
+    game.attack(e,1/120)
+    for(const s of game.shots.splice(0))game.projectile(s,s.life)
+    assert.ok(game.player.hp<hp,e.kind)
+  }
 })
 
 test('custom training spawns exactly the requested total and ends after the last kill',()=>{

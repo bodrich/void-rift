@@ -8,6 +8,8 @@ export const bossAt=(map,wave)=>isBoss(wave)?map.bosses[wave/GUARD_INTERVAL-1]:u
 
 // A letter is local to its fleet. Every hull keeps its own silhouette,
 // batteries, preferred distance and manoeuvre throughout the chapter.
+// hp sets the wave-scaled budget, shield the fixed reserve. chapterShip
+// splits their combined value between the live hull and shield.
 function ship(projectId,hp,shield,xp,maneuver,range,guns,turrets=[]){
   const {name,classId}=patrolProjects[projectId]
   // Keep a fleet corvette longer than a frigate but shorter than a boss.

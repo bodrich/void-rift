@@ -1,5 +1,6 @@
 // Dynamics live on the orbital XZ plane. One simulation unit represents 20 m.
 export const RADIUS=54
+export const RUSH_DURATION=3
 export const ROCKS=[
   [-15,-5,1.72],[14,-11,2.3],[6,15,1.38],[-11,17,2.1],
   [-5,-18,1.18],[19,6,1.54],[-23,7,2.6],[5,-27,2.12],[-32,-15,2.3],
@@ -169,7 +170,7 @@ export function pilotDrive(p,dt,input){
     p.rushCooldown=Math.max(0,(p.rushCooldown??0)-dt)
     p.rushTime=Math.max(0,(p.rushTime??0)-dt)
     if(p.boostHeld>=.5-1e-8&&!p.rushCooldown){
-      p.rushTime=3
+      p.rushTime=RUSH_DURATION
       p.rushCooldown=6
     }
   }

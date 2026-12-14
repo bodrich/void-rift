@@ -247,10 +247,10 @@ export function drawContacts(c,view,game,cursor,aim,dial){
       c.fillText(details,Math.round(x),Math.round(barTop+detailSize+9),width-14)
       c.restore()
     }
-    const length=width-8
+    const length=width-8,unit=length/(e.max+e.shieldMax),hull=unit*e.hp
     c.fillStyle='#08091ce6';c.fillRect(left+3,barTop,length+2,7)
-    c.fillStyle=color;c.fillRect(left+4,barTop+1,length*e.hp/e.max,2.5)
-    c.fillStyle='#96ddff';c.fillRect(left+4,barTop+4.5,length*e.shield/e.shieldMax,1.5)
+    c.fillStyle=color;c.fillRect(left+4,barTop+1,hull,5)
+    c.fillStyle='#72e7ff';c.fillRect(left+4+hull,barTop+1,unit*e.shield,5)
   }
   c.restore()
   return {selected,visible}

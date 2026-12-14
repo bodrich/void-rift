@@ -1,7 +1,7 @@
 import {frames,patrolPose} from './patrol.js'
 import {track,ready,muzzle,discharge} from './traverse.js'
 import {deckProfile,turretProfile} from './clearance.js'
-import {PRIMARY,rayLimit,rayContact} from './arsenal.js'
+import {HOSTILE_RANGE,hostileLife,PRIMARY,rayLimit,rayContact} from './arsenal.js'
 import {distance,fromLocal,heading,turn,intercept,integrate,clamp,surface} from './flight.js'
 
 import {patrolProfile,patrolProfiles} from './patrol-profiles.js'
@@ -49,14 +49,15 @@ export function configureRaider(body,blueprint,projectId=blueprint.projectId){
 // Slower firing intervals give a lone mining ship time to break contact.
 const guns={
   gatling:{cycle:.36,speed:26,damage:3.3,color:0xffac64},
-  pulse:{cycle:.92,speed:38,damage:4.7,life:.85,color:0xff3e82},
-  flak:{cycle:1.7,speed:24,damage:2,life:.48,color:0xff9f58},
+  pulse:{cycle:.92,speed:38,damage:4.7,color:0xff3e82},
+  flak:{cycle:1.7,speed:24,damage:2,color:0xff9f58},
   plasma:{cycle:4,speed:17,damage:28,color:0xff6327},
   beam:{cycle:3.1,damage:17,color:0xff285c},
   cutter:{cycle:1.72,damage:32,color:0xff7841},
-  bullet:{cycle:.86,speed:24,damage:3.4,color:0xffad5a,r:.094,life:1.4,shieldFactor:.6},
-  laser:{cycle:1.24,speed:38,damage:5.1,color:0xff316b,r:.11,life:.86,shieldFactor:1.5},
-  missile:{cycle:4,speed:8,damage:13,color:0xff8836,r:.17,life:2.8,blast:1.9}
+  bullet:{cycle:.86,speed:24,damage:3.4,color:0xffad5a,r:.094,shieldFactor:.6},
+  laser:{cycle:1.24,speed:38,damage:5.1,color:0xff316b,r:.11,shieldFactor:1.5},
+  // Missiles accelerate, so estimate flight time and lead above launch speed.
+  missile:{cycle:4,speed:8,flightSpeed:22,damage:13,color:0xff8836,r:.17,blast:1.9}
 }
 function fire(game,e,origin,angle,model){
   const spec={...PRIMARY[model],...guns[model]}
@@ -67,14 +68,15 @@ function fire(game,e,origin,angle,model){
     const shot={...origin,...spec,kind:model==='laser'?'pulse':model,angle:a,friend:false,age:0,
       vx:Math.sin(a)*spec.speed+e.vx,vz:Math.cos(a)*spec.speed+e.vz,vy:slope*spec.speed,
       departure:height,slope,target:model==='missile'?game.player:undefined,shooter:e.id,time:game.time}
+    shot.life=hostileLife(shot)
     game.shots.push(shot)
     if(j===(count-1)/2)game.emit('muzzle',shot)
   }
 }
 function ray(game,gun,origin,angle,dt,e){
   const type=gun.kind,spec=guns[type]
-  const dx=Math.sin(angle),dz=Math.cos(angle),{range,r,shieldFactor}=PRIMARY[type]
-  const limit=rayLimit(game,origin,angle,range,r)
+  const dx=Math.sin(angle),dz=Math.cos(angle),{r,shieldFactor}=PRIMARY[type]
+  const limit=rayLimit(game,origin,angle,HOSTILE_RANGE,r)
   const hit=intercept(origin,dx,dz,game.player,r,limit.range)
   const d=Math.min(limit.range,hit)
   const shot={...origin,kind:type,friend:false,color:spec.color,age:gun.duration,power:.73,
@@ -109,10 +111,9 @@ export function batteries(game,e,dt,target){
     }
     if(!target)continue
     const spec=guns[gun.kind],d=distance(origin,target)
-    const range=PRIMARY[gun.kind].range??spec.speed*(spec.life??PRIMARY[gun.kind].life)
     const aim=spec.speed?lead(e,p,target,d/spec.speed*.82):target
     const delta=turn(e.angle,heading(origin,aim))
-    if(d>range||Math.abs(delta)>.19||game.blocked(origin,target))continue
+    if(Math.abs(delta)>.19||game.blocked(origin,target))continue
     const angle=e.angle+clamp(delta,-.123,.123)
     fired=true
     if(!spec.speed){gun.course=angle;ray(game,gun,origin,angle,dt,e)}
@@ -121,14 +122,14 @@ export function batteries(game,e,dt,target){
   if(!target)return false
   for(const t of e.turrets){
     if(!t.hp)continue
-    const speed=t.model==='missile'?22:guns[t.model].speed
+    const spec=guns[t.model],speed=spec.flightSpeed??spec.speed
     const goal=lead(e,p,target,distance(fromLocal(e,t),target)/speed*.75)
     track(e,t,dt,goal,e.kind==='heavy'?1.36:2.3)
   }
   for(const t of e.turrets){
-    if(!t.hp||t.cooldown||!ready(e,t))continue
+    if(!t.hp||t.cooldown||!ready(e,t,0,t.model==='missile'))continue
     const m=muzzle(e,t)
-    if(distance(m,target)>25||game.blocked(m,target))continue
+    if(game.blocked(m,target))continue
     fire(game,e,m,m.angle,t.model)
     discharge(t)
     t.cooldown=guns[t.model].cycle

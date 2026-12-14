@@ -107,9 +107,9 @@ test('plasma splash destroys nearby frigates exactly once',()=>{
   const g=new Battle()
   g.enemies.length=2
   const [a,b]=g.enemies
-  Object.assign(a,{x:2,z:0,hp:50})
-  Object.assign(b,{x:5,z:0,hp:50})
-  g.projectile({x:2,z:0,vx:0,vz:0,life:.5,kind:'plasma',damage:115,r:.4,friend:true,age:0},1/120)
+  Object.assign(a,{x:2,z:0})
+  Object.assign(b,{x:5,z:0})
+  g.projectile({x:2,z:0,vx:0,vz:0,life:.5,kind:'plasma',damage:a.shield+a.hp,r:.4,friend:true,age:0},1/120)
   run(g,.08)
   assert.equal(g.kills,2)
   assert.equal(g.enemies.length,0)
@@ -148,12 +148,12 @@ test('strafing and prioritising nearby attackers can clear the expanded waves',t
   assert.ok(install(fit,'shield','prism'))
   const g=new Battle(undefined,false,resolveLoadout(fit))
   assert.deepEqual(WAVES.map(w=>w.length),[12,14,15])
-  assert.equal(g.enemies[0].hp,222)
-  const score=e=>Math.hypot(e.x-g.player.x,e.z-g.player.z)+3*e.gun
+  assert.deepEqual([g.enemies[0].hp,g.enemies[0].shield],[48,194])
+  const score=e=>Math.hypot(e.x-g.player.x,e.z-g.player.z)+3*e.gun+.009*(e.hp+e.shield)
   let e
   for(let i=0;i<3000&&!g.end;i++){
     if(!e?.hp)e=g.enemies.slice().sort((a,b)=>score(a)-score(b))[0]
-    const aim=e?{ax:e.x-g.player.x,az:e.z-g.player.z,fire:true}:{}
+    const aim=e?{target:e,ax:e.x-g.player.x,az:e.z-g.player.z,fire:true}:{}
     const error=e?turn(g.player.angle,Math.atan2(aim.ax,aim.az)):0
     const steer=Math.min(1,Math.max(-1,error*1.7-g.player.omega*.54))
     run(g,.15,{...aim,steer,primary:!!e,strafe:1})
@@ -186,6 +186,7 @@ test('a volley reports absorption, breach and hull hits separately, rocks never 
   const hits=[]
   const g=new Battle((kind,data)=>{if(kind==='impact')hits.push(data)})
   const [v]=g.enemies
+  v.shield=20
   const hit=body=>g.projectile({x:body.x,z:body.z,vx:1,vz:0,kind:'pulse',friend:true,age:0,
     height:.4,r:.11,life:1,damage:7},1/120)
   hit({x:-15,z:-5})
@@ -205,7 +206,7 @@ test('a plasma blast identifies just one direct contact for the beam',()=>{
   const [a,b]=g.enemies
   Object.assign(a,{x:2,z:0})
   Object.assign(b,{x:5,z:0})
-  g.projectile({x:2,z:0,height:.56,vx:0,vz:0,kind:'plasma',friend:true,age:0,r:.4,life:.5,damage:115},1/120)
+  g.projectile({x:2,z:0,height:.56,vx:0,vz:0,kind:'plasma',friend:true,age:0,r:.4,life:.5,damage:a.shield+1},1/120)
   assert.deepEqual(hits.map(h=>h.direct),[true,false])
   assert.ok(hits.every(h=>h.broken))
 })

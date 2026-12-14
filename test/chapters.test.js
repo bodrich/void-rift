@@ -28,6 +28,22 @@ function crossGate(p){
   assert.deepEqual(p.fit,before)
 }
 
+test('only enemies use the new split, and only damage beyond their shield reaches the hull',()=>{
+  const stats=e=>[e.hp,e.max,e.shield,e.shieldMax]
+  const b=new ChapterBattle(fresh()),e=b.enemies[0]
+  assert.deepEqual(stats(b.player),[180,180,0,0])
+  const equipped=new ChapterBattle({...fresh(),fit:fullFit()})
+  assert.deepEqual(stats(equipped.player),[180,180,100,100])
+  assert.deepEqual(stats(e),[42,42,168,168])
+  const hit=damage=>b.damage(e,{kind:'pulse',x:e.x,z:e.z,damage,friend:true})
+  hit(166)
+  assert.deepEqual(stats(e),[42,42,2,168])
+  hit(3)
+  assert.deepEqual(stats(e),[41,42,0,168])
+  hit(41)
+  assert.equal(b.kills,1)
+})
+
 test('LMB fires exactly both side turrets and the aft turret, Space only the fixed gun',()=>{
   for(const [codes,expected] of [
     [[],[]],[['Mouse2'],[]],[['Mouse0'],['pulse','pulse','missile']],
@@ -81,21 +97,22 @@ function checkBossPhases(b,spec){
   assert.ok(boss.z<b.player.z&&!b.blocked(b.player,boss))
   for(const phase of spec.phases){
     const count=b.enemies.length,pattern=boss.pattern
-    boss.hp=Math.floor(boss.max*phase.at)+1
-    boss.shield=0
+    const threshold=Math.floor((boss.max+boss.shieldMax)*phase.at)
+    boss.hp=Math.min(boss.max,threshold+1)
+    boss.shield=threshold+1-boss.hp
     b.step(dt)
     assert.equal(boss.pattern,pattern)
     assert.equal(b.enemies.length,count)
-    assert.equal(boss.shield,0)
-    boss.hp--
+    assert.equal(boss.hp+boss.shield,threshold+1)
+    b.damage(boss,{kind:'pulse',x:boss.x,z:boss.z,damage:1,friend:true,secondary:true})
+    const remaining=boss.shield+spec.shield*(phase.shield??0)
     b.step(dt)
     assert.equal(boss.pattern,phase.pattern)
-    assert.equal(boss.shield,boss.shieldMax*(phase.shield??0))
+    assert.equal(boss.shield,remaining)
     const expected=count+(phase.support?.length??0)
     assert.equal(b.enemies.length,expected)
-    boss.shield=0
     b.step(dt)
-    assert.equal(boss.shield,0)
+    assert.equal(boss.shield,remaining)
     assert.equal(b.enemies.length,expected)
     assert.equal(b.flagship,boss)
   }

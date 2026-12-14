@@ -1,7 +1,13 @@
 import {shipSpec} from './fleet.js'
 import {impulse} from './perk-effects.js'
 import {track,ready,muzzle,discharge} from './traverse.js'
-import {clamp,covers,distance,fromLocal,heading,intercept,toLocal,turn} from './flight.js'
+import {RADIUS,clamp,covers,distance,fromLocal,heading,intercept,toLocal,turn} from './flight.js'
+
+// Hostile fire can cross the entire arena, even when the shooter is retreating.
+export const HOSTILE_RANGE=2*RADIUS
+export function hostileLife({vx,vz,flightSpeed}){
+  return HOSTILE_RANGE/(flightSpeed??Math.hypot(vx,vz))
+}
 
 // Damage is nominal hull damage. Shield multipliers convert the corresponding
 // fraction of the shot into field depletion before any armour takes damage.
@@ -57,10 +63,21 @@ function advanceCycle(system,dt){
 export function aimAt(game,input){
   const p=game.player
   const aim={x:p.x+(input.ax||0),z:p.z+(input.az??-12)}
-  const target=input.target?.hp>0?input.target:game.enemies.find(e=>covers(e,aim,.66))
+  const target=input.target?.hp>0?input.target:game.enemies.find(e=>e.hp>0&&covers(e,aim,.66))
   if(!target)return aim
+  if(target===input.target&&!input.local&&!covers(target,aim,.66))return {target,x:target.x,z:target.z}
   const local=target===input.target&&input.local?input.local:toLocal(target,aim)
   return {...fromLocal(target,local),target,local}
+}
+
+function nearestEnemy(game){
+  let closest,range=Infinity
+  for(const e of game.enemies){
+    if(e.hp<=0)continue
+    const d=distance(game.player,e)
+    if(d<range){closest=e;range=d}
+  }
+  return closest
 }
 
 function recoil(p,a,amount){
@@ -74,15 +91,19 @@ function launch(game,p,origin,angle,spec,aim,flash=true){
   // Player rounds keep the world-space bore direction, even while strafing.
   // Guided motors and hostile lead calculations still use launch momentum.
   const inherit=guided||p!==game.player
-  const shot={...origin,kind,damage,r,life:life*(spec.rangeFactor??1),color,blast,shieldFactor,
+  const shot={...origin,kind,damage,r,color,blast,shieldFactor,
     hullBonus:spec.hullBonus,shieldBonus:spec.shieldBonus,age:0,friend:p===game.player,
     vx:Math.sin(angle)*speed+(inherit?p.vx:0),vz:Math.cos(angle)*speed+(inherit?p.vz:0),
     shooter:p.id??p.kind,time:game.time}
+  shot.life=shot.friend?life*(spec.rangeFactor??1):hostileLife(shot)
   // Only an aligned shot may use the picked panel. A lock acquired while
   // slewing belongs to guidance alone, never to impact or part selection.
   if(aim?.target){
     if(guided)shot.guidance={target:aim.target,local:aim.local&&{...aim.local}}
     if(!origin.tracking){shot.target=aim.target;shot.local=aim.local}
+  }else if(kind==='missile'&&shot.friend){
+    const target=nearestEnemy(game)
+    if(target)shot.guidance={target}
   }
   // A stabilizer tightens the impact pattern on the plate. It never
   // rotates the velocity away from the barrel.
@@ -99,20 +120,41 @@ function launch(game,p,origin,angle,spec,aim,flash=true){
   if(flash)game.emit('muzzle',shot)
 }
 
-// The burn adds acceleration to the launch platform's momentum. The motor
-// can turn faster than the velocity vector. A spent missile simply coasts.
+const missileRadius=7,missileTurn=3,missileAcceleration=21
+
+// Turn the flight path including the ship's launch momentum. Hold speed
+// through a wide bend and resume accelerating on the way out.
+function steerMissile(shot,target,goal,dt){
+  const speed=Math.hypot(shot.vx,shot.vz)
+  const course=speed?Math.atan2(shot.vx,shot.vz):shot.angle
+  const lead=Math.min(.5,distance(shot,goal)/Math.max(20,speed))
+  const desired=heading(shot,{x:goal.x+target.vx*lead,z:goal.z+target.vz*lead})
+  const delta=turn(course,desired)
+  const limit=Math.min(missileTurn,speed/missileRadius)*dt
+  const angle=course+clamp(delta,-limit,limit)
+  const turning=Math.abs(delta)>.4&&speed>=missileTurn*missileRadius
+  const next=turning?speed:speed+missileAcceleration*dt
+  // While strafing, ease the nose from the bore to the world-space course.
+  shot.angle+=clamp(turn(shot.angle,angle),-missileTurn*dt,missileTurn*dt)
+  shot.vx=Math.sin(angle)*next
+  shot.vz=Math.cos(angle)*next
+}
+
+// Turret missiles leave the tube straight. Micro-rockets keep their own
+// thrust steering and lock rules. Both coast once the motor burns out.
 export function guide(shot,dt){
   const fast=shot.kind==='swarm',{target,local}=shot.guidance??shot
   const burn=Math.min(dt,(fast?1.65:2.2)-shot.age)
   if(burn<=0)return
-  if(target?.hp>0){
+  if(target?.hp>0&&(fast||shot.age>=.1)){
     const goal=local?fromLocal(target,local):target
-    const t=clamp(distance(shot,goal)/(fast?36:30),.1,.75)
+    if(!fast)return steerMissile(shot,target,goal,burn)
+    const t=clamp(distance(shot,goal)/36,.1,.75)
     const desired=heading(shot,{x:goal.x+(target.vx-shot.vx)*t*.86,z:goal.z+(target.vz-shot.vz)*t*.86})
-    const limit=burn*(fast?6.4:4.1)
+    const limit=burn*6.4
     shot.angle+=clamp(turn(shot.angle,desired),-limit,limit)
   }
-  const acceleration=fast?34:21
+  const acceleration=fast?34:missileAcceleration
   shot.vx+=Math.sin(shot.angle)*acceleration*burn
   shot.vz+=Math.cos(shot.angle)*acceleration*burn
 }
@@ -136,8 +178,8 @@ export function hostileFire(game,e,dt,goal){
   for(const t of e.turrets)track(e,t,dt,goal,heavy?1.36:2.3)
   let fired=false
   for(const t of e.turrets){
-    if(!ready(e,t,spread)||e.gun||distance(e,game.player)>24)continue
-    launchTurret(game,e,t,spread,{...shot,life:2.53,recoil:.035})
+    if(!ready(e,t,spread)||e.gun)continue
+    launchTurret(game,e,t,spread,{...shot,recoil:.035})
     fired=true
   }
   if(!fired)return

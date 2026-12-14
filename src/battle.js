@@ -26,6 +26,13 @@ export function waveCount(count){
   return Math.ceil(count/WAVE_SIZE)
 }
 
+// Enemy shields take four fifths of the existing durability budget. Round
+// only the hull so the two pools still add up to the exact wave total.
+export function enemyDefense(total){
+  const hp=Math.round(total/5),shield=total-hp
+  return {hp,max:hp,shield,shieldMax:shield}
+}
+
 export function hull(kind,x,z,angle,loadout){
   const spec=kind==='player'&&shipSpec(loadout)
   const [scale,r,mass,hp]=spec?[.505*spec.scale,1.33*spec.scale,spec.mass,spec.hp]:kind==='heavy'?[.619,1.49,4,360]:[.459,.94,1.2,148]
@@ -130,12 +137,10 @@ export class Battle {
            ROCKS.every(r=>distance(r,{x,z})>r.r+2.28))break
       }
       const e=hull(kind,x,z,heading({x,z},p))
-      e.max*=1.5
-      e.hp=e.max
-      const heavy=kind==='heavy',shield=heavy?65:20
+      const total=e.max*1.5+(kind==='heavy'?65:20)
       // Stagger first volleys while the whole formation closes in.
-      Object.assign(e,{gun:2.74+i*4.5,spin:i%2===0?1:-1,phase:i*2.17,burst:0,
-        shield,shieldMax:shield,vx:Math.sin(e.angle)*1.7,vz:Math.cos(e.angle)*1.7})
+      Object.assign(e,enemyDefense(total),{gun:2.74+i*4.5,spin:i%2===0?1:-1,phase:i*2.17,burst:0,
+        vx:Math.sin(e.angle)*1.7,vz:Math.cos(e.angle)*1.7})
       this.enemies.push(e)
       this.emit('spawn',e)
     }

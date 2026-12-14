@@ -333,6 +333,7 @@ function bridge(b){
 // A long-armoured frigate, with spaced armour and open radiator galleries.
 function frigate(engine){
   const b=new Yard()
+  const wingtips=[]
   const chalk=0xd7d4c5, ochre=0xeb5a0a, trim=0x354454, lamp=[0xffde9b,1]
   const enamel=0x123451,band=0x082138
   b.shell(0,[[-6.29,.66,-.58,.21],[-5.35,1.04,-.75,.48],[-1.65,1.44,-.84,.59],[2.9,1.53,-.77,.73],[4.53,1.17,-.7,.5],[5,.7,-.5,.42]],iron,.34)
@@ -543,7 +544,9 @@ function frigate(engine){
     }
     box(2.974,1.453,4.818,.184,.081,.247,black)
     box(2.974,1.442,4.68,.196,.111,.056,titanium)
-    b.lamp(s*2.974,1.52,4.818,.139,0xff6909)
+    const tip=new T.Vector3(s*2.974,1.52,4.818)
+    wingtips.push(tip)
+    b.lamp(...tip,.139,0xff6909)
     box(2.133,1.007,2.135,.695,.067,.535,trim)
     for(let j=0;j<6;j++)box(2.134,1.047,1.944+j*.078,.556,.051,.035,j===0?ice:steel)
     for(const sign of [-1,1]){
@@ -576,7 +579,7 @@ function frigate(engine){
     b.lamp(s*.793,.623,-5.11,.049)
   }
   propulsion(b,'player',engine)
-  return b.finish()
+  return {...b.finish(),wingtips}
 }
 
 function hostileTurret(){

@@ -5,11 +5,11 @@ import {Effects} from '../src/effects.js'
 import {DamageNumbers,numberPosition,damageText,losses,rowAlpha} from '../src/damage-numbers.js'
 import {box,overlaps} from '../src/hud-layout.js'
 
-function fixture(){
+function fixture(count=null){
   const numbers=new DamageNumbers()
   const fx={numbers,marker:0,view:{center:{x:0,z:0}},impulse(){}}
   const emit=(name,event)=>Effects.prototype.emit.call(fx,name,event)
-  const game=new Battle(emit)
+  const game=new Battle(emit,false,undefined,count)
   const enemy=game.enemies[0]
   const hit=(damage,opts={})=>game.damage(enemy,{friend:true,x:enemy.x,z:enemy.z,damage,...opts})
   return {game,enemy,numbers,hit,emit}
@@ -30,7 +30,8 @@ test('impact uses the actual shield depletion and capped hull loss even during h
 })
 
 test('only player hits with positive damage make numbers, including splash on separate enemies',()=>{
-  const {game,enemy,numbers,hit}=fixture()
+  // The first two ships in this formation have enough hull for an 80-point hit.
+  const {game,enemy,numbers,hit}=fixture(10)
   game.damage(game.player,{x:0,z:2,damage:8,friend:false})
   hit(8,{friend:false})
   hit(0)
@@ -41,6 +42,7 @@ test('only player hits with positive damage make numbers, including splash on se
     game.damage(target,{friend:true,x:enemy.x,z:enemy.z,damage:80},target===enemy)
   }
   assert.deepEqual(numbers.items.map(n=>n.target),[enemy,other])
+  assert.ok(numbers.items.every(n=>n.loss===80))
   assert.ok(numbers.items.every(n=>n.heavy))
   numbers.update(1)
   assert.equal(numbers.items.length,2)

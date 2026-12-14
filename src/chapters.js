@@ -1,4 +1,4 @@
-import {Battle,hull,ROCKS,RADIUS} from './battle.js'
+import {Battle,hull,enemyDefense,ROCKS,RADIUS} from './battle.js'
 import {distance,heading,intercept} from './flight.js'
 import {configureRaider} from './patrol-combat.js'
 import {frames} from './patrol.js'
@@ -49,9 +49,9 @@ export function chapterShip(spec,room){
   const frame=frames[spec.classId]
   const e=configureRaider(hull(frame.kind,0,0,0),spec)
   const boss=!!spec.phases
-  e.hp=e.max=boss?spec.hp*2:Math.round(spec.hp*3*(1+.009*(room-1)))
-  e.shield=e.shieldMax=spec.shield
-  return Object.assign(e,{boss,superboss:boss&&room===ROOMS,
+  const base=boss?spec.hp*2:Math.round(spec.hp*3*(1+.009*(room-1)))
+  return Object.assign(e,enemyDefense(base+spec.shield),{boss,superboss:boss&&room===ROOMS,
+    shieldReserve:spec.shield,
     name:spec.name,xp:spec.xp,maneuver:spec.maneuver,range:spec.range})
 }
 

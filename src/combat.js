@@ -91,7 +91,7 @@ export function flight({controls,audio,cursor,opts,onEnd,onResult,onJump}){
     if(!game)return
     if(name==='clear')notice('Волна отражена',`Следующая волна ${game.wave+1} / ${game.waveCount}`)
     if(name==='support')notice('К противнику прибыло подкрепление')
-    if(name==='barrier')notice(`«${game.leaderName}» снова под щитом`)
+    if(name==='barrier')notice(`«${game.leaderName}» подзаряжает щит`)
     if(name==='surge')notice(`«${game.leaderName}» готовит новый залп`)
     const combined=name==='explosion'&&view.fire.explode(object)
     if(name==='blast'&&object.surface!=='ship'){
@@ -130,9 +130,13 @@ export function flight({controls,audio,cursor,opts,onEnd,onResult,onJump}){
     const set=(id,val)=>{const el=$('#'+id);if(el.textContent!==val)el.textContent=val}
     $('#commander').hidden=!(e?.hp>0)
     if(e?.hp>0){
-      $('#commander output').textContent=Math.ceil(e.hp+e.shield)
-      $('#boss-hull').style.transform=`scaleX(${e.hp/e.max})`
-      $('#boss-shield').style.transform=`scaleX(${e.shield/e.shieldMax})`
+      const total=e.max+e.shieldMax,hull=e.hp/total
+      set('boss-hull-value',String(Math.ceil(e.hp)))
+      set('boss-shield-value',String(Math.ceil(e.shield)))
+      $('#boss-hull').style.transform=`scaleX(${hull})`
+      $('#boss-shield').style.transform=`translateX(${100*hull}%) scaleX(${e.shield/total})`
+      const marks=$('#commander .phase-marks')
+      while(marks.childElementCount>game.phases.length)marks.firstElementChild.remove()
     }
     set('wave',game.free?'Свободный полёт':'Волна '+game.wave+' / '+game.waveCount)
     const targets=game.enemyCount===null?game.enemies.length:game.enemyCount-game.kills

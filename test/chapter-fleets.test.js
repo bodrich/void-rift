@@ -8,7 +8,8 @@ import {install} from '../src/equipment.js'
 import {patrolProjects,projectsByClass} from '../src/patrol-profiles.js'
 import {patrolHull} from '../src/hulls.js'
 import {frames} from '../src/patrol.js'
-import {RADIUS,distance,covers,fromLocal,intercept} from '../src/flight.js'
+import {batteries} from '../src/patrol-combat.js'
+import {RADIUS,distance,covers,fromLocal,intercept,surface} from '../src/flight.js'
 import {rayLimit} from '../src/arsenal.js'
 import {fitFleetShield,ripple} from '../src/shield.js'
 import {intelScreen} from '../src/chapter-intel.js'
@@ -63,6 +64,7 @@ test('each chapter has six local ship designs and five different bosses, with ma
 
 function noOverlap(b){
   for(const [i,e] of b.enemies.entries()){
+    assert.equal(e.max,Math.round((e.max+e.shieldMax)/5),e.projectId)
     assert.ok(Math.hypot(e.x,e.z)+e.extent<=RADIUS,e.projectId)
     assert.ok(distance(e,b.player)>e.extent+b.player.extent,e.projectId)
     for(const rock of b.rocks)assert.ok(distance(e,rock)>=e.extent+rock.r,e.projectId)
@@ -87,7 +89,7 @@ test('every wave spawns inside the arena, clear of obstacles and other ships',()
   }
 })
 
-test('campaign hulls match reconnaissance, and the damage tier changes after each boss',()=>{
+test('campaign shields and hulls match reconnaissance, with the same wave totals and damage tiers',()=>{
   const damage=[
     [.72,.98,1.24,1.48,1.72],
     [1.4,1.56,1.72,1.88,2],
@@ -98,10 +100,12 @@ test('campaign hulls match reconnaissance, and the damage tier changes after eac
       const b=arena(chapter,i+1),p=b.player
       for(const [j,code] of [...formation].entries()){
         const spec=code==='B'?map.bosses[(i+1)/GUARD_INTERVAL-1]:map.fleet[code]
-        const enemy=b.enemies[j]
-        assert.equal(enemy.hp,chapterShip(spec,i+1).max)
-        assert.equal(enemy.max,code==='B'?spec.hp*2:Math.round(spec.hp*3*(1+.009*i)))
-        assert.equal(enemy.shield,spec.shield)
+        const enemy=b.enemies[j],intel=chapterShip(spec,i+1)
+        const total=spec.shield+(code==='B'?spec.hp*2:Math.round(spec.hp*3*(1+.009*i)))
+        assert.equal(enemy.hp,Math.round(total/5))
+        assert.equal(enemy.shield,total-enemy.hp)
+        assert.deepEqual([enemy.max,enemy.shieldMax],[enemy.hp,enemy.shield])
+        assert.deepEqual([intel.max,intel.shield],[enemy.hp,enemy.shield])
       }
       b.damage(p,{kind:'pulse',x:p.x,z:p.z,damage:10,friend:false})
       assert.ok(Math.abs(p.max-p.hp-10*damage[chapter][Math.floor(i/GUARD_INTERVAL)])<1e-8)
@@ -126,6 +130,49 @@ test('the open loading frame, fork and twin hulls have physical gaps',()=>{
   assert.ok(intercept(nose,dx,dz,boss,.07)<45*unit)
 })
 
+test('every fleet can hit the opposite rim with both fixed guns and turrets',()=>{
+  const hits=new Set()
+  for(const [chapter,map] of CHAPTERS.entries())for(const spec of Object.values(map.fleet)){
+    const e=chapterShip(spec,1)
+    const b=arena(chapter,1,44,(name,event)=>{
+      if(name!=='impact')return
+      const {kind,mount}=event.shot
+      hits.add(mount==null?kind:e.turrets[mount].model)
+    })
+    Object.assign(b.player,{z:RADIUS,angle:Math.PI})
+    // Inherited retreat velocity must not shorten the projectile's reach.
+    Object.assign(e,{z:-RADIUS,vz:-4})
+    b.rocks=[{kind:'rock',x:0,z:0,r:4}]
+    const aim=surface(b.player,e)
+    assert.equal(batteries(b,e,.1,aim),false,e.projectId)
+    b.rocks=[]
+    assert.ok(batteries(b,e,.1,aim),e.projectId)
+    for(const s of b.shots){
+      assert.ok(Number.isFinite(s.life))
+      while(s.life>0)b.projectile(s,dt)
+    }
+    assert.ok(b.player.hp<b.player.max,e.projectId)
+  }
+  assert.deepEqual(hits,new Set(['pulse','gatling','cutter','flak','beam','plasma','bullet','laser','missile']))
+})
+
+test('a boss warns and fires across the entire arena, with cover stopping both',()=>{
+  for(const covered of [false,true]){
+    const b=arena(0,3),e=b.flagship
+    Object.assign(e,{x:0,z:-RADIUS,nextVolley:0})
+    Object.assign(b.player,{z:RADIUS})
+    b.rocks=covered?[{kind:'rock',x:0,z:0,r:3}]:[]
+    updateBoss(b,e,dt)
+    const {paths,start,duration}=e.volley
+    const center=paths.find(p=>p.angle===0)
+    assert.equal(center.z+center.range>0,!covered)
+    b.time=start+duration
+    updateBoss(b,e,dt)
+    for(const s of b.shots)b.projectile(s,s.life)
+    assert.equal(b.player.hp<b.player.max,!covered)
+  }
+})
+
 test('each phase advertises fixed, asteroid-clipped paths before firing',()=>{
   const patterns=new Set()
   for(const chapter of CHAPTERS.keys())for(const room of [3,6,9,12,15]){
@@ -133,8 +180,9 @@ test('each phase advertises fixed, asteroid-clipped paths before firing',()=>{
     const b=arena(chapter,room,33,name=>events.push(name)),e=b.flagship
     for(const phase of [null,...b.phases]){
       if(phase){
-        e.hp=e.max*phase.at
-        e.shield=0
+        const left=Math.floor((e.max+e.shieldMax)*phase.at)
+        e.hp=Math.min(e.max,left)
+        e.shield=left-e.hp
         b.step(dt)
         assert.equal(e.pattern,phase.pattern)
       }
@@ -143,7 +191,7 @@ test('each phase advertises fixed, asteroid-clipped paths before firing',()=>{
       updateBoss(b,e,dt)
       const {paths,start,duration}=e.volley
       assert.ok(paths.length>=2&&duration>=1,e.pattern)
-      for(const p of paths)assert.equal(p.range,rayLimit(b,p,p.angle,37,p.r*.4).range)
+      for(const p of paths)assert.equal(p.range,rayLimit(b,p,p.angle,2*RADIUS,p.r*.4).range)
       b.player.x+=.3
       b.time=start+duration-.01
       updateBoss(b,e,dt)
@@ -178,6 +226,20 @@ test('EMP interrupts a charging boss and prevents an invisible delayed volley',(
   updateBoss(b,e,dt)
   assert.equal(b.shots.length,0)
   assert.ok(e.nextVolley>0)
+})
+
+test('a stunned boss cannot recharge until EMP expires, then draws only its phase reserve',()=>{
+  const b=arena(1,3),e=b.flagship
+  b.damage(e,{kind:'emp',x:e.x,z:e.z,damage:4,friend:true})
+  for(let i=0;i<330;i++)b.step(dt)
+  assert.ok(e.disabled>0)
+  assert.equal(e.shield,0)
+  assert.equal(b.phases.length,1)
+  for(let i=0;i<10;i++)b.step(dt)
+  assert.equal(e.disabled,0)
+  assert.equal(e.hp,e.max-4)
+  assert.equal(e.shield,90)
+  assert.equal(b.phases.length,0)
 })
 
 test('the first boss improves the next expedition even after a loss, but its bonus card stays behind',()=>{
