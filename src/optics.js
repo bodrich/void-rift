@@ -225,14 +225,15 @@ export class Optics {
     }
     this.wake.w=0
     const src=driveLamp.driveSource.value,axis=driveLamp.exhaustAxis.value
-    if(view.reducedMotion||src.w<=0||p.thrust<=0&&!p.overdrive)return
+    const refraction=p.refraction??(p.overdrive?.79:p.thrust)
+    if(view.reducedMotion||src.w<=0||!refraction||refraction<0)return
     const len=3.17*view.hero.scale.z
     const stern=view.project(src.x,src.z,src.y)
     const engine=view.project(src.x+axis.x*len,src.z+axis.z*len,src.y+axis.y*len)
     if(stern.behind||engine.behind)return
     this.tailDepth.value=stern.depth+.16*len
     this.tail.set(stern.x/view.w,1-stern.y/view.h)
-    const force=Math.min(1,src.w)*Math.max(p.overdrive?.79:0,p.thrust)
+    const force=Math.min(1,src.w)*refraction
     this.wake.set(engine.x/view.w,1-engine.y/view.h,engine.px*len*1.28/view.h,force)
   }
   reset(){
@@ -266,6 +267,11 @@ export class Optics {
       contact:{value:this.contact},impact:{value:this.impact},
       frame:{value:this.frame.texture},pixel:{value:this.pixel},pulse:{value:this.pulse},wake:{value:this.wake},tail:{value:this.tail},clock:this.clock,angle:this.angle}
     const pass=fragmentShader=>new T.ShaderMaterial({vertexShader,fragmentShader,uniforms,depthTest:false,depthWrite:false})
+    this.blit=pass(`
+      uniform sampler2D frame;
+      void main(){
+        gl_FragColor=texelFetch(frame,ivec2(gl_FragCoord.xy),0);
+      }`)
     this.meter=pass(apertureMeter)
     this.exposure=pass(photometry)
     this.isolate=pass(isolate)
@@ -290,13 +296,12 @@ export class Optics {
     source.value=this.frame.texture
     if(!fx?.visible||!cam.isPerspectiveCamera||!fx.flares.visible&&!fx.blasts.children.some(m=>m.visible))return
     this.clipRange.set(cam.near,cam.far)
-    // Copy only on eventful frames. No full-screen blend, extra bloom
-    // chain or feedback loop between the colour and depth attachments.
-    r.setRenderTarget(null)
-    r.initRenderTarget(this.combined)
-    r.copyTextureToTexture(this.frame.texture,this.combined.texture)
+    // Resolve the scene, then sample colour and depth from a separate target.
+    // A texture copy here stalls the first hit on ANGLE/Metal.
     const mask=cam.layers.mask,clear=r.autoClear
     r.setRenderTarget(this.combined)
+    this.quad.material=this.blit
+    r.render(this.quad,this.camera)
     cam.layers.set(PARTICLE_LAYER)
     r.autoClear=false
     r.render(fx,cam)

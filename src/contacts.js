@@ -107,7 +107,7 @@ export function drawContacts(c,view,game,cursor,aim,dial){
   const {w,h}=view,p=game.player,main=p.primaries?.find(g=>g.lockTarget&&g.lock>0)??p.primary
   const selected=hoveredShip(aim,p,game.enemies)
   const font=clamp(Math.round(h*.019),12,20)
-  const occupied=[],visible=[],controls=[]
+  const occupied=[...(dial.occupied??[])],visible=[],controls=[]
   const obscured=[]
   const sign=dial.above?-1:1
   const avoid=[box(cursor.x,cursor.y,48,48),box(dial.x,dial.y,dial.size*.9,dial.size*.9)]
@@ -128,7 +128,10 @@ export function drawContacts(c,view,game,cursor,aim,dial){
     avoid.push(banner)
     controls.push(banner)
   }
-  dial.occupied=[...controls,box(dial.x,dial.y,dial.size*.90,dial.size*.90)]
+  // The dial supplies a *suggested* clear region for ship labels. On a
+  // small screen reserve the actual player mesh for damage readouts.
+  dial.occupied=[...controls,...(dial.occupied??[])]
+  if(view.hero?.visible)dial.occupied.push(hullBounds(view.hero,view.camera,w,h))
   for(const e of game.enemies){
     if(e.boss)continue
     const mesh=view.enemies.get(e)
@@ -138,7 +141,9 @@ export function drawContacts(c,view,game,cursor,aim,dial){
       if(game.sector&&Math.hypot(e.x-p.x,e.z-p.z)>31&&
          !['contact','chase'].includes(game.groupsById[e.group]?.state))continue
       const k=behind?-1:1
+      const count=occupied.length
       edgeArrow(c,(x-dial.x)*k,(y-dial.y)*k,w,h,dial.footer,occupied)
+      if(occupied.length>count)dial.occupied.push(occupied.at(-1))
       continue
     }
     if(!mesh&&!pixels)continue
@@ -146,6 +151,7 @@ export function drawContacts(c,view,game,cursor,aim,dial){
     const b=mesh?hullBounds(mesh,view.camera,w,h):{left:x-r,right:x+r,top:y-r,bottom:y+r,x,y}
     if(b.bottom>h-dial.footer)obscured.push(b)
     avoid.push(b)
+    dial.occupied.push(box(b.x,b.y,b.right-b.left+12,b.bottom-b.top+12))
     const focus=e===selected,locking=main.lockTarget===e&&main.lock>0
     visible.push({e,b,focus,locking})
   }
@@ -167,6 +173,7 @@ export function drawContacts(c,view,game,cursor,aim,dial){
     const color=focus?'#ffed99':'#ffb875'
     if(locking){
       const radius=Math.max(b.right-b.left,b.bottom-b.top)*.57+7
+      dial.occupied.push(box(b.x,b.y,2*radius+4,2*radius+4))
       c.beginPath();c.arc(b.x,b.y,radius,-Math.PI*.5,(main.lock*2-.5)*Math.PI)
       c.strokeStyle='#ffb967';c.lineWidth=2;c.stroke()
     }

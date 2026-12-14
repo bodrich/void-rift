@@ -101,7 +101,7 @@ const fragmentShader=`
     }
     // Avoid turning the whole nozzle into white when looking down the jet.
     float axial=1./(1.+pow(abs(ray.z),4.1)*(4.27+1.18*thrust));
-    gl_FragColor=vec4(light*axial*(.51+.37*thrust)*coverage,0.);
+    gl_FragColor=vec4(light*axial*(.51+.37*thrust)*smoothstep(.0,.54,power)*coverage,0.);
   }`
 
 export function exhaust(radius,tint,power=0){

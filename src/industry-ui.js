@@ -134,9 +134,9 @@ export class IndustryUI extends ConsolePanel{
     }
     this.handlers[cmd]?.()
   }
-  button(label,fn,style='',disabled=false){
+  button(label,fn,style='',disabled=false,icon=''){
     const cmd=String(this.handlers.push(fn)-1)
-    return btn(cmd,label,style,disabled)
+    return btn(cmd,label,style,disabled,icon)
   }
   select(key,entries){
     return '<select data-param="'+key+'">'+values(entries,(k,v)=>'<option value="'+esc(k)+'" '+(this[key]===k?'selected':'')+'>'+esc(v)+'</option>')+'</select>'
@@ -198,7 +198,7 @@ export class IndustryUI extends ConsolePanel{
       this.page.querySelector('button')?.focus()
       return
     }
-    const tabs=values(TABS,(k,label)=>b(label,()=>this.go(k),tab===k?'selected':''))
+    const tabs=values(TABS,(k,label)=>b(label,()=>this.go(k),tab===k?'selected':'',false,c.docked?k:''))
     this.root.dataset.tab=tab
     const html=this[tab]()
     let footer=''

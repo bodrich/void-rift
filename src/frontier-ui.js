@@ -32,7 +32,9 @@ export class FrontierUI extends ConsolePanel{
     this.$('h2').textContent=id+' · '+station.name
     this.$('header small').textContent=(ice?'Сольвейг · Фар / Лин':'Киноварь · Роса / разлом')+'  /  '+c.credits+' CR  /  '+freeSpace(c)+' мест'
     this.root.style.setProperty('--front',ice?'#7deaff':'#ff9768')
-    const tabs=Object.entries({expedition:'Экспедиция',market:'Рынок',local:'Маршруты'}).map(([key,label])=>btn('tab:'+key,label,this.tab===key?'selected':'')).join('')
+    const icons={expedition:'services',market:'market',local:'routes'}
+    const tabs=Object.entries({expedition:'Экспедиция',market:'Рынок',local:'Маршруты'})
+      .map(([key,label])=>btn('tab:'+key,label,this.tab===key?'selected':'',false,c.docked?icons[key]:'')).join('')
     const marker=frontierTarget(g),gate=g.points.find(p=>p.type==='gate')
     const body=ice?'Лига ледовых картографов. Сверьте три отражения на гранях Фара. Проведите исследователей по выбранному краю тени к «Спектру». Плата 120 CR и прогноз дрейфа.':
       'Артель лунных печей. Проведите груз до «Порога». В затишье проходите короткую дугу на первой половине 16-секундного цикла. Внешний путь ведёт через ферму охлаждения. Плата 140 CR и четыре дополнительных контейнера запчастей в ближайшую смену.'

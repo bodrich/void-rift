@@ -8,7 +8,9 @@ import {Wreckage} from './wreckage.js'
 import {toWorld} from './shield.js'
 import {Breakaway,partVector} from './breakaway.js'
 import {Streams} from './streams.js'
+import {muzzle} from './traverse.js'
 import {Impacts} from './impacts.js'
+import {beamPower,intensity,rocket as hasMotor,solid as isSolid,sampleTrail} from './afterglow.js'
 
 const beam=new T.PlaneGeometry(1,1)
 const ribbon=new T.PlaneGeometry(1,1,16,1)
@@ -53,35 +55,37 @@ const projectileVs=`
 const projectileFs=`
   varying vec2 coord;
   uniform vec3 tint;
-  uniform float charge,age,fade,solid;
+  uniform float charge,age,fade,solid,headPower,tailPower,trim,enemy,steady;
   varying float cap;
   void main(){
     float u=max(0.,coord.x), v=coord.y*2.-1.;
     float aa=clamp(fwidth(v)*.55,.012,.145);
     float r=length(vec2(v,min(0.,cap)*1.24));
     float t=age*21.;
+    float coverage=mix(headPower,tailPower,smoothstep(.0,.09,u));
+    coverage*=1.-smoothstep(.89,1.,u+trim*.89);
     if(solid>.5){
       float d=max(aa,.119);
       float hot=exp(-r*r/(d*d))*min(1.,.119/d);
       float haze=exp(-abs(v)*5.6);
       float tail=(1.-smoothstep(.11,1.,u))*(1.-fade);
-      float f=solid>1.5?.83+.24*sin(t*2.8+u*64.):1.;
+      float f=solid>1.5?.83+.19*(1.-steady)*sin(t*2.8+u*64.):1.;
       vec3 col=tint*(.59*haze+hot*1.42)*f+vec3(1.,.83,.56)*hot*exp(-u*8.);
-      gl_FragColor=vec4(col*tail,.45*haze*tail);
+      gl_FragColor=vec4(col*tail,.45*haze*tail)*coverage;
       return;
     }
     float head=exp(-u*8.);
-    float width=(.052+.033*head+.047*charge)*(1.-.64*u);
+    float width=(.048+(.035+.055*enemy)*head+.047*charge)*(1.-.72*u);
     float core=exp(-pow(r/max(aa,width),2.))*min(1.,width/aa);
     float wave=24.*u-t+sin(13.*u+t*.67)+.15*sin(93.*u-t);
     float knot=exp(-abs(u-.16-.047*sin(t)) *20.);
     float arc=exp(-abs(u-.36)*10.);
-    float flow=.49+.31*sin(73.*u+t*1.2)+.2*sin(137.*u-t*.93);
+    float flow=.49+(1.-steady)*(.31*sin(73.*u+t*1.2)+.2*sin(137.*u-t*.93));
     float flare=smoothstep(0.,.087,u)*(1.-u)*(.201+.41*charge);
     float bend=sin(wave)*flare;
     float strand=exp(-abs(v-bend)/max(.025,aa))
       +.62*exp(-abs(v+sin(wave*1.21-t)*flare)/max(.017,aa));
-    float ripple=.54+.46*sin(37.*u-t*3.+sin(t+u*23.)*2.);
+    float ripple=.54+.46*(1.-steady)*sin(37.*u-t*3.+sin(t+u*23.)*2.);
     vec3 hot=mix(tint,vec3(1.,1.,.98),.92);
     vec3 edge=mix(tint,vec3(.025,1.07,1.16),step(tint.r,.1)*.7);
     float tail=1.-smoothstep(.29,1.,u+fade*.69);
@@ -105,14 +109,14 @@ const projectileFs=`
     vec3 ion=mix(tint,vec3(.031,.086,1.31),.54*step(tint.r,.1));
     c+=ion*.53*exp(-r*r*25.)*(.58+.48*flow+.36*head);
     c+=tint*.43*exp(-r*r*8.-abs(u-.049)*18.);
-    gl_FragColor=vec4(c*trans,sheath*trans);
+    gl_FragColor=vec4(c*trans,sheath*trans)*coverage;
   }`
 // The charged shot has a molten core and two precessing arcs. A shared
 // spherical shell keeps the arcs attached as the camera orbits the battle.
 const coreShape=new T.SphereGeometry(.34,24,16)
 const coreFs=`
   varying vec3 n,viewN,toEye;
-  uniform float age;
+  uniform float age,headPower;
   void main(){
     vec3 d=normalize(n);
     float eye=max(0.,dot(normalize(viewN),normalize(toEye)));
@@ -123,50 +127,43 @@ const coreFs=`
     float core=smoothstep(.38,1.,eye);
     vec3 glow=vec3(1.32,.38,.025)*(core+.69*arc+.51*pow(max(0.,1.-eye),4.));
     glow+=vec3(1.,.86,.51)*core*core;
-    gl_FragColor=vec4(glow,1.);
+    gl_FragColor=vec4(glow*headPower,1.);
   }`
 
 // A dark metal silhouette inside the motor glow remains visible in close-ups.
 const rocketShape=new T.LatheGeometry([
   [0,-.28],[.077,-.28],[.068,-.22],[.087,-.15],[.087,.104],[.068,.177],[0,.328]
 ].map(([x,y])=>new T.Vector2(x,y)),12).rotateX(Math.PI/2)
-const rocketFinish=new T.ShaderMaterial({
+function rocketFinish(uniforms){return new T.ShaderMaterial({
+  transparent:true,depthWrite:false,uniforms:{headPower:uniforms.headPower,grenade:uniforms.grenade},
   vertexShader:energyVs,
   fragmentShader:`
+    uniform float headPower,grenade;
     varying vec3 n,viewN,toEye;
     void main(){
       float key=.31+.72*max(0.,dot(normalize(viewN),vec3(.5,.73,.46)));
       vec3 base=n.z>.2?vec3(.92,.26,.069):vec3(.59,.63,.71);
-      gl_FragColor=vec4(base*key,1.);
+      vec3 shell=vec3(.043,.055,.082)+vec3(1.61,.42,.06)*smoothstep(.67,.92,n.z);
+      gl_FragColor=vec4(mix(base*key,shell,grenade),headPower);
     }`
-})
-const history=new WeakMap()
-// Record the actual accelerated flight path, independently of the current
-// motor orientation. Photo renders do not advance or straighten the trail.
+})}
 function exhaustTrail(shot,path){
-  let track=history.get(shot)
-  if(!track){
-    track=[]
-    history.set(shot,track)
-  }
-  if(!track.length||shot.age>track[0].age){
-    track.unshift({x:shot.x,y:shot.height,z:shot.z,age:shot.age})
-    if(track.length>17)track.pop()
-  }
+  const track=shot.path??sampleTrail(shot)
   for(let i=0;i<17;i++)path[i].copy(track[Math.min(i,track.length-1)])
 }
-function tracer(map){
+function tracer(map=null){
   const m=new T.Mesh(ribbon,new T.ShaderMaterial({
     transparent:true,depthWrite:false,premultipliedAlpha:true,vertexShader:projectileVs,fragmentShader:projectileFs,
     side:T.DoubleSide,forceSinglePass:true,
     uniforms:{path:{value:Array.from({length:17},()=>new T.Vector3())},curved:{value:false},solid:{value:0},
+      headPower:{value:1},tailPower:{value:1},trim:{value:0},enemy:{value:0},steady:{value:0},grenade:{value:0},
       tint:{value:new T.Color()},velocity:{value:new T.Vector3()},width:{value:1},span:{value:2},lift:{value:0},charge:{value:0},fade:{value:0},age:{value:0}}
   }))
   const sprite=new T.Sprite(new T.SpriteMaterial({...add,map}))
   const core=new T.Mesh(coreShape,new T.ShaderMaterial({
-    ...add,vertexShader:energyVs,fragmentShader:coreFs,uniforms:{age:m.material.uniforms.age}
+    ...add,vertexShader:energyVs,fragmentShader:coreFs,uniforms:{age:m.material.uniforms.age,headPower:m.material.uniforms.headPower}
   }))
-  m.add(sprite,core,new T.Mesh(rocketShape,rocketFinish))
+  m.add(sprite,core,new T.Mesh(rocketShape,rocketFinish(m.material.uniforms)))
   m.frustumCulled=false
   return m
 }
@@ -193,7 +190,18 @@ const sparkVs=`
     }
     float t=phase;
     vec4 p=modelViewMatrix*vec4(launch.xyz,1.);
-    if(typeId>4.5){
+    if(typeId>7.5){
+      p.xyz+=mat3(modelViewMatrix)*travel.xyz*dt;
+      p.xy+=coord*(.118+.46*t);
+    }else if(typeId>6.5){
+      vec3 v=mat3(modelViewMatrix)*travel.xyz;
+      p.xyz+=v*dt;
+      vec2 dir=normalize(v.xy+vec2(.0001));
+      float width=max(.028,-p.z*.0017);
+      // Twelve milliseconds of the actual path, with a point at low speed.
+      p.xy+=v.xy*min(.012,dt)*(.5*coord.x-.5);
+      p.xy+=width*(dir*coord.x+vec2(dir.y,-dir.x)*coord.y);
+    }else if(typeId>4.5){
       vec3 v=mat3(modelViewMatrix)*travel.xyz;
       float d=exp(-dt*1.26);
       p.xyz+=v*(1.-d)/1.26;
@@ -246,7 +254,15 @@ const sparkFs=`
     if(gap<=0.)discard;
     float t=phase;
     vec3 color;
-    if(typeId>4.5){
+    if(typeId>7.5){
+      float r=dot(coord,coord);
+      color=shade*exp(-r*5.)*(1.-t)*(1.-t)*smoothstep(.0,.22,gap);
+    }else if(typeId>6.5){
+      float u=coord.x*.5+.5;
+      float thread=exp(-abs(coord.y)*1.8/max(.14,u));
+      color=mix(shade,vec3(2.1,1.9,1.62),smoothstep(.63,.91,u));
+      color*=thread*u*(1.-t*t)*(1.-smoothstep(.93,1.,u));
+    }else if(typeId>4.5){
       float r2=dot(coord,coord);
       float beat=.8+.18*sin(27.*t+shade.b*4.3);
       float core=exp(-r2*104.);
@@ -304,7 +320,7 @@ const sparkFs=`
     }
     // A hard contact core and sharply focused splinters survive the
     // fade. Wider dust and halo lobes disappear gently at the surface.
-    float soft=typeId>4.5?.29:typeId>3.5?.48:typeId>.5&&typeId<1.5?.27:0.;
+    float soft=typeId>6.5?0.:typeId>4.5?.29:typeId>3.5?.48:typeId>.5&&typeId<1.5?.27:0.;
     if(soft>0.)color*=mix(1.,smoothstep(0.,soft,gap),smoothstep(.036,.34,length(coord)));
     gl_FragColor=vec4(color,1.);
   }`
@@ -314,6 +330,7 @@ class Flares extends T.Mesh{
   first=0
   until=0
   dirty=false
+  reserved=new Float64Array(capacity)
   constructor(){
     const geo=new T.InstancedBufferGeometry()
     geo.setIndex(beam.index)
@@ -333,7 +350,19 @@ class Flares extends T.Mesh{
   }
   put(kind,time,p,tint,life,x,y=0,z=0){
     const {launch,travel,style}=this.geometry.attributes
-    const i=this.first
+    let i=this.first
+    // Both classes take a secondary slot first. A delayed particle already
+    // writes its attributes now, so it cannot borrow a still-visible flash.
+    const priority=kind===1||kind===4||kind===7
+    const now=Math.min(time,this.material.uniforms.time.value)
+    while(this.reserved[i]>now){
+      i=(i+1)%capacity
+      if(i===this.first){
+        if(!priority)return
+        break
+      }
+    }
+    this.reserved[i]=priority?time+life:0
     launch.setXYZW(i,p.x,p.height??.14,p.z,time)
     travel.setXYZW(i,x,y,z,life)
     style.setXYZW(i,...tint,kind)
@@ -360,6 +389,7 @@ class Flares extends T.Mesh{
   }
   reset(){
     this.until=this.first=this.geometry.instanceCount=0
+    if(this.dirty||this.visible)this.reserved.fill(0)
     this.visible=false
   }
   advance(time){
@@ -381,17 +411,19 @@ export class Ordnance extends T.Group {
   streams=new Streams()
   breakaway=new Breakaway()
   impacts=new Impacts()
+  ports=[]
   tails=[]
   tracers=[]
   shards=[]
   elapsed=0
+  blastKill=new WeakSet()
   constructor(tex){
     super()
     this.tex=tex
     this.cloud=new T.InstancedMesh(block,new T.MeshStandardMaterial({color:0xffffff,roughness:.64}),320)
     this.cloud.frustumCulled=false
     this.cloud.count=0
-    this.add(this.cloud,this.blasts,this.wreckage,this.flares,this.impacts.flakes,this.streams,this.breakaway)
+    this.add(this.cloud,this.blasts,this.wreckage,this.flares,this.impacts.flakes,this.impacts.cuts,this.streams,this.breakaway)
   }
   useDepth(optics){
     optics.particles=this
@@ -401,6 +433,10 @@ export class Ordnance extends T.Group {
     this.flares.layers.set(PARTICLE_LAYER)
   }
   clear(){
+    this.blastKill=new WeakSet()
+    this.traces?.clear()
+    this.traces=null
+    this.ports.length=0
     this.blasts.clearBursts()
     this.wreckage.reset()
     this.streams.update()
@@ -416,11 +452,20 @@ export class Ordnance extends T.Group {
     this.elapsed=0
   }
   emit(name,p){
-    const f=this.flares,t=this.elapsed
+    const f=this.flares,t=p.time??this.elapsed
+    this.impacts.camera=this.camera
+    this.impacts.viewportHeight=this.viewportHeight
+    this.impacts.reduced=this.reducedMotion
     switch(name){
       case 'boost':
         f.put(2,t,p,ice,.42,3.45)
         f.spray(t,p,27,ice,9.81,.53)
+        break
+      case 'patrol':
+        for(const ship of p.members??[]){
+          const dx=Math.sin(ship.angle),dz=Math.cos(ship.angle)
+          for(let i=0;i<4;i++)f.put(3,t,{x:ship.x-dx*i*.26,z:ship.z-dz*i*.26},ruby,.39-i*.06,-dx*3,.1,-dz*3)
+        }
         break
       case 'spawn':
         f.put(2,t,p,ruby,.58,3.85)
@@ -428,7 +473,8 @@ export class Ordnance extends T.Group {
         break
       case 'impact':
         // Both pilots and patrols use the actual contact on the same tick.
-        this.impacts.strike(p,f,this.blasts)
+        if(p.target.hp<=0&&(p.shot.blast||p.shot.kind==='plasma'))this.blastKill.add(p.target)
+        this.impacts.strike(p,f)
         break
       case 'module': {
         const {part,target}=p
@@ -436,40 +482,47 @@ export class Ordnance extends T.Group {
         if(source)this.breakaway.detach(target,part,source)
         const {x,y,z}=toWorld(target,partVector(part))
         const spot={x,height:y,z}
-        this.blasts.ignite(spot,part.type==='rcs'?.79:1.24,.62)
-        f.spray(t,spot,29,orange,10.3,.61)
-        f.put(4,t,spot,gold,.19,.82)
+        if(source)source.userData.socket={target,x:part.x,y:part.y,z:part.z,time:t}
+        if(!this.reducedMotion)f.spray(t,spot,11,orange,6.8,.33)
         break
       }
       case 'muzzle': {
         const heavy=['rail','grenade','plasma','emp'].includes(p.kind)
         const multiple=['flak','swarm','salvo','gatling','bullet'].includes(p.kind)
         const hue=p.color?new T.Color(p.color).toArray():p.friend?ice:ruby
-        const size=heavy?1.48:multiple?.51:p.friend?1.14:1.07
-        f.put(1,t,p,hue,multiple?.073:.134,size*1.32,size)
-        if(p.friend&&!multiple)f.put(4,t,p,hue,heavy?.18:.116,heavy?.95:.56)
-        f.spray(t,p,heavy?17:multiple?2:7,hue,heavy?12:8,.19,.94)
+        const size=heavy?1.22:p.kind==='flak'?1.12:multiple?.46:.73
+        f.put(1,t,p,hue,multiple?.057:.079,size*(p.kind==='flak'?1.97:1.23),size*.78)
+        if(heavy&&!this.reducedMotion)f.put(4,t,p,hue,.109,.73)
+        if(!this.reducedMotion)f.spray(t,p,heavy?6:multiple?1:3,hue,heavy?8:5,.11,.97)
+        const a=p.angle??Math.atan2(p.vx,p.vz)
+        this.ports.push({x:p.x-Math.sin(a)*.09,y:p.height??.41,z:p.z-Math.cos(a)*.09,
+          time:t,hue:p.friend&&p.mount!=null?ice:hue,friend:p.friend,shooter:p.shooter,mount:p.mount,port:p.port})
         break
       }
       case 'spark': {
-        const hue=p.friend?ice:ruby
-        f.put(1,t,p,hue,.154,1.32,.89)
-        f.spray(t,p,11,hue,7.1,.39,-.58)
-        f.spray(t,p,8,orange,8.1,.58,-.13)
+        if(p.surface==='rock')this.impacts.stone(p,this.rockFor?.(p.rockId,p.rock),f)
+        else if(p.surface==='signal'){
+          f.put(2,t,p,ruby,.19,1.31)
+          if(!p.blast)f.put(1,t,p,ice,.086,.79,.65)
+        }
         break
       }
-      case 'collision':
-        f.spray(t,p,24,orange,7.21,.62)
+      case 'scrape':
+        if(!this.reducedMotion)for(let i=0;i<5;i++)
+          f.put(3,t,p,i?orange:gold,.065+i*.022,p.vx*(1-i*.08),.18+i*.32,p.vz*(1-i*.08))
         break
-      case 'blast':
-      case 'explosion': {
-        const blast=name==='blast'
-        const small=blast&&p.blast<=2.6
-        const size=blast?(p.blast||5.66):p.kind==='scout'?5.11:7.05
-        f.put(2,t,p,blast?[.74,.367,.106]:[.068,.129,.33],.55,size*1.13)
-        f.put(1,t,p,orange,blast?.29:.147,size*1.19,size*.288)
-        if(blast)f.spray(t,p,small?12:38,orange,size*2.31,.74)
-        f.spray(t+.065,p,blast?14:11,gold,size*1.92,.975)
+      case 'collision':
+        f.spray(t,p,this.reducedMotion?3:14,orange,5.48,.28)
+        break
+      case 'blast': {
+        if(p.surface==='rock')this.impacts.stone(p,this.rockFor?.(p.rockId,p.rock),f)
+        const size=p.blast||5.66
+        f.put(2,t,p,[.74,.367,.106],.55,size*1.13)
+        f.put(1,t,p,orange,.29,size*1.19,size*.288)
+        if(!this.reducedMotion){
+          f.spray(t,p,size<=2.6?12:38,orange,size*2.31,.74)
+          f.spray(t+.065,p,gold,size*1.92,.975)
+        }
         break
       }
     }
@@ -479,14 +532,20 @@ export class Ordnance extends T.Group {
     illumination.flashPoint.value.set(v.x,.47,v.z)
   }
   explode(v){
-    rupture(v,this)
-    this.flash(v,1.67)
-    for(let i=0;i<21;i++){
+    const blast=this.blastKill.delete(v)
+    const q=new T.Vector3(v.x,0,v.z)
+    const px=this.camera?(this.viewportHeight??720)*this.camera.projectionMatrix.elements[5]*
+      (v.extent??2)/Math.max(.1,q.distanceTo(this.camera.position)):32
+    const detail=T.MathUtils.smoothstep(px,12,32)*(rayState.tracing.value&&!this.reducedMotion?1:.25)
+    const contact=rupture(v,this,blast,detail)
+    if(!blast)this.flash(contact,1.31)
+    for(let i=0;i<21*detail;i++){
       const a=Math.random()*Math.PI*2,s=.34+Math.random()*3.5
       if(this.shards.length>=320)this.shards.shift()
       this.shards.push({x:v.x,y:0,z:v.z,vx:Math.sin(a)*s+v.vx*.66,vz:Math.cos(a)*s+v.vz*.66,
         vy:Math.random()*4-2,size:Math.random()**2*.16+.03,ttl:2.6+Math.random()*3,age:0,spin:a})
     }
+    return blast
   }
   update(game){
     const dt=game.time+game.resultTime-this.elapsed
@@ -494,7 +553,19 @@ export class Ordnance extends T.Group {
     this.visible=true
     this.blasts.advance(dt)
     this.wreckage.update(dt)
-    this.streams.update(game.beams)
+    this.traces=game.traces
+    const beams=[...(game.beams??[])]
+    if(this.traces){
+      if(this.camera&&!this.traces.visible){
+        const q=new T.Vector3()
+        this.traces.visible=b=>{
+          q.set(b.x,b.height??.41,b.z).project(this.camera)
+          return Math.max(Math.abs(q.x),Math.abs(q.y),Math.abs(q.z))<=1.05
+        }
+      }
+      for(const b of this.traces.beams.values())if(b.released!==undefined)beams.push(b)
+    }
+    this.streams.update(beams,this.elapsed)
     this.breakaway.update(dt)
     this.flares.advance(this.elapsed)
     illumination.heat.value*=Math.exp(-dt*5.9)
@@ -519,34 +590,55 @@ export class Ordnance extends T.Group {
     const shades=rayState.lightTint.value
     for(const color of shades)color.setHex(0)
     this.tails.length=0
-    let count=this.impacts.advance(this.elapsed,lamps,this.tails)
+    let count=this.impacts.advance(this.elapsed,lamps,this.tails,shades,game.beams)
+    for(let i=this.ports.length-1;i>=0;i--){
+      const p=this.ports[i],age=this.elapsed-p.time
+      if(age>=.078){this.ports.splice(i,1);continue}
+      if(count>=lamps.length-2)continue
+      // The flash stays at release. Only the rim reflection follows the
+      // recoiling bore, even after the turret selects its next port.
+      if(p.mount!=null&&age>1e-9){
+        const owner=p.friend?game.player:p.shooter&&game.enemies?.find(e=>e.id===p.shooter)
+        if(owner){
+          const t=owner.turrets?.[p.mount]
+          if(!owner.hp||owner.disabled||!t?.hp||!t.rig?.ports[p.port])continue
+          const q=muzzle(owner,t,0,p.port)
+          p.x=q.x-Math.sin(q.angle)*.09;p.y=q.height;p.z=q.z-Math.cos(q.angle)*.09
+        }
+      }
+      shades[count].setRGB(...p.hue)
+      lamps[count++].set(p.x,p.y,p.z,.95*(1-age/.078)**2)
+    }
     // Temporarily lend the brightest burning compartments a light. Protect
     // two slots for live projectiles even during simultaneous detonations.
     for(const burst of this.blasts.children){
       const b=burst.userData
-      if(!burst.visible||b.scale<2.4||b.age>.57||count>=lamps.length-2)continue
+      if(!burst.visible||(!b.main&&b.scale<2.4)||b.age>.57||count>=lamps.length-2)continue
       const p=burst.position
       lamps[count++].set(p.x,p.y+.59,p.z,1.+b.scale*(1.-b.age/.57)*1.77)
     }
-    for(const b of game.beams||[]){
-      if(count>=lamps.length-1)break
+    for(const b of beams){
+      if(count>=lamps.length)break
+      const level=beamPower(b,this.elapsed)*(b.power??1)
       shades[count].setHex(b.color)
-      lamps[count++].set(b.x,b.height,b.z,.89)
+      lamps[count++].set(b.x,b.height,b.z,.89*level)
+      if(count>=lamps.length||b.surface==='free'||b.surface==='barrier'||b.surface==='rock')continue
       shades[count].setHex(b.color)
-      lamps[count++].set(b.endX,b.endHeight,b.endZ,.96)
+      lamps[count++].set(b.endX,b.endHeight,b.endZ,.96*level)
     }
     for(let i=count;i<lamps.length;i++){
       const v=lamps[i]
       const b=game.shots[game.shots.length-1-i+count]
       if(b){
-        v.set(b.x,b.height,b.z,b.kind==='plasma'?2.48:b.friend?.97:-.86)
+        const k=intensity(b,this.elapsed).light
+        v.set(b.x,b.height??.41,b.z,b.kind==='plasma'&&k>0?1+1.48*k:(b.friend?.97:-.86)*k)
         if(b.color)shades[i].setHex(b.color)
       }
       else v.w=0
     }
-    const n=game.shots.length
-    for(let i=0;i<Math.max(n+this.tails.length,this.tracers.length);i++){
-      const b=i<n?game.shots[i]:this.tails[i-n]
+    const n=game.shots.length,end=n+this.tails.length,misses=this.traces?.misses??[]
+    for(let i=0;i<Math.max(end+misses.length,this.tracers.length);i++){
+      const b=i<n?game.shots[i]:i<end?this.tails[i-n]:misses[i-end]
       if(!b){this.tracers[i].visible=false;continue}
       if(!this.tracers[i]){
         this.tracers[i]=tracer(this.tex)
@@ -554,26 +646,33 @@ export class Ordnance extends T.Group {
       }
       const m=this.tracers[i],u=m.material.uniforms,tip=m.children[0]
       m.visible=true
-      m.position.set(b.x,b.height,b.z)
+      m.position.set(b.x,b.height??.41,b.z)
       const heavy=b.kind==='heavy',special=b.kind==='plasma'
-      const solid=['gatling','flak','bullet','grenade'].includes(b.kind)
-      const rocket=['salvo','swarm','missile'].includes(b.kind)
+      const solid=isSolid(b.kind),rocket=hasMotor(b.kind),grenade=b.kind==='grenade'
+      const level=intensity(b,this.elapsed)
+      u.headPower.value=level.head
+      u.tailPower.value=level.tail
+      u.trim.value=level.trim
+      u.enemy.value=Number(!b.friend)
+      u.steady.value=Number(!!this.reducedMotion)
+      u.grenade.value=Number(grenade)
       const missile=m.children[2]
-      missile.visible=rocket&&!b.contact
-      u.curved.value=missile.visible
+      missile.visible=(rocket||grenade)&&!b.contact&&level.head>0
+      u.curved.value=rocket&&!b.contact
       u.solid.value=rocket?2:solid?1:0
+      if(u.curved.value)exhaustTrail(b,u.path.value)
       if(missile.visible){
         const pitch=-Math.atan2(b.vy??0,Math.hypot(b.vx,b.vz))
         missile.rotation.set(pitch,b.angle??Math.atan2(b.vx,b.vz),0,'YXZ')
-        missile.scale.setScalar(b.kind==='swarm'?.69:1)
-        exhaustTrail(b,u.path.value)
+        if(grenade)missile.scale.set(2.21,2.21,.76)
+        else missile.scale.setScalar(b.kind==='swarm'?.69:1)
       }
       const span=Math.min(Math.hypot(b.vx,b.vy??0,b.vz)*b.age,solid?2.39:special?6.7:heavy?3.2:b.friend?6.41:2.64)
       u.velocity.value.set(b.vx,b.vy??0,b.vz).normalize().multiplyScalar(span)
       if(b.contact)u.velocity.value.add(m.position).sub(b.contact)
       if(b.color)u.tint.value.setHex(b.color).multiplyScalar(solid?.92:1.24)
       else u.tint.value.setRGB(...(special?[1,.28,.024]:b.friend?[.033,.209,1.81]:[1,.042,.084]))
-      m.children[1].visible=special&&!b.contact
+      m.children[1].visible=special&&!b.contact&&level.head>0
       u.charge.value=special?1:heavy?.46:0
       u.age.value=b.age+(b.fade||0)*.134
       u.fade.value=b.fade||0
@@ -582,7 +681,8 @@ export class Ordnance extends T.Group {
       u.span.value=u.velocity.value.length()
       if(u.span.value<.001)u.velocity.value.set(0,0,1)
       tip.material.color.setHex(b.color??(special?0xff9120:b.friend?0x567aff:0xff3734))
-      tip.material.opacity=b.contact?0:special?.78:1
+      tip.material.opacity=b.contact?0:(special?.78:grenade?.38:1)*level.head
+      tip.visible=tip.material.opacity>0
       tip.scale.setScalar(solid?.89:rocket?1.21:special?3.21:heavy?1.95:b.friend?1.43:1.05)
     }
   }

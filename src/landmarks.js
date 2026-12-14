@@ -71,10 +71,12 @@ export function cladding(clock,port=false){
           float id=fract(dot(floor(panel),vec2(.293,.716)));
           float cell=1.-smoothstep(.19,.29+fw.x,abs(fract(q.x*6.)-.5));
           float row=1.-smoothstep(.036,.064+fw.y,abs(q.y-.64));
-          float cabin=step(.777,id)*step(.128,q.x)*step(q.x,.868)*row*cell;
+          float block=fract(dot(floor(panel/vec2(4.,2.)),vec2(.583,.317)));
+          float shift=.68+.32*smoothstep(-.6,.6,sin(clock*.43+block*29.));
+          float cabin=step(.724,block)*shift*step(.128,q.x)*step(q.x,.868)*row*cell;
           col+=coat.rgb*(.071+.164*tile.b)*max(.22,n.y);
           col*=mix(1.,(.52+.57*seam.x*seam.y)*(.68+.44*id),fine);
-          col+=fine*(raised*.18*planetBounce()+cabin*(id>.918?vec3(.94,.48,.17):vec3(.17,.71,.94)));
+          col+=fine*(raised*.18*planetBounce()+cabin*(block>.918?vec3(.94,.48,.17):vec3(.17,.71,.94)));
         }else if(coat.w>6.5){
           // Finite overhang on the innermost cowl shades part of the throat.
           vec2 edge=p.xz+normalize(sun.xz)*.81;

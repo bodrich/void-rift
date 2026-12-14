@@ -45,6 +45,7 @@ import {Effects} from './effects.js'
 import {rayState} from './rays.js'
 import {Sound} from './sound.js'
 import {lighting} from './lighting.js'
+import './station.css'
 
 const $=selector=>document.querySelector(selector)
 const button=action=>$('[data-action="'+action+'"]')
@@ -165,6 +166,7 @@ function manoeuvre(mode){
     if(c.port==='B2'&&!c.life.next)c.life.next=game.time+180
     radio.depart(game)
     game.campaign.docked=false
+    delete document.body.dataset.station
     view.equip(game.player.loadout)
     view.inspect(null)
   }
@@ -372,9 +374,15 @@ function back(){
   else closePanel()
 }
 function openDock(c){
+  document.body.dataset.station=c.port
   if(c.port==='B2')hangar.show(true,c)
   else if(game.remote)frontier.show(game,c.port)
   else industry.show(game,c.port,'services')
+}
+let transitTimer
+function endTransit(){
+  clearTimeout(transitTimer)
+  document.body.classList.remove('gate-transit')
 }
 function jumpSystem(address){
   const before=profiles.pending
@@ -389,11 +397,12 @@ function jumpSystem(address){
   notice(systemName(address),'Переход завершён · обратный путь бесплатный')
   if(!view.reducedMotion){
     document.body.classList.add('gate-transit')
-    setTimeout(()=>document.body.classList.remove('gate-transit'),1400)
+    transitTimer=setTimeout(endTransit,1400)
   }
   return ''
 }
 function changeScreen(next,mode,skipSave=false){
+  endTransit()
   if(game?.sector&&!skipSave)save()
   if(chart.open)chart.close()
   if(industry.open)industry.close()
@@ -403,6 +412,7 @@ function changeScreen(next,mode,skipSave=false){
   instruments.reset()
   $('#hazard').hidden=true
   delete document.body.dataset.system
+  delete document.body.dataset.station
   move=null;prediction=null;rewards=[];dirty=false
   resetInput()
   closePanel()
@@ -543,6 +553,7 @@ function action(name){
 }
 function event(name,object,value){
   if(game?.sector){
+    miningView?.event(name,object,game.time)
     if(name==='puzzle'){pendingArchive=object;return}
     if(['defeat','archive'].includes(name)){
       const reward=game.mining.reward(name,object)
@@ -568,17 +579,17 @@ function event(name,object,value){
       $('#notice').dataset.kind='signal'
     }
   }
-  if(name==='explosion')view.fire.explode(object)
+  const combined=name==='explosion'&&view.fire.explode(object)
   if(name==='blast'){
     const scale=Math.min(1,(object.blast??4)/4)
     view.fire.flash(object,1.37*scale)
     view.fire.blasts.ignite({x:object.x,z:object.z},1.69*scale,.75*Math.sqrt(scale))
     view.optics.shock(object,.67*scale)
   }
-  if(name==='explosion')view.optics.shock(object,1)
+  if(name==='explosion'&&!combined)view.optics.shock(object,1)
   if(name==='plasma')view.fire.flash(object,.57)
   view.fire.emit(name,object)
-  fx.emit(name,object)
+  if(!combined)fx.emit(name,object)
   if(name==='impact'){
     if(object.target===game.player){instruments.impact(object);disengage(game,'Попадание');radio.silence(.9)}
     const {x,z}=object.target
@@ -646,6 +657,7 @@ function drawHud(){
   fx.draw(game,cursor,layout,!!move)
   if(!fx.hideUI&&!move)instruments.draw(game,view,fx.ctx,layout,opts.damage)
   if(game.sector)navigation(p,layout)
+  if(layout.contacts)fx.numbers.draw(fx.ctx,view,layout,layout.contacts,cursor)
   bar('drive',p.boost/p.boostMax)
   set('velocity',String(Math.round(Math.hypot(p.vx,p.vz)*20)).padStart(3,'0'))
   set('azimuth',String((Math.round(180-p.angle*180/Math.PI)%360+360)%360).padStart(3,'0')+'°')
@@ -666,8 +678,8 @@ function refreshBindings(){
   const label=controls.label
   button('chart').querySelector('kbd').textContent=label('map')
   button('pause').querySelector('kbd').textContent=label('pause')
-  button('hold').textContent='Трюм · '+label('cargo')
-  button('journal').textContent='Журнал · '+label('map')
+  button('hold').querySelector('kbd').textContent=label('cargo')
+  button('journal').querySelector('kbd').textContent=label('map')
   hangar.key=label
   $('#chart-close kbd').textContent=label('map')
   $('.boost').firstChild.textContent=label('boost')+' · Форсаж'
@@ -977,6 +989,7 @@ function fly(dt) {
   while(dt>0){
     const step=Math.min(dt,1/120)
     actual=game.sector?assist(game,input):input
+    fx.update(step)
     game.step(step,actual)
     if(game.sector&&!game.end){
       questStep(game,step,actual)
@@ -990,7 +1003,6 @@ function fly(dt) {
     input.interact=controls.held('interact')
     input.fire=controls.held('fire')
     input.alt=controls.held('alt')
-    fx.update(step)
     dt-=step
     if(pendingArchive)break
   }

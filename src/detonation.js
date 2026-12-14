@@ -140,6 +140,16 @@ const sphere=new T.SphereGeometry(1,32,22)
 export class Detonations extends T.Group{
   index=0
   ignite(location,scale,life,delay=0){
+    // Keep the primary vent until its hot phase has passed.
+    if(this.children.length>=38){
+      let importance=Infinity
+      for(let i=0;i<this.children.length;i++){
+        const d=this.children[i].userData
+        const score=d.active?d.scale*(1-d.age)*(d.main?4:1):0
+        if(score<importance){this.index=i;importance=score}
+      }
+      if(importance>scale&&!location.main&&delay>0)return
+    }
     let m=this.children[this.index]
     if(!m){
       m=new T.Mesh(sphere,new T.ShaderMaterial({
@@ -152,7 +162,7 @@ export class Detonations extends T.Group{
     }
     this.index=(this.index+1)%38
     m.position.set(location.x,location.height??.14,location.z)
-    m.userData={age:-delay/life,scale,life,vy:location.vy||0,vx:(location.vx||0)*.29,vz:(location.vz||0)*.29,active:true}
+    m.userData={main:location.main,age:-delay/life,scale,life,vy:location.vy||0,vx:(location.vx||0)*.29,vz:(location.vz||0)*.29,active:true}
     const axis=m.material.uniforms.axis.value
     if(location.jet)axis.copy(location.jet)
     else axis.set(0,0,0)

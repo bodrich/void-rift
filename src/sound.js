@@ -414,7 +414,7 @@ export class Sound {
   }
   tick(flying,p,game,bearing=0,docked=false){
     if(this.ctx?.state!=='running')return
-    const thrust=p?Math.abs(p.thrust)+Math.abs(p.lateral)*.28+Math.abs(p.torque)*.15:0
+    const thrust=p?Math.max(Math.abs(p.thrust),(p.feed??0)*.52)+Math.abs(p.lateral)*.28+Math.abs(p.torque)*.15:0
     const speed=p?Math.hypot(p.vx,p.vz):0
     const drive=!!(flying&&p?.hp>0)
     const boost=Number(!!p?.overdrive)

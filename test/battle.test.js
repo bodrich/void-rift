@@ -208,3 +208,105 @@ test('a plasma blast identifies just one direct contact for the beam',()=>{
   assert.deepEqual(hits.map(h=>h.direct),[true,false])
   assert.ok(hits.every(h=>h.broken))
 })
+
+test('43 | exit from boost keeps forward feed and never lights a brake valve',()=>{
+  for(const rate of [60,120]){
+    const g=free(),p=g.player
+    // Start farther back so the arena rim does not interfere with the run.
+    Object.assign(p,{x:0,z:-35,angle:0})
+    const order=(seconds,input)=>{
+      for(let i=0;i<Math.round(seconds*rate);i++)g.pilot(1/rate,input)
+    }
+    const w={throttle:1}
+    order(3,w);close(speed(p),7.55);close(p.flame,1.15)
+    order(1.5,{boost:true});close(speed(p),12.2);close(p.flame,2.1)
+    close(p.emission,1);close(p.refraction,.79)
+    const start=p.z
+    for(let i=1;i<=3.2*rate;i++){
+      const before=p.vz
+      g.pilot(1/rate,w)
+      assert.ok(p.vz<=before+1e-8&&p.vz>=7.55-1e-8)
+      assert.ok(p.rcs.filter(j=>j.dz).every(j=>j.power===0))
+      if(i===rate*.2)close(p.vz,11.74)
+      if(i===rate)close(p.vz,9.90)
+    }
+    close(p.vz,7.55,.02);close(p.flame,1.15)
+    close(p.emission,.42);close(p.refraction,.16)
+    close(p.z-start,28.98,.06)
+  }
+})
+
+test('43 | exhausted Shift stays latched off, throttle release stops the wake on this step',()=>{
+  for(const throttle of [0,1]){
+    const b=free(),p=b.player
+    Object.assign(p,{vx:0,vz:12.2,angle:0,boost:.15})
+    for(let i=0;i<18;i++)b.pilot(1/120,{boost:true,throttle})
+    assert.equal(p.boost,0);assert.equal(p.overdrive,false)
+    close(p.emission,.42*throttle);close(p.refraction,.16*throttle)
+    for(let i=0;i<30;i++)b.pilot(1/120,{boost:true,throttle})
+    assert.equal(p.boost,0);close(p.flame,1.15*throttle)
+    const v=p.vz
+    for(let i=0;i<20;i++)b.pilot(1/120,{throttle:i%2})
+    assert.ok(p.vz<v&&p.boost>0)
+    b.pilot(1/120,{boost:true})
+    assert.ok(!p.overdrive)
+    b.pilot(.04,{})
+    b.pilot(1/120,{boost:true,throttle:-1})
+    assert.ok(p.overdrive)
+    b.pilot(1/120,{boost:true,brake:true})
+    assert.ok(!p.overdrive&&p.flame===0)
+    assert.ok(p.rcs.filter(q=>q.dz).every(q=>q.power>0))
+  }
+})
+
+test('47 · last legal segment includes its endpoint on both sides and with a range modifier',()=>{
+  const dt=1/120
+  for(const friend of [true,false])for(const scale of [1,1.15])for(const blast of [0,2]){
+    for(const surface of ['rock','barrier','ship'])for(const offset of [-.01,0,.01]){
+      const events=[]
+      const g=new Battle((type,data)=>events.push({type,data}),true)
+      g.pilot=g.separate=g.attackAll=()=>{}
+      const b={x:0,z:0,vx:67,vz:0,height:.31,kind:blast?'grenade':'pulse',
+        friend,r:.12,age:0,life:.48*scale,damage:12,blast}
+      const stop=b.life*67
+      const x=stop+offset+1+b.r*(surface==='ship'?1:.4)
+      const target=friend?{...g.player}:g.player
+      Object.assign(target,{x,z:0,angle:0,parts:[],sections:[[0,1]]})
+      if(surface==='ship'){
+        if(friend)g.enemies=[target]
+        g.obstacles=()=>[]
+      }else{
+        target.z=20
+        g.obstacles=()=>[{kind:'rock',id:'r',x,z:0,r:1,safe:surface==='barrier'}]
+      }
+      g.shots=[b]
+      while(g.shots.length)g.step(dt)
+      close(b.x,stop+Math.min(0,offset))
+      const types=events.map(e=>e.type)
+      assert.equal(g.traces.misses.length,Number(offset>0))
+      if(offset>0||surface==='barrier')assert.deepEqual(types,[])
+      else{
+        assert.equal(types.filter(t=>t==='blast').length,Number(!!blast))
+        assert.equal(types.filter(t=>t==='impact').length,Number(surface==='ship'))
+        assert.equal(types.filter(t=>t==='spark').length,Number(!blast&&surface==='rock'))
+      }
+    }
+  }
+})
+
+test('47 · simulation time accounts for the unused fraction of the last step without a damage event',()=>{
+  const g=new Battle(()=>assert.fail('a miss must be silent'),true)
+  g.obstacles=()=>[]
+  const b={kind:'pulse',x:0,z:0,vx:67,vz:0,life:.48,age:0,friend:true,r:.12,damage:8.5}
+  g.shots.push(b)
+  for(let i=0;i<57;i++)g.step(1/120)
+  close(b.x,31.825);close(b.life,.005)
+  g.step(1/120)
+  assert.equal(g.shots.length,0)
+  const [m]=g.traces.misses
+  close(m.x,32.16);close(m.stopped,.48)
+  close(g.time-m.stopped,1/300)
+  for(const key of ['life','r','damage','local','target','guidance','blast'])assert.ok(!(key in m))
+  g.step(.66-g.time)
+  assert.deepEqual(g.traces.misses,[])
+})

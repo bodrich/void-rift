@@ -91,6 +91,7 @@ export function withdraw(game,won=false){
     game.boss=null
   }
   game.shots=game.shots.filter(b=>!b.signal)
+  game.traces?.cancelSignal()
   log.active=null
   game.emit('tactical',{title:won?'Сигнал погашен':'Связь прекращена',
     detail:spec.name+(won?(s.practice?' · Учебная запись':' · +'+spec.reward+' CR'):' · Выплат нет')})
@@ -111,6 +112,20 @@ export function gapAngle(s){
 export const isOpen=(s,p)=>!!s.window||s.id===1&&s.phase===3&&s.clock>=2||
   s.id===0&&s.phase===3&&s.clock>=2&&Math.abs(turn(gapAngle(s),heading(s,p)))<1.28
 export const stonePositions=s=>[0,1,2].map(i=>polar(s,sectorAngle(s,i),s.radius*.69))
+
+// The scanner and its visible strip must use the same angular aperture.
+export function scanPath(s,p){
+  const d=distance(s,p),angle=heading(s,p)
+  const shield=s.radius*.69*Math.sin(.29)
+  if(d>s.radius*.65)for(const rock of stonePositions(s)){
+    const offset=turn(heading(s,rock),angle)
+    if(Math.abs(offset)>=.29)continue
+    const side=s.radius*.69*Math.sin(offset)
+    const reach=s.radius*.69*Math.cos(offset)-Math.sqrt(Math.max(0,shield**2-side**2))
+    return {angle,length:Math.min(d,reach),rock,shield}
+  }
+  return {angle,length:d}
+}
 
 function nextPhase(game,s){
   s.phase++
@@ -144,9 +159,7 @@ function updateShield(game,s,dt){
       s.aligned=false
     }
   }
-  if(s.id===1&&s.clock%5<dt&&distance(s,p)>s.radius*.65){
-    if(stonePositions(s).some(r=>Math.abs(turn(heading(s,r),heading(s,p)))<.29))s.window=6
-  }
+  if(s.id===1&&s.clock%5<dt&&scanPath(s,p).rock)s.window=6
 }
 function volley(game,s,e){
   const wave=s.id===2?3:s.id===1?5:3
@@ -215,8 +228,9 @@ export function hitSignal(game,e,shot,direct=true){
   amount=Math.min(amount,s.hp)
   e.hp=s.hp-=amount
   e.flash=.19
-  game.emit('spark',shot)
-  if(amount>0)game.emit('signalImpact',{shot,target:e,loss:amount})
+  const eventId=++game.impactId,time=game.time
+  game.emit('spark',{...shot,surface:'signal',signalId:e.id,time,eventId})
+  if(amount>0)game.emit('signalImpact',{shot,target:e,loss:amount,time,eventId})
   if(!s.hp){
     game.emit('blast',{...e,height:.4,r:5,kind:'plasma'})
     withdraw(game,true)

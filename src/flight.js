@@ -79,11 +79,14 @@ export function intercept(origin,dx,dz,body,radius=0,range=Infinity){
   return hit<=range?hit:Infinity
 }
 
-export function resolve(a,b){
+export function resolve(a,b,slide){
   if(distance(a,b)>(a.extent??3.5)+(b.kind==='rock'?b.r:b.extent??3.5))return
   let penetration=0,normal,point
   const za=zones(a),zb=zones(b)
   for(const x of za)for(const y of zb){
+    // Skip distant section pairs before computing the precise impulse arm.
+    const dx=x.x-y.x,dz=x.z-y.z,reach=x.r+y.r-penetration
+    if(reach<=0||dx*dx+dz*dz>reach*reach)continue
     const d=distance(x,y),overlap=x.r+y.r-d
     if(overlap<=penetration)continue
     penetration=overlap
@@ -96,6 +99,9 @@ export function resolve(a,b){
   const arm=o=>(point.z-o.z)*nx-(point.x-o.x)*nz
   const ra=arm(a),rb=arm(b),stat=b.kind==='rock'
   const vn=(a.vx-(b.vx||0))*nx+(a.vz-(b.vz||0))*nz+ra*a.omega-rb*(b.omega||0)
+  const tangent=(a.vz-(b.vz||0))*nx-(a.vx-(b.vx||0))*nz
+  if(slide&&vn<=1.6&&vn>=-.3&&Math.abs(tangent)>1.3)
+    slide({...point,vx:-nz*tangent,vz:nx*tangent})
   const wa=1/a.mass,wb=stat?0:1/b.mass,ia=1/a.inertia,ib=stat?0:1/b.inertia
   const impulse=1.22*Math.max(0,vn)/(wa+wb+ra*ra*ia+rb*rb*ib)
   const push=(body,weight,dw)=>{
@@ -111,6 +117,7 @@ export function resolve(a,b){
 // The same pairs of side jets that light up during a manoeuvre supply the
 // impulse. A missing port jet weakens starboard strafing, not port strafing.
 function jetPower(body,yaw,lateral,reverse=false){
+  if(body.intactJets)return 1
   let live=0,count=0
   for(const jet of body.rcs){
     const active=jet.dz?reverse:(yaw*Math.sign(-jet.z)-lateral)*jet.dx>0
@@ -132,6 +139,50 @@ export function jetsAt(body,dt,yaw=0,lateral=0,reverse=0){
   }
 }
 
+// The pilot and the instrument forecast share the same boost latch. Holding
+// an empty button cannot recharge or retrigger it.
+export function pilotDrive(p,dt,input){
+  const ready=p.boost>(p.overdrive?0:.1)&&p.engines.some(port=>port.hp>0)
+  const active=!!(input.boost&&!input.brake&&ready)
+  if(active)p.boost=Math.max(0,p.boost-dt)
+  else if(!input.boost)p.boost=Math.min(p.boostMax,p.boost+dt*(p.loadout.engine.recovery??.53))
+  if(p.boost<1e-9)p.boost=0
+  p.overdrive=active&&p.boost>0
+  integrate(p,dt,p.overdrive?1:input.throttle||0,input.steer||0,input.strafe||0,input.brake,p.overdrive)
+}
+
+export function coast(f,k,dt,hold){
+  const cap=7.55*k,d=f-cap
+  const drop=Math.min(d,dt*Math.min(2.3*k,3*d))
+  const next=d-drop<.01*k?cap:f-drop
+  return hold?next:Math.min(next,Math.max(0,f-.58*dt))
+}
+
+// Valve illumination is visual only. The hot gas takes time to clear, while
+// new wake samples and the refraction field must stop on the release step.
+export function feedDrive(p,dt,command,accel,boost,cut){
+  const live=!p.disabled&&p.engines?.some(e=>e.hp>0)
+  const demand=live?clamp(command,0,1):0
+  const gain=live?clamp(accel,0,1):0
+  const goal=!live?0:boost?2.10:1.15*demand+.31*gain
+  // A turn changes the measured acceleration continuously. Only an actual
+  // command edge or a large change in load starts a new transition.
+  const mode=!live||cut?0:boost?3:demand>0?2:1
+  if(p.flameMode!==mode||Math.abs(p.flameGoal-goal)>.08){
+    p.flameMode=mode
+    p.flameStart=p.flame??0
+    p.flameTime=0
+  }
+  p.flameGoal=goal
+  p.flameTime+=dt
+  const u=clamp(p.flameTime/(goal>p.flameStart?.1:.22),0,1)
+  p.flame=!live||cut?goal:p.flameStart+(goal-p.flameStart)*u*u*(3-2*u)
+  if(cut||!live)p.flameStart=goal
+  p.feed=demand
+  p.emission=!live?0:boost?1:.42*demand+.23*gain
+  p.refraction=!live?0:boost?.79:.16*demand+.12*gain
+}
+
 // Constant acceleration from each thruster pair, with a damped flight computer.
 // Turning the hull changes the thrust vector but never rotates its momentum.
 export function integrate(p,dt,throttle,steer,strafe,brake,boost) {
@@ -139,13 +190,11 @@ export function integrate(p,dt,throttle,steer,strafe,brake,boost) {
   const spec=pilot?1:fast?1.57:.68
   const drive=p.loadout?.engine
   const handling=spec*(drive?.handling??1)*(p.disabled?.17:1)
-  const working=p.engines.reduce((n,port)=>n+Number(port.hp>0),0)/Math.max(1,p.engines.length)
+  const working=p.engineFraction??p.engines.reduce((n,port)=>n+Number(port.hp>0),0)/Math.max(1,p.engines.length)
   const previous=p.omega
   const turnPower=handling*(p.yawRate??1)*jetPower(p,steer||-previous,0)
   p.omega=approach(previous,steer*1.09*turnPower,dt*(steer?1.94:2.52)*turnPower)
   p.angle+=.5*(previous+p.omega)*dt
-  const yaw=(p.omega-previous)/(dt*(steer?1.94:2.52)*turnPower||1)
-  p.torque=damp(p.torque,yaw,9,dt)
   const sin=Math.sin(p.angle),cos=Math.cos(p.angle)
   const f=p.vx*sin+p.vz*cos,s=-p.vx*cos+p.vz*sin
   const axial=(brake?f>0:throttle<0)?jetPower(p,0,0,true):working
@@ -153,19 +202,31 @@ export function integrate(p,dt,throttle,steer,strafe,brake,boost) {
   const engine=(boost?11.5:5.28*spec)*(p.acceleration??1)*axial*(drive?.thrust??1)
   const cap=(boost?12.2:pilot?7.55:fast?6.3:4.25)*(drive?.speed??1)
   const stopping=(drive?.brake??1)*(p.acceleration??1)
-  const a=brake?approach(f,0,dt*8.3*axial*stopping):throttle?
+  const drift=pilot&&!brake&&!boost&&throttle>=0&&(!working||!cap)
+  const coasting=pilot&&!brake&&!boost&&throttle>=0&&f>cap
+  const a=drift?approach(f,0,dt*.58):coasting?coast(f,drive?.speed??1,dt,throttle>0):brake?approach(f,0,dt*8.3*axial*stopping):throttle?
     approach(f,throttle*cap,engine*dt*(throttle<0?.71:1)):
     approach(f,0,dt*.58)
   const b=approach(s,brake?0:strafe*cap*.62,dt*(brake?7.9*stopping:strafe?3.4:1.85)*lateral)
-  const axialRequest=brake||throttle?(a-f)/(dt*(brake?8.3*axial*stopping:engine*(throttle<0?.71:1))||1):0
-  const sideRequest=(b-s)/(dt*(brake?7.9*stopping:3.4)*lateral||1)
-  jetsAt(p,dt,yaw,sideRequest,-axialRequest)
-  p.thrust=damp(p.thrust,clamp(axialRequest,-1,1),8,dt)
-  p.lateral=damp(p.lateral,clamp(sideRequest,-1,1),7,dt)
-  p.bank=damp(p.bank,clamp(p.omega*.176-p.lateral*.097,-.34,.34),3.6,dt)
-  p.pitch=damp(p.pitch,clamp((a-f)/dt*.009,-.08,.08),3.8,dt)
+  // Predicted poses use the same acceleration and momentum, but never
+  // drive lights or change a shared jet's animation state.
+  if(!p.forecast){
+    const yaw=(p.omega-previous)/(dt*(steer?1.94:2.52)*turnPower||1)
+    p.torque=damp(p.torque,yaw,9,dt)
+    const axialRequest=coasting||drift?0:brake||throttle?(a-f)/(dt*(brake?8.3*axial*stopping:engine*(throttle<0?.71:1))||1):0
+    const sideRequest=(b-s)/(dt*(brake?7.9*stopping:3.4)*lateral||1)
+    jetsAt(p,dt,yaw,sideRequest,-axialRequest)
+    if(pilot){
+      const aftBrake=brake&&axialRequest>0
+      feedDrive(p,dt,aftBrake?axialRequest:brake?0:throttle,axialRequest,boost,brake||throttle<0)
+    }
+    p.thrust=damp(p.thrust,clamp(axialRequest,-1,1),8,dt)
+    p.lateral=damp(p.lateral,clamp(sideRequest,-1,1),7,dt)
+    p.bank=damp(p.bank,clamp(p.omega*.176-p.lateral*.097,-.34,.34),3.6,dt)
+    p.pitch=damp(p.pitch,clamp((a-f)/dt*.009,-.08,.08),3.8,dt)
+  }
   const vx=a*sin-b*cos,vz=a*cos+b*sin
-  if(p.bounds){
+  if(p.bounds&&!p.forecast){
     const last=p.previous??={}
     last.x=p.x;last.z=p.z
   }

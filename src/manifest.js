@@ -117,7 +117,7 @@ export class Manifest {
     title.id='cargo-title'
     title.tabIndex=-1
     const close=action('Закрыть',()=>d.close(),'cargo-close')
-    close.prepend(element('kbd','I'))
+    close.prepend(element('kbd',g.key?.('cargo')??'I'))
     const status=element('div','','cargo-status')
     status.append(element('span','Трюм'),element('strong',used+' / '+capacity+' · Свободно '+(capacity-used)),
       element('span','Оценка на B2'),element('strong',total+' CR'))

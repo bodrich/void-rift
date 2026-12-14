@@ -2,6 +2,7 @@ import * as T from 'three'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import {MINERALS,SCRAP} from './cargo.js'
 import {lighting,lightShader} from './lighting.js'
+import {rayState} from './rays.js'
 
 // Fold the luminous material over the actual triangulated rock. The pass
 // shares the current LOD's vertices, so the ore never floats off a facet.
@@ -90,6 +91,8 @@ function salvageGeometry(kind){
     box(0,0,0,.7,.09,.49,0x243044)
     box(-.1,0,0,.12,.1,.49,0xff572a)
     for(const x of [-.29,.29])box(x,0,0,.035,.12,.49,metal)
+    box(.33,.018,.18,.16,.084,.25,metal)
+    box(.18,.052,-.14,.12,.018,.031,copper)
   }else if(kind==='cable'){
     for(let i=0;i<5;i++)piece(new T.TorusGeometry(.24,.028,6,28),i===2?metal:copper,0,0,(i-2)*.062)
     box(.24,0,0,.11,.085,.36,0xc6ddff)
@@ -119,7 +122,10 @@ function salvageGeometry(kind){
     piece(new T.CylinderGeometry(.33,.33,.06,3),0xfc7aff,0,-.27,0)
   }else if(kind==='container'){
     box(0,0,0,.72,.42,.42,0x485a74)
+    box(0,.25,0,.27,.084,.14,0x243044)
     for(const side of [-1,1]){
+      box(.36*side,0,0,.043,.29,.27,0x243044)
+      box(.385*side,.04,0,.016,.039,.2,ice)
       box(.244*side,0,0,.066,.46,.46,0xa2adc0)
       box(.33*side,0,0,.042,.44,.45,0x142334)
       box(0,0,.21*side,.33,.085,.02,0x51f5ff)
@@ -137,7 +143,7 @@ function salvageGeometry(kind){
       const n=kind==='atlas'?2:4
       for(let i=0;i<n;i++){
         const side=i-(n-1)/2
-        const h=.56-.09*Math.abs(side)
+        const h=.56-.09*Math.abs(side)+(i===1?.22:0)
         const geometry=kind==='tantalite'?new T.BoxGeometry(.094,h,.34):
           new T.CylinderGeometry(.035,.111,h,5)
         piece(geometry,color,.132*side,.097,.087*Math.sin(i*4),.17*side,-.34*side)
@@ -150,17 +156,22 @@ function salvageGeometry(kind){
 export function salvageKit(){
   const geometries=Object.fromEntries([...Object.keys(MINERALS),...Object.keys(SCRAP),'container'].map(k=>[k,salvageGeometry(k)]))
   const material=new T.ShaderMaterial({
-    vertexColors:true,uniforms:lighting,
+    vertexColors:true,uniforms:{...lighting,transfer:{value:new T.Vector4(0,0,0,0)},
+      claw:{value:new T.Vector4(0,0,0,0)},localLights:rayState.localLights,lightTint:rayState.lightTint,
+      passAxis:rayState.passAxis},
     vertexShader:`
-      varying vec3 c,n,w;
+      varying vec3 c,n,w,local;
       void main(){
         w=(modelMatrix*vec4(position,1.)).xyz;
         n=mat3(modelMatrix)*normal;
+        local=position;
         c=color;
         gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);
       }`,
     fragmentShader:lightShader+`
-      varying vec3 c,n,w;
+      varying vec3 c,n,w,local;
+      uniform vec4 transfer,claw,localLights[8],passAxis;
+      uniform vec3 lightTint[8];
       void main(){
         vec3 N=normalize(n),V=normalize(cameraPosition-w),L=fromStar(w);
         float rim=pow(1.-max(dot(N,V),0.),2.);
@@ -169,6 +180,24 @@ export function salvageKit(){
         vec3 col=c*(.34+.49*max(N.y,0.)+.38*rim+.66*emit);
         col+=directSun()*(glint*.82+max(0.,dot(N,L))*.74*c);
         col+=planetBounce()*rim*.37;
+        // One shared material for all cargo. Only the rotating facet beside
+        // the live extraction or drone contact picks up its colour.
+        float facet=smoothstep(.15,.45,local.y)*(.34+.66*abs(N.y));
+        float heat=transfer.w*(1.-smoothstep(.33,.64,distance(w,transfer.xyz)));
+        col+=vec3(2.7,1.17,.13)*heat*(.11+facet+.41*rim);
+        float grab=claw.w*(1.-smoothstep(.04,.42,distance(w,claw.xyz)));
+        col+=vec3(.057,1.68,2.54)*grab*(.34+rim);
+        for(int i=0;i<8;i++){
+          float energy=localLights[i].w;
+          if(energy==0.||(i==7&&passAxis.w>.5))continue;
+          vec3 delta=localLights[i].xyz-w;
+          float r2=dot(delta,delta);
+          float front=max(0.,dot(N,delta)*inversesqrt(.01+r2));
+          float level=energy>1.?energy-1.:abs(energy);
+          vec3 tint=energy<0.?vec3(1.,.043,.014):(energy>1.?vec3(1.,.38,.037):vec3(.013,.48,1.));
+          if(dot(lightTint[i],lightTint[i])>.001)tint=lightTint[i];
+          col+=tint*front*level*(.37+.73*rim)/(1.+.74*r2);
+        }
         gl_FragColor=vec4(col,1.);
       }`
   })
@@ -177,20 +206,22 @@ export function salvageKit(){
 
 // A perspective-correct ribbon. Its vertices follow the real 3D endpoints
 // and retain the scene depth test, even as the drop dives under the keel.
-const ribbon=new T.PlaneGeometry(1,1)
+const ribbon=new T.PlaneGeometry(1,1,32,1)
 function filament(tractor){
   const mesh=new T.Mesh(ribbon,new T.ShaderMaterial({
     transparent:true,blending:T.AdditiveBlending,depthWrite:false,depthTest:true,
     side:T.DoubleSide,forceSinglePass:true,
-    uniforms:{source:{value:new T.Vector3()},target:{value:new T.Vector3()},width:{value:0},clock:{value:0}},
+    uniforms:{source:{value:new T.Vector3()},target:{value:new T.Vector3()},width:{value:0},clock:{value:0},
+      dip:{value:0},keel:{value:new T.Vector3(0,-1,0)},release:{value:0}},
     vertexShader:`
-      uniform vec3 source,target;
-      uniform float width;
+      uniform vec3 source,target,keel;
+      uniform float width,dip;
       varying vec2 q;
       void main(){
         vec3 a=(viewMatrix*vec4(source,1.)).xyz;
         vec3 b=(viewMatrix*vec4(target,1.)).xyz;
         vec3 p=mix(a,b,uv.x);
+        p+=mat3(viewMatrix)*keel*(dip*sin(3.141593*pow(uv.x,.74)));
         vec2 side=normalize(vec2(b.y-a.y,a.x-b.x)+.000001);
         q=vec2(uv.x,uv.y*2.-1.);
         p.xy+=q.y*side*max(width,-p.z*.00185);
@@ -198,7 +229,7 @@ function filament(tractor){
       }`,
     fragmentShader:`
       varying vec2 q;
-      uniform float clock;
+      uniform float clock,release;
       float thread(float d,float w){return exp(-d*d/(w*w));}
       void main(){
         float aa=clamp(fwidth(q.y)*.53,.02,.5);
@@ -206,7 +237,7 @@ function filament(tractor){
         float x=q.y;
         vec3 c;
         ${tractor?`
-          float offset=(.44+.13*sin(q.x*8.+clock*.82))*(1.-farView);
+          float offset=(.065+sqrt(q.x)*(.49+.13*sin(q.x*8.+clock*.82)))*(1.-farView);
           float strand=thread(abs(x)-offset,max(aa,.108));
           // q.x=0 is the receiver. The bright heads run from 1 to 0.
           float u=fract(4.*q.x+clock+step(0.,x)*.09*(1.-farView));
@@ -217,7 +248,8 @@ function filament(tractor){
           float heat=thread(x,max(aa,.127));
           c=vec3(1.,.18,.018)*thread(x,.49)*.63+vec3(2.34,1.24,.31)*heat;
         `}
-        gl_FragColor=vec4(c,1.-smoothstep(.71,1.,abs(x)));
+        float power=smoothstep(-.15,.0,q.x-1.16*release)*(1.-release);
+        gl_FragColor=vec4(c,power*(1.-smoothstep(.71,1.,abs(x))));
       }`
   }))
   mesh.frustumCulled=false
@@ -290,21 +322,40 @@ export class TractorBeam extends T.Group{
     this.hatch=new T.Sprite(new T.SpriteMaterial({map,color:0x28fffe,transparent:true,
       depthWrite:false,blending:T.AdditiveBlending}))
     this.flare=this.hatch.clone()
+    this.flare.material=this.hatch.material.clone()
     this.add(this.beam,this.flare,this.hatch)
     this.visible=false
   }
-  aim(a,b,t,k,reduced,scale){
-    this.visible=this.flare.visible=true
+  aim(a,b,t,k,reduced,scale,orientation){
+    this.visible=this.flare.visible=this.hatch.visible=true
+    this.last=t
+    this.flare.material.opacity=1
     link(this.beam,a,b,.162*Math.sqrt(scale),t*(reduced?1.28:3.46))
+    const u=this.beam.material.uniforms
+    const keel=u.keel.value.set(0,-1,0)
+    if(orientation)keel.applyQuaternion(orientation)
+    const uphill=Math.max(0,(a.dot(keel)-b.dot(keel))-1.02*scale-.23)
+    u.dip.value=Math.min(1.1*scale+uphill*.67,a.distanceTo(b)*.42)*(1-k*k)
+    u.release.value=0
     this.hatch.position.copy(a)
     this.hatch.scale.setScalar((.72+.51*k)*Math.sqrt(scale))
     this.flare.position.lerpVectors(b,a,Math.min(.5,.33/Math.max(.01,a.distanceTo(b))))
     this.flare.scale.setScalar(1.04)
   }
   receive(point,age,scale){
+    this.last=undefined
     this.visible=age>=0&&age<.29
+    this.hatch.visible=this.visible
     this.flare.visible=this.beam.visible=false
     this.hatch.position.copy(point)
     this.hatch.scale.setScalar(2.43*Math.sqrt(scale)*(1-age/.29))
+  }
+  interrupt(time){
+    const k=(time-this.last)/.14
+    this.visible=k>=0&&k<1
+    this.hatch.visible=false
+    if(!this.visible)return
+    this.beam.material.uniforms.release.value=k
+    this.flare.material.opacity=(1-k)**2
   }
 }

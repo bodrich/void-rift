@@ -2,7 +2,7 @@
 // Every live encounter owns an immutable blueprint, even after a partial kill.
 import {BOUNDS,BY_ID,START,STATIONS,encounterRandom} from './sector.js'
 import {distance} from './flight.js'
-import {patrolProfiles} from './patrol-profiles.js'
+import {patrolProfiles,projectsByClass} from './patrol-profiles.js'
 import {command} from './watch.js'
 
 const S='scout',F='frigate',C='corvette',L='cruiser'
@@ -253,7 +253,34 @@ function freeCircuit(home,route,classes,terrain){
   return accepted
 }
 
-export function generation(home,seed,number,terrain,previous,reverse=false){
+export const catalogVersion=1
+export function validProjects({catalogVersion:version,projects,roster}){
+  if(version===undefined&&projects===undefined)return true
+  if(version!==catalogVersion||!Array.isArray(projects)||!Array.isArray(roster)||
+    projects.length!==roster.length||new Set(projects).size!==projects.length)return false
+  for(const [i,id] of projects.entries()){
+    const k=roster[i]?.classId
+    if(!Object.hasOwn(projectsByClass,k)||!projectsByClass[k].includes(id))return false
+  }
+  return true
+}
+
+function assignProjects(seed,system,home,number,roster){
+  const bags={}
+  return roster.map(({classId})=>{
+    if(!bags[classId]){
+      const rng=encounterRandom(seed,[system,home,number,classId,'yard',catalogVersion].join('/'))
+      const ids=bags[classId]=projectsByClass[classId].slice()
+      for(let i=ids.length-1;i>0;i--){
+        const j=Math.floor(rng()*(i+1))
+        ;[ids[i],ids[j]]=[ids[j],ids[i]]
+      }
+    }
+    return bags[classId].pop()
+  })
+}
+
+export function generation(home,seed,number,terrain,previous,reverse=false,system='atlas'){
   const {id,type}=home,{min,max,coreMin,coreMax}=patrolRules[id]
   const stream=part=>encounterRandom(seed,type+'/'+id+'/'+number+'/v14.2/'+part)
   const size=range(stream('formation'),min,max),bodies=stream('hulls')
@@ -270,7 +297,7 @@ export function generation(home,seed,number,terrain,previous,reverse=false){
           const guns=roster[0].guns
           guns[0]=roster[0].classId===L?(guns[0]==='beam'?'plasma':'beam'):(guns[0]==='pulse'?'gatling':'pulse')
         }
-        return {route,roster}
+        return {route,roster,catalogVersion,projects:assignProjects(seed,system,id,number,roster)}
       }
       available=available.filter(choice=>choice.cost<row.cost)
     }

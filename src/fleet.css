@@ -44,10 +44,8 @@
 #fleet .warn{color:#ff94bc}
 @media(max-width:780px),(max-height:460px){
   #hangar [data-fleet]{flex:0 0 7em;display:grid;text-align:left;font-size:10px;padding:.55em .38em;gap:0}
-  #hangar header nav button{font-size:clamp(9px,2.38vw,12px)}
 }
 @media(max-width:375px){
-  #hangar header nav{overflow-x:auto}
   #hangar .rack{min-width:0}
 }
 

@@ -1,11 +1,44 @@
 import {clamp} from './flight.js'
-import {box,overlaps} from './hud-layout.js'
+import {box,overlaps,nearbySlot,pinLeader} from './hud-layout.js'
 
 // An accent for a single hard hit, independent of equipment and burst totals.
 const HEAVY_HIT=80
-const shield={color:'#55f5ff',top:'#bdfbff',bottom:'#1ebdff',edge:'#308a90',size:.92,life:.925}
-const hull={color:'#eeff47',top:'#f9ffb7',bottom:'#ffcd30',edge:'#858f28',size:1,life:.925}
-const heavy={color:'#ff338c',top:'#ffe0ed',bottom:'#ff338c',edge:'#8f1c4e',size:1.55,life:1.235}
+const ink='#070A18'
+const shield={color:'#38F5FF',top:'#E5FEFF'}
+const hull={color:'#FF398D',top:'#FFE1F1'}
+const epsilon=1e-9
+
+export const damageText=n=>String(Math.round(n)||'<1')
+export function losses(hit){
+  const parts=[]
+  if(hit.absorbed>0)parts.push({amount:hit.absorbed,style:shield})
+  if(hit.loss>0)parts.push({amount:hit.loss,style:hull,double:!!hit.heavy})
+  return parts
+}
+
+// Both gauges use the same stencil, independent of the installed fonts.
+export function lossSign(c,x,y,size,{style,double}){
+  const r=size/2
+  c.save()
+  c.translate(x,y)
+  c.lineJoin='round'
+  c.beginPath()
+  if(style===shield){
+    c.moveTo(0,-r);c.lineTo(r,0);c.lineTo(0,r);c.lineTo(-r,0);c.closePath()
+  }else{
+    for(const center of double?[-.86,.86]:[0]){
+      const u=center*r,w=double?.63*r:r
+      c.moveTo(u-w,.61*r);c.lineTo(u-w*.48,-.61*r)
+      c.lineTo(u+w,-.61*r);c.lineTo(u+w*.48,.61*r);c.closePath()
+    }
+  }
+  const line=Math.max(1.7,size*.155)
+  c.strokeStyle=ink;c.lineWidth=4+(style===shield?line:0);c.stroke()
+  c.shadowBlur=3*c.getTransform().a;c.shadowColor=style.color
+  if(style===shield){c.strokeStyle=style.color;c.lineWidth=line;c.stroke()}
+  else{c.fillStyle=style.color;c.fill()}
+  c.restore()
+}
 
 // The cut corners and diagonal strokes are drawn on a 32-unit cap height.
 const lettering=[
@@ -42,151 +75,148 @@ function smooth(t){
   t=clamp(t,0,1)
   return t*t*(3-2*t)
 }
-const ease=t=>1-(1-Math.min(1,t))**3
-
-// Stay close to the contact. At the top of the screen fan out sideways
-// before using the space below the target. Keep later HUD pins clear too.
-export function numberPosition(view,dial,cursor,{b,tag,visible,dx,rise,width,height}){
+// Keep one side for the whole burst. Adjacent rows can stack away from the
+// ship, but a completely obstructed contact must skip this frame.
+export function numberPosition(view,dial,cursor,{b,tag,visible,side,rise=0,width,height}){
   const {w,h}=view
-  const above=tag&&tag.bottom<=b.top&&b.top-tag.bottom<60&&tag.right>b.left&&tag.left<b.right
-  const top=above?tag.top:b.top
-  const x=b.x+dx,y=top-height*.5-8-rise
-  const side=dx<0?-1:1
-  const low=b.bottom+height*.5+9+rise*.35
-  const reticle=box(cursor.x,cursor.y,40,40)
-  let best,score=Infinity
-  const positions=[[x,y],[x,y-height],[x+side*width,y],[x-side*width,y],
-    [b.right+width*.55,b.y-rise],[b.left-width*.55,b.y-rise],[x,low],[x,low+height]]
-  if(above)positions.push([tag.left-width/2-5,y],[tag.right+width/2+5,y],
-    [b.x,tag.bottom+height/2+4],[b.left-width*.55,b.y],[b.right+width*.55,b.y])
-  for(const [cx,cy] of positions){
-    const spot=box(clamp(cx,width/2+5,w-width/2-5),clamp(cy,height/2+5,h-dial.footer-height/2-5),width,height)
-    let cost=Math.hypot(spot.x-x,spot.y-y)
-    if(overlaps(spot,b)||overlaps(spot,reticle))cost+=400
-    if(visible.some(other=>other.b!==b&&overlaps(spot,other.b)))cost+=240
-    for(const rect of dial.occupied)if(overlaps(spot,rect))cost+=600
-    if(cost<score){best=spot;score=cost}
-    if(!cost)break
+  const top=tag&&tag.bottom<=b.top&&b.top-tag.bottom<60&&tag.right>b.left&&tag.left<b.right?tag.top:b.top
+  const avoid=box(cursor.x,cursor.y,48,48)
+  const sides=new Set([side,'top','left','right','bottom'])
+  sides.delete(undefined)
+  for(let row=0;row<3;row++){
+    for(const edge of sides){
+      const vertical=edge==='top'||edge==='bottom'
+      const offset=9+row*(height+2)
+      for(const shift of [0,-1,1,-2,2]){
+        let x=b.x,y=b.y-rise
+        if(vertical){
+          x+=shift*(width*.52+3)
+          y=(edge==='top'?top-offset-height/2:b.bottom+offset+height/2)-rise
+        }else{
+          x=edge==='left'?b.left-9-width/2:b.right+9+width/2
+          y+=(shift+row)*(height+2)
+        }
+        if(vertical&&Math.abs(x-b.x)>(b.right-b.left)*.5+width*.5+5)continue
+        const spot=box(x,y,width,height)
+        if(spot.left<3||spot.top<3||spot.right>w-3||spot.bottom>h-dial.footer-3||
+          overlaps(spot,b)||overlaps(spot,avoid)||tag&&overlaps(spot,tag)||
+          visible.some(other=>overlaps(spot,other.b))||dial.occupied.some(r=>overlaps(spot,r)))continue
+        spot.side=edge
+        dial.occupied.push(spot)
+        return spot
+      }
+    }
   }
-  dial.occupied.push(best)
-  return best
+}
+
+export function rowAlpha(n){
+  const fade=smooth((n.quiet-(n.heavy?1.5:1.25))/.3)
+  return (1-fade)*smooth(n.age/.06)
 }
 
 export class DamageNumbers{
   items=[]
   clear(){this.items.length=0}
 
-  hit({target,shot,absorbed,loss}){
-    if(!shot.friend||target.kind==='player')return
-    if(absorbed>1e-7)this.add(target,shot,absorbed,shield)
-    if(loss>1e-7)this.add(target,shot,loss,loss>=HEAVY_HIT?heavy:hull)
-  }
-
-  add(target,shot,amount,style){
-    // Sum rapid ticks before rounding. The window starts on the first hit,
-    // so sustained fire still produces a sequence of distinct numbers.
-    const active=this.items.filter(n=>n.target===target)
-    const burst=active.find(n=>n.style===style&&n.age<.145)
-    if(burst){
-      burst.amount+=amount
-      burst.shape=null
-      return
+  hit({target,shot,absorbed=0,loss=0}){
+    if(!shot.friend||target.kind==='player'||!(absorbed>0||loss>0))return
+    const active=this.items.filter(n=>n.target===target&&!n.finished)
+    let row=active.at(-1)
+    if(!row||row.age>=.8-epsilon){
+      if(active.length===3)this.items.splice(this.items.indexOf(active[0]),1)
+      const anchor=target.boss?{x:shot.x,z:shot.z}:{x:target.x,z:target.z}
+      row={target,anchor,age:0,absorbed:0,loss:0,heavy:false,side:row?.side,focus:row?.focus}
+      this.items.push(row)
     }
-    if(active.length===3)this.items.splice(this.items.indexOf(active.shift()),1)
-    const lane=[0,-1,1].find(i=>active.every(n=>n.lane!==i))
-    if(this.items.length===36)this.items.shift()
-    // A split signal can be struck far away from the centre of its hull.
-    const anchor=target.boss?{x:shot.x,z:shot.z}:target
-    this.items.push({target,anchor,amount,style,lane,age:0})
+    if(absorbed>0)row.absorbed+=absorbed
+    if(loss>0)row.loss+=loss
+    row.heavy||=loss>=HEAVY_HIT
+    row.quiet=0
+    row.shapes=null
+    if(target.hp<=0){
+      for(const n of [...active,row]){
+        if(!target.boss)n.anchor={x:target.x,z:target.z}
+        n.finished=true
+      }
+    }
+    if(this.items.length>36){
+      const expired=this.items.find(n=>n.offscreen)??this.items.find(n=>!n.focus)??this.items[0]
+      this.items.splice(this.items.indexOf(expired),1)
+    }
   }
 
   update(dt){
     for(let i=this.items.length-1;i>=0;i--){
       const n=this.items[i]
-      n.age+=dt
-      if(n.age>=n.style.life)this.items.splice(i,1)
+      n.age+=dt;n.quiet+=dt
+      if(n.quiet>=(n.heavy?1.8:1.55)-epsilon)this.items.splice(i,1)
     }
   }
 
   draw(c,view,dial,visible,cursor){
     if(!this.items.length)return
-    const base=clamp(Math.min(view.h*.032,view.w*.046),16,34)
-    const dpr=c.getTransform().a
-    for(const n of this.items){
-      const {target,anchor,age,style,lane}=n
-      const contact=visible.find(item=>item.e===target)
+    const base=clamp(Math.min(view.h*.029,view.w*.04),15,32)
+    const focus=visible.find(o=>o.focus)?.e
+    // Reserve current values first, and keep the selected contact in front.
+    const rows=[...this.items].reverse().sort((a,b)=>Number(b.target===focus)-Number(a.target===focus))
+    for(const n of rows){
+      const {target,anchor,age}=n
+      const contact=!n.finished&&!target.boss&&visible.find(item=>item.e===target)
+      n.focus=target===focus
+      n.offscreen=!contact
       let b=contact?.b
       if(!b){
-        // Keep the finishing hit alive after the mesh returns to its pool.
-        if(target.hp>0&&!target.boss)continue
+        if(!n.finished&&!target.boss&&target.hp>0)continue
         const p=view.project(anchor.x,anchor.z)
         if(p.behind||p.x<0||p.x>view.w||p.y<0||p.y>view.h)continue
-        const r=clamp(p.px*(target.r??1),8,view.h*.13)
+        n.offscreen=false
+        const r=target.boss?9:clamp(p.px*(target.r??1),8,view.h*.13)
         b=box(p.x,p.y,r*2,r*2)
       }
-      const shape=n.shape??=outline(n.amount)
-      const u=age/style.life,reduced=view.reducedMotion
-      const fade=smooth((u-.692)/.308),rise=reduced?0:ease(u/.225)
-      const height=base*style.size
-      const dx=lane*base*(reduced?2.5:1.7+rise*.85+u*.6)
-      const dy=reduced?0:base*(rise*.8+u*1.6+.5*fade)
-      const location=numberPosition(view,dial,cursor,{b,tag:contact?.tag,visible,dx,rise:dy,
-        width:(shape.width+14)*height/32+5,height:height*1.31+5})
-      paint(c,shape,style,location,height,u,fade,reduced,dpr)
+      const parts=n.shapes??=losses(n).map(part=>{
+        const shape=outline(part.amount)
+        return {...part,shape,advance:(part.double?1.2:1)*(shape.width/32+(part.double?1.55:1.09))}
+      })
+      const width=parts.reduce((sum,p)=>sum+p.advance*base,0)+6*parts.length
+      const height=base*(n.heavy?1.2:1)+6
+      const rise=view.reducedMotion?0:4*smooth(age/.06)
+      let spot=numberPosition(view,dial,cursor,{b,tag:contact?.tag,visible,side:n.side,rise,width,height})
+      if(!spot&&n.focus){
+        const reach=base*4.5
+        spot=nearbySlot(dial,view.w,view.h,b,width,height,(x,y)=>{
+          const dx=Math.max(0,b.left-x,x-b.right),dy=Math.max(0,b.top-y,y-b.bottom)
+          if(dx*dx+dy*dy>reach*reach)return Infinity
+          return (x-b.x)**2+(y-b.y)**2
+        })
+      }
+      if(!spot)continue
+      if(spot.side)n.side=spot.side
+      c.save()
+      c.globalAlpha=rowAlpha(n)
+      if(!spot.side||Math.hypot(spot.x-b.x,spot.y-b.y)>Math.max(b.right-b.left,b.bottom-b.top)*.6+base*3.6)
+        pinLeader(c,dial,view.w,view.h,b.x,b.y,spot.x,spot.y,'#d3f5ffad')
+      let x=spot.left+3
+      for(const part of parts){
+        paint(c,part,x,spot.y,base*(part.double?1.2:1))
+        x+=base*part.advance+6
+      }
+      c.restore()
     }
   }
 }
 
-function paint(c,{path,width},style,spot,height,u,fade,reduced,dpr){
-  const large=style===heavy
-  const bounce=u<.085?.43+.77*ease(u/.085):1+.2*Math.exp(-(u-.085)*16)*Math.cos((u-.085)*22)
-  const scale=height/32*(reduced?1:bounce*(1-.19*fade))
-  const split=reduced?0:1-smooth(u/.138)
+function paint(c,part,x,y,height){
+  const {shape,style,double}=part
+  const sign=height*.76
+  lossSign(c,x+sign*(double?.77:.5),y,sign,part)
   c.save()
-  c.translate(spot.x,spot.y)
-  c.scale(scale,scale)
-  c.globalAlpha=(1-fade)*smooth(u/.035)
-  c.rotate(large?-.063:-.036)
-  c.transform(1,0,-.234,1,0,0)
-  c.translate(-width*.5,-16)
+  c.translate(x+height*(double?1.45:1),y-height/2)
+  c.transform(height/32,0,-.13*height/32,height/32,0,0)
   c.lineJoin='round'
-
-  function ink(x,y,fill,stroke,line){
-    c.save();c.translate(x,y)
-    if(line){c.lineWidth=line;c.strokeStyle=stroke;c.stroke(path)}
-    c.fillStyle=fill;c.fill(path,'evenodd');c.restore()
-  }
-  c.shadowColor=style.color+'aa'
-  c.shadowBlur=8.4*dpr*scale
-  ink(0,1.1,'#0a071d','#08081b',large?3.1:3.7)
-  c.shadowBlur=0
-  if(split){
-    c.save();c.globalAlpha*=.89*split
-    ink(-6*split,-.75,'#00faff')
-    ink(6*split,1,'#ff1262')
-    c.restore()
-  }
-  ink(0,2.05,style.edge)
+  c.lineWidth=4*32/height;c.strokeStyle=ink;c.stroke(shape.path)
   const gradient=c.createLinearGradient(0,0,0,32)
   gradient.addColorStop(0,style.top)
-  gradient.addColorStop(.62,style.color)
-  gradient.addColorStop(1,style.bottom)
-  ink(0,0,gradient,style.top,.65)
-  if(!reduced&&u<.215){
-    c.save();c.globalAlpha*=.91*(1-smooth((u-.045)/.17))
-    ink(0,0,'#ffffff');c.restore()
-  }
-  if(large){
-    c.fillStyle=style.color
-    c.fillRect(-10,22,19,1.35);c.fillRect(width-8,8,16,1.1)
-    c.fillRect(-1,35,17,1.4);c.fillRect(18,35,3,1.4)
-  }
-  if(!reduced&&(split>.025||fade>.09)){
-    for(const y of [8,21,26]){
-      c.save();c.beginPath();c.rect(-24,y,width+48,1.35+split*1.58);c.clip()
-      ink((split*6+fade*10)*(y===21?-1:1),0,y===8?'#edffff':style.color)
-      c.restore()
-    }
-  }
+  gradient.addColorStop(.85,style.color)
+  c.fillStyle=gradient;c.fill(shape.path,'evenodd')
   c.restore()
 }

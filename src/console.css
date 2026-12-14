@@ -52,13 +52,6 @@ body.flying:has(.console-ui[open]){cursor:auto}
 
 .configure {color:#76f5ff;font:500 max(.7em,12px) var(--mono);padding:.8em 1em;border:1px solid #87eaff73;margin-bottom:1em}
 #panel[data-page=settings]{justify-content:flex-start}
-#hangar>header nav{flex-wrap:wrap}
-#hangar>header nav [data-action=terminal]{color:#64faff}
-@media(min-width:1201px){
- #hangar>header nav{display:grid;grid-template-columns:repeat(5,auto);column-gap:.75vw;row-gap:0}
- #hangar>header nav button{font-size:max(11px,.83vw);padding:.54em .44em}
-}
-@media(max-width:1200px){#hangar>header nav button{font-size:clamp(10px,1.15vw,14px);padding-inline:.26em}}
 #transmission,#hazard{position:absolute;z-index:4;text-shadow:0 1px 2px #000;color:#fcfdff;max-width: min(38vw,51ch);
  font:500 clamp(12px,1.1vw,19px)/1.4 var(--font);letter-spacing:.02em;background:linear-gradient(90deg,#050f24f7,#040e1dc9);padding:.55em .95em;
  border-left:2px solid var(--cyan);pointer-events:none}
@@ -79,7 +72,10 @@ body.flying:has(.console-ui[open]){cursor:auto}
 @media(min-aspect-ratio:1/1){.menu nav.choices button{min-height:min(4.3vw,6.95vh)}}
 body[data-system=solveig] #space{filter:saturate(.58) hue-rotate(-24deg) brightness(1.27)}
 body[data-system=cinnabar] #space{filter:sepia(.9) saturate(2.6) hue-rotate(-39deg)}
-@keyframes jump-flare{0%{opacity:1;transform:scale(.8)}60%{opacity:.43}100%{opacity:0;transform:scale(2.2)}}
-body.gate-transit:after{content:'';position:fixed;inset:-15%;z-index:20;pointer-events:none;animation:jump-flare 1.35s ease-out both;
- background:radial-gradient(ellipse at center,#fffd,#d5ffffdd 9%,#a2eaff63 40%,transparent 64%),repeating-conic-gradient(#33eaff15 0deg,transparent 1.3deg 4deg)}
+@keyframes jump-flare{0%{opacity:1;transform:scale(.82)}60%{opacity:.41}100%{opacity:0;transform:scale(1.65)}}
+@keyframes jump-pair{0%,34%{opacity:1}22%{opacity:.21}100%{opacity:0}}
+body.gate-transit:after{--rim:55 222 255;content:'';position:fixed;inset:-15%;z-index:20;pointer-events:none;animation:jump-flare 1.35s ease-out both;
+ background:radial-gradient(ellipse at center,#02031c99,transparent 25%,rgb(var(--rim)/.17) 37%,rgb(var(--rim)/.78) 46%,transparent 60%)}
+body.gate-transit[data-system=cinnabar]:after{--rim:255 48 122;animation-name:jump-pair;
+ background:radial-gradient(ellipse at center,#11021699,transparent 27%,rgb(var(--rim)/.7) 37%,transparent 43%,rgb(var(--rim)/.65) 50%,transparent 61%)}
 @media(prefers-reduced-motion:reduce){body.gate-transit:after{display:none}}

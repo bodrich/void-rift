@@ -2,8 +2,9 @@ import {shipSpec} from './fleet.js'
 import {defaultLoadout} from './equipment.js'
 import {systems,restore,partAt} from './systems.js'
 import {fitTurrets,stow} from './traverse.js'
-import {RADIUS,ROCKS,distance,heading,clamp,turn,intercept,resolve,integrate,toLocal} from './flight.js'
+import {RADIUS,ROCKS,distance,heading,clamp,turn,intercept,resolve,integrate,pilotDrive,toLocal} from './flight.js'
 import {primaryState,primary,aimAt,turrets,hostileFire,guide} from './arsenal.js'
+import {Afterglow,rocket,sampleTrail} from './afterglow.js'
 
 export {MOUNTS} from './systems.js'
 export {RADIUS,ROCKS,covers,resolve,turn,integrate} from './flight.js'
@@ -79,6 +80,8 @@ export class Battle {
   enemies=[]
   shots=[]
   beams=[]
+  traces=new Afterglow()
+  impactId=0
   time=0
   wave=0
   between=0
@@ -128,7 +131,7 @@ export class Battle {
     if(!input.docking)this.pilot(dt,input)
     else for(const jet of this.player.rcs??[])jet.power=0
     this.enemies=this.enemies.filter(e=>e.hp>0)
-    for(const e of this.enemies)this.attack(e,dt)
+    this.attackAll(dt)
     this.separate()
     for(const b of this.shots)this.projectile(b,dt)
     this.shots=this.shots.filter(b=>b.life>0)
@@ -141,22 +144,26 @@ export class Battle {
         this.emit('clear',this.player)
       }else if((this.between-=dt)<=0)this.nextWave()
     }
-    if(this.end){this.shots=[];this.emit(this.end,this.player)}
+    if(this.end){
+      this.shots.length=this.beams.length=0
+      this.traces.clear()
+      this.emit(this.end,this.player)
+    }else this.traces.advance(this.time,this.beams)
   }
   pilot(dt,input){
     const p=this.player
     p.flash=Math.max(0,p.flash-dt)
     restore(p,dt)
-    const boosting=input.boost&&!input.brake&&p.engines.some(t=>t.hp>0)
-    if(boosting&&p.boost>.1&&!p.overdrive)this.emit('boost',p)
-    p.overdrive=!!(boosting&&p.boost>(p.overdrive?0:.1))
-    if(p.overdrive)p.boost=Math.max(0,p.boost-dt)
-    else if(!input.boost)p.boost=Math.min(p.boostMax,p.boost+dt*(p.loadout.engine.recovery??.53))
-    integrate(p,dt,p.overdrive?1:input.throttle||0,input.steer||0,input.strafe||0,input.brake,p.overdrive)
+    const wasActive=p.overdrive
+    pilotDrive(p,dt,input)
+    if(p.overdrive&&!wasActive)this.emit('boost',p)
     if(this.sector)input=this.restrict(input)
     const aim=aimAt(this,input)
     turrets(this,dt,input,aim)
     primary(this,dt,input,aim)
+  }
+  attackAll(dt){
+    for(const e of this.enemies)this.attack(e,dt)
   }
   attack(e,dt){
     const p=this.player
@@ -188,11 +195,16 @@ export class Battle {
     hostileFire(this,e,dt,goal)
   }
   obstacles(){return ROCKS}
+  scrapeTimes=new WeakMap()
   separate(){
-    const all=[this.player,...this.enemies]
+    const all=[this.player,...this.enemies,...(this.departing??[])]
     const pair=(a,b)=>{
-      const point=resolve(a,b)
-      if(point)this.emit('collision',point)
+      const point=resolve(a,b,contact=>{
+        if(this.time-(this.scrapeTimes.get(a)??-1)<.09)return
+        this.scrapeTimes.set(a,this.time)
+        this.emit('scrape',contact)
+      })
+      if(point)this.emit('collision',{...point,pilot:a===this.player||b===this.player})
     }
     for(const [i,a] of all.entries()){
       for(let j=i+1;j<all.length;j++)pair(a,all[j])
@@ -216,7 +228,7 @@ export class Battle {
     const shot=absorbed?fieldContact(b):b
     let mark
     if(loss>1e-7){
-      mark=scar(e,shot,direct,absorbed,this.time)
+      mark=scar(e,shot,direct,absorbed,this.time+(absorbed?.035:0))
       const fixture=shot.target===e&&shot.local?.part
       const part=direct&&!absorbed&&partAt(e,fixture?shot.local:mark)
       if(part){
@@ -228,9 +240,9 @@ export class Battle {
       }
     }
     if(e===this.player)this.emit(absorbed?'shield':'damage',e)
-    const direction=b.vx||b.vz?Math.atan2(-b.vx,-b.vz):e.impact
+    const direction=b.vx||b.vz?Math.atan2(-b.vx,-b.vz):distance(e,b)>1e-6?e.impact:undefined
     this.emit('impact',{shot,target:e,absorbed,loss,direction,broken:absorbed>0&&!e.shield,
-      direct,mark,time:this.time})
+      direct,mark,time:this.time,eventId:++this.impactId})
     if(e.hp<=0){
       if(e!==this.player)this.kills++
       this.emit('explosion',e)
@@ -238,21 +250,26 @@ export class Battle {
   }
   projectile(b,dt){
     if(b.life<=0)return
+    const remaining=b.life,interval=Math.min(dt,remaining)
+    b.lifetime??=(b.age??0)+remaining
+    if(rocket(b.kind))sampleTrail(b)
     if(b.kind==='missile'||b.kind==='swarm')guide(b,dt)
     const speed=Math.hypot(b.vx,b.vz)
     const dx=speed?b.vx/speed:0,dz=speed?b.vz/speed:1
-    const range=speed*Math.min(dt,b.life)
-    let first=Infinity,target,barrier=false
+    const range=speed*interval
+    // Include the closed endpoint despite accumulated integration roundoff.
+    const limit=range+1e-9
+    let first=Infinity,target,stone
     const end={x:b.x+dx*range,z:b.z+dz*range}
     for(const rock of this.obstacles(b,end,b.r,true)){
-      const hit=intercept(b,dx,dz,rock,b.r*.4,range)
-      if(hit<first){first=hit;barrier=rock.safe}
+      const hit=intercept(b,dx,dz,rock,b.r*.4,limit)
+      if(hit<first){first=hit;stone=rock}
     }
     const ships=b.friend?(this.targets??this.enemies):[this.player]
     for(const e of ships){
       if(e.hp<=0)continue
-      const hit=intercept(b,dx,dz,e,b.r,range)
-      if(hit<first){target=e;first=hit;barrier=false}
+      const hit=intercept(b,dx,dz,e,b.r,limit)
+      if(hit<first){target=e;first=hit;stone=undefined}
     }
     const travelled=Math.min(first,range)
     b.x+=dx*travelled;b.z+=dz*travelled
@@ -265,13 +282,26 @@ export class Battle {
       b.vy=(height-b.height)/dt
       b.height=height
     }
-    b.life-=dt;b.age+=dt
-    if(first===Infinity)return
+    b.life=Math.max(0,remaining-dt)
+    b.age=(b.age??0)+interval
+    if(rocket(b.kind))sampleTrail(b)
+    if(first===Infinity){
+      if(b.life<=1e-12){
+        b.life=0
+        // The current step can still visit a last volley after withdrawal
+        // has replaced the shot list. Do not resurrect its cleared traces.
+        if(!b.signal||this.signals?.active)this.traces.miss(b,this.time-dt+remaining,this.player)
+      }
+      return
+    }
     b.life=0
-    if(barrier)return
+    if(stone?.safe)return
     const blast=b.blast??(b.kind==='plasma'?5.3:0)
-    if(blast)this.emit('blast',b)
-    else if(!target||!b.friend)this.emit('spark',b)
+    if(stone||blast){
+      const point={...b,time:this.time,eventId:++this.impactId}
+      if(stone)Object.assign(point,{surface:'rock',rock:stone,rockId:stone.id??stone.x+'/'+stone.z})
+      this.emit(blast?'blast':'spark',point)
+    }
     for(const e of ships){
       if(e.hp<=0||(e!==target&&(!blast||distance(e,b)>blast)))continue
       this.damage(e,b,e===target)

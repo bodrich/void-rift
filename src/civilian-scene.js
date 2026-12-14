@@ -18,6 +18,14 @@ export class CivilianScene extends QuestScene{
     super.clear()
     for(const cloud of this.dust)cloud.visible=false
   }
+  arrival(v,t,started,y,tail=1,color=ice){
+    const age=t-started
+    if(!(age>=0&&age<1.25))return
+    const a=v.angle??0,scale=1-age/1.25
+    const length=scale*(this.reduced?1.22:4.3)
+    const gap=tail+length*.5
+    this.box(v.x-Math.sin(a)*gap,y,v.z-Math.cos(a)*gap,.097,.091,length,color,scale*2.1,a)
+  }
   convoy(v,t,i,far=false){
     const angle=v.angle,y=1.75+.088*Math.sin(t*1.3+i),s=Math.sin(angle),c=Math.cos(angle)
     const pos=(x,z)=>({x:v.x+c*x+s*z,z:v.z-s*x+c*z,angle})
@@ -25,7 +33,15 @@ export class CivilianScene extends QuestScene{
     const scale=i===3?4.81:1
     this.place(hulls[i],v,y,scale,scale,scale,0xffffff,far)
     if(i===0){
-      for(const sign of [-1,1])this.skiff(pos(sign*3.32,-2.19+.18*Math.sin(t+sign)),t,ice,'escort',moving)
+      for(const sign of [-1,1]){
+        const q=pos(sign*3.32,-2.19+.18*Math.sin(t+sign))
+        this.skiff(q,t,ice,'escort',moving)
+        const lamp=pos(sign*3.83,-2.39+.18*Math.sin(t+sign))
+        const phase=(t*.81+(sign===1?.5:0))%1
+        const gain=this.reduced?1.7:1+1.65*Math.exp(-((phase-.28)**2)/.009)
+        this.box(lamp.x,y+.37,lamp.z,far?.28:.127,.11,far?.57:.34,ice,gain,angle)
+        if(moving)this.arrival(q,t,v.departedAt,y)
+      }
       for(let k=0;k<6;k++){
         const q=pos(k%2?.709:-.709,1.3-1.3*Math.floor(k/2))
         if(!far)this.place('cradle',q,y)
@@ -34,19 +50,23 @@ export class CivilianScene extends QuestScene{
     }
     if(i===1)for(let k=0;k<v.load;k++)
       this.place('lid',pos(k%2?1.083:-1.083,k<2?-.162:-1.27),y)
+    if(moving)this.arrival(v,t,v.departedAt,y,-drives[i][1]*scale)
     if(moving&&!far){
       const [x,z,r]=drives[i]
       for(const sign of x?[-1,1]:[0])
         this.place('plume',pos(x*sign,z),y,r,r,r*(4.31+.15*Math.cos(t*9+sign)),ice)
     }
   }
-  update(g,camera,planes,height=globalThis.innerHeight??720){
+  update(g,camera,planes,height=globalThis.innerHeight??720,reduced=false){
     const t=g.time,p=g.player,c=g.campaign,l=c.life
+    this.reduced=reduced
     this.resetBatches()
     let n=0
     for(const z of g.anomalies??[]){
-      if(distance(p,z)>145||n===3)continue
-      setCloud(this.dust[n++],z,t)
+      const d=camera?Math.min(distance(p,z),distance(camera.position,z)):distance(p,z)
+      if(d>145||n===3)continue
+      const cargo=z.kind===0&&c.loot?.find(o=>!o.taken&&!o.inTransit&&distance(o,z)<z.r)
+      setCloud(this.dust[n++],z,t,cargo||p,d>62,reduced)
     }
     for(;n<this.dust.length;n++)this.dust[n].visible=false
     const iceWorld=c.system==='solveig'
@@ -71,10 +91,14 @@ export class CivilianScene extends QuestScene{
           Math.hypot(camera.position.x-v.x,camera.position.y-1.75,camera.position.z-v.z):Infinity
         if(pixels>.66)this.convoy(v,t,i,pixels<12)
       })
-      if(l.escort?.until>t)this.skiff(l.escort,t,0x9afaca)
+      if(l.escort?.until>t){
+        this.skiff(l.escort,t,0x9afaca)
+        this.arrival(l.escort,t,l.escort.until-60,1.75)
+      }
       const e=g.call
       if(e&&distance(e,p)<135){
         this.marker(e.x,-.66,e.z,t,gold)
+        this.arrival(e,t,e.startedAt,1.74,1,gold)
         if(e.kind===0)this.skiff(e,t,pink,'beacon',false)
         if(e.kind===1){
           this.skiff({...e,x:e.x+3,angle:1.34},t,gold,'beacon',false)

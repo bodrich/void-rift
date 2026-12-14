@@ -49,3 +49,28 @@ export function pinLeader(ctx,dial,w,h,x,y,u,v,color){
   ctx.stroke()
   ctx.restore()
 }
+
+// When the standard positions are full, slide a readout flush with the
+// obstacles that bound the local free space. Never fall back to an overlap.
+export function nearbySlot(layout,w,h,origin,width,height,penalty){
+  const dx=width/2+2,dy=height/2+2
+  const xs=[origin.x],ys=[origin.y]
+  for(const r of layout.occupied){
+    xs.push(r.left-dx,r.right+dx)
+    ys.push(r.top-dy,r.bottom+dy)
+  }
+  let best,cost=Infinity
+  for(const x of xs){
+    if(x<dx||x>w-dx)continue
+    for(const y of ys){
+      if(y<dy||y>h-layout.footer-dy)continue
+      const next=penalty(x,y)
+      if(!(next<cost))continue
+      const candidate=box(x,y,width,height)
+      if(layout.occupied.some(b=>overlaps(b,candidate)))continue
+      best=candidate;cost=next
+    }
+  }
+  if(best)layout.occupied.push(best)
+  return best
+}

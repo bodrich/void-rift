@@ -246,11 +246,18 @@ test('38 · every dreadnought clears the pier through the whole yaw sweep, inclu
   for(const m of pier.children){
     if(!m.isMesh)continue
     m.updateMatrix()
-    const geometry=m.geometry.clone().applyMatrix4(m.matrix)
-    const a=geometry.attributes.position,index=geometry.index.array
-    for(let i=0;i<index.length;i+=3)for(let j=0;j<3;j++){
-      const x=index[i+j],y=index[i+(j+1)%3]
-      edge(-a.getX(x),a.getY(x),-a.getX(y),a.getY(y),-1)
+    for(let k=0;k<(m.isInstancedMesh?m.count:1);k++){
+      const transform=m.matrix.clone()
+      if(m.isInstancedMesh){
+        m.getMatrixAt(k,transform)
+        transform.premultiply(m.matrix)
+      }
+      const geometry=m.geometry.clone().applyMatrix4(transform)
+      const a=geometry.attributes.position,index=geometry.index.array
+      for(let i=0;i<index.length;i+=3)for(let j=0;j<3;j++){
+        const x=index[i+j],y=index[i+(j+1)%3]
+        edge(-a.getX(x),a.getY(x),-a.getX(y),a.getY(y),-1)
+      }
     }
   }
   assert.ok(margin>0,'deck margin '+margin)

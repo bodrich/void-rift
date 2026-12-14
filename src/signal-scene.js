@@ -2,8 +2,9 @@ import * as T from 'three'
 import {craftMetal} from './service-craft.js'
 import {spans,vanes,blade,drum,membrane,rigging} from './signal-hulls.js'
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
-import {activeGate,arm,gapAngle,isOpen,polar,sectorAngle,signalPose,splitOffset,stonePositions} from './signals.js'
-import {distance,heading} from './flight.js'
+import {activeGate,arm,gapAngle,isOpen,polar,sectorAngle,signalPose,splitOffset,stonePositions,scanPath} from './signals.js'
+import {heading,clamp} from './flight.js'
+import {CHART_SCALE} from './sector.js'
 
 const navy=0x3b455d,titan=0x8493ae,shell=0xe4d2b5,carbon=0x181629
 const rose=0xff3865,gold=0xffa434,blue=0x4addff,green=0x5ffff0,violet=0xba6afa
@@ -96,7 +97,15 @@ export class SignalScene extends T.Group{
     if(s.phase===1)this.gates(s)
     else if(!s.window){
       const reversal=s.phase===3
-      if(reversal&&s.clock<2)this.arc(s,s.radius*(s.clock%1),0,tau,38,rose,.27,.19,2.3)
+      if(reversal&&s.clock<2){
+        // Two counts on the solid shoulder. Never flash across the gap.
+        const marks=s.clock<1?1:2
+        const flash=this.reduced?1.4:1.2+1.8*Math.sin(Math.PI*(s.clock%1))**2
+        for(const side of [-1,1])for(let i=0;i<marks;i++){
+          const yaw=a+side*(1.37+.115*i),q=polar(s,yaw,s.radius*.71)
+          this.put(this.light,q.x,.63,q.z,.31,.39,2.44,gold,yaw,0,flash)
+        }
+      }
       for(let j=0;j<(reversal?1:2);j++){
         const start=a+(reversal?Math.PI:Math.PI/2+j*Math.PI)
         this.arc(p,s.radius*.71,start,reversal?tau-2.56:Math.PI-1.42,26,rose,.37,.19,2)
@@ -109,6 +118,15 @@ export class SignalScene extends T.Group{
     const split=splitOffset(s),open=arm(s)
     this.put(this.frame,p.x,-.45,p.z,4.04,.79,3.88,titan)
     this.put(this.frame,p.x,.071,p.z,3.61,.34,3.47,carbon)
+    if(s.phase===3){
+      const opened=clamp((split-4)/2,0,1)
+      for(const side of [-1,1]){
+        this.put(this.frame,p.x+side*1.57,.47,p.z,.41,.54,3.69,shell)
+        this.put(this.light,p.x+side*1.57,.76,p.z,.17,.05,2.76,
+          isOpen(s,player)?green:gold,0,0,opened*1.6)
+      }
+      for(let i=-2;i<=2;i++)this.put(this.frame,p.x+i*.51,.28,p.z+1.13,.38,.23,.84,titan)
+    }
     this.put(this.light,p.x,.34,p.z,2.43,.24,1.13,isOpen(s,player)?green:gold,0,0,2.49)
     for(const sign of [-1,1]){
       const x=p.x+split*sign,z=p.z
@@ -137,9 +155,10 @@ export class SignalScene extends T.Group{
       this.arc(r,2.7,s.clock*.4,tau,11,green,.48,.088,1.68)
     }
     if(s.window)return
-    const d=distance(s,player),angle=heading(s,player),q=polar(s,angle,d*.5)
+    const {length:d,angle,rock,shield}=scanPath(s,player),q=polar(s,angle,d*.5)
+    if(rock)this.arc(rock,shield,heading(rock,s),Math.PI,21,green,.83,.14,1.9)
     this.put(this.light,q.x,.83,q.z,.098,.09,d,gold,angle,0,1.93)
-    this.arc(s,Math.max(1,s.clock%5/5*d),angle,.64,12,gold,.8,.17,2.24)
+    this.arc(s,s.clock%5/5*d,angle,.64,12,gold,.8,.17,2.24)
   }
   refrain(s,p,real){
     const color=real&&s.window?green:violet,phase=s.clock%3
@@ -164,20 +183,36 @@ export class SignalScene extends T.Group{
       const hot=Math.floor(phase*2)===(real?j:5-j)
       this.put(this.light,p.x,4.2+j*.47,p.z,2-j*.26,.13,.22,hot?green:violet,0,0,hot?4:1.42)
     }
-    for(let i=0;i<20;i++){
-      if(!real&&i%4>1)continue
-      this.put(this.light,p.x+.31*Math.sin(s.clock*3-i*.27),1,p.z+2.6+i*.36,.24-i*.008,.11,.49,blue,0,0,2.1-i*.083)
+    // Overlap contiguous links for the original. Reflections retain actual
+    // holes, independent of bloom, camera distance or paused redraws.
+    const width=this.trailWidth
+    const x=i=>p.x+(this.reduced?0:.24*Math.sin(s.clock*2-i*.48))
+    for(let i=0;i<10;i++){
+      if(!real&&i%4>=2)continue
+      const dx=x(i+1)-x(i)
+      this.put(this.light,x(i)+dx*.5,1,p.z+3+i*.8,width*(1-i*.037),width*.66,
+        Math.hypot(.8,dx)+.07,blue,Math.atan2(dx,.8),0,2.22-i*.115)
     }
   }
-  update(game){
+  update(game,view){
     const s=game.signals?.active
     this.visible=false
     this.dropped=0
     for(const m of this.children){m.count=0;m.visible=false}
     if(!game.sector||game.campaign?.system&&game.campaign.system!=='atlas')return
+    this.reduced=!!view?.reducedMotion
     for(const g of game.groups){
       const point=g.watch?.rally??(g.watch?.order?.type==='pole'?g.watch.order:null)
       if(point)this.beacon(point,game.time,gold)
+      for(const actor of g.members??[]){
+        const arrival=actor.ticket?.aid
+        const entered=arrival&&!arrival.returning?arrival.until-22*CHART_SCALE:g.tactics?.deployedAt
+        const age=game.time-entered
+        if(!(age>=0&&age<1.1)||!actor.hp||actor.disabled)continue
+        const angle=Math.atan2(actor.vx,actor.vz),length=(1-age/1.1)*(this.reduced?1.4:4.3)
+        const q=polar(actor,angle+Math.PI,actor.extent+length*.5)
+        this.put(this.light,q.x,.22,q.z,.18,.16,length,arrival?gold:rose,angle,0,1.8*(1-age/1.1))
+      }
       const e=g.outbound
       if(!e)continue
       this.arc(e,e.r*1.32,game.time,tau,14,green,1.43,.11,2.27)
@@ -194,6 +229,14 @@ export class SignalScene extends T.Group{
     }
     if(s?.phase){
       const p=signalPose(s)
+      const scale=view?.project?.(p.x,p.z)?.px??12
+      this.trailWidth=clamp(1.6/scale,.235,.62)
+      if(s.entry>0){
+        const yaw=heading(p,s.start)
+        const length=clamp(s.entry*2,0,this.reduced?2:9)
+        const wake=polar(p,yaw,3+length/2)
+        this.put(this.light,wake.x,.49,wake.z,.38,.19,length,blue,yaw,0,Math.min(s.entry*2,1.8))
+      }
       if(s.id===0)this.spinner(s,p,game.player)
       if(s.id===1)this.mason(s,p,game.player)
       if(s.id===2){

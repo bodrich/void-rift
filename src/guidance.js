@@ -1,4 +1,4 @@
-import {clamp,distance,turn,heading,integrate,zones,ROCKS} from './flight.js'
+import {clamp,distance,turn,heading,pilotDrive,zones,ROCKS} from './flight.js'
 import {START,BOUNDS} from './sector.js'
 import {coupler,couplerDistance} from './fleet.js'
 import {waypoint,risks,eta} from './course.js'
@@ -20,10 +20,8 @@ export function forecast(game,control,seconds=3){
   let before=zones(clone)
   for(let t=0;t<seconds;){
     const dt=Math.min(1/30,.24/Math.max(1,Math.abs(clone.omega)*Math.sqrt(p.extent)),seconds-t)
-    const boosting=control.boost&&!control.brake&&clone.boost>0&&live(p.engines)>0
-    if(boosting)clone.boost-=dt
     game.driftAt?.(clone,game.time+t,dt)
-    integrate(clone,dt,boosting?1:control.throttle||0,control.steer||0,control.strafe||0,control.brake,boosting)
+    pilotDrive(clone,dt,control)
     const after=zones(clone)
     for(const rock of obstacles){
       if(hits.has(rock)||distance(clone,rock)>p.extent+rock.r+1)continue
@@ -50,7 +48,7 @@ export function planRoute(game,o,via){
   for(let j=1;j<nodes.length;j++){
     const a=nodes[j-1],b=nodes[j]
     report.distance+=distance(a,b)
-    report.seconds+=eta({...p,x:a.x,z:a.z,vx:0,vz:0},b)??0
+    report.seconds+=(j===1?eta(p,b):null)??eta({...p,x:a.x,z:a.z,vx:0,vz:0,overdrive:false},b)??0
     for(const danger of risks(a,b,game.points))report.risk.add(danger.id)
     for(const danger of game.anomalies??[])if(clearance(a,b,danger)<p.extent)report.anomalies.push(danger)
     for(const pin of game.pins??[])if(pin.kind==='danger'&&clearance(a,b,pin)<0)report.risk.add('По вашей заметке · '+pin.name)

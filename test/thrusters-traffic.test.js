@@ -152,3 +152,45 @@ test('V01–V03 distant port, ruins, field debris and rock stay visible across t
     }
   }
 })
+
+test('43 | a damaged engine, reverse braking, yaw and a save on the coast',()=>{
+  const g=world('frigate'),p=g.player
+  Object.assign(p,{angle:0,vx:0,vz:11.5})
+  p.engines[0].hp=0
+  g.pilot(.05,{throttle:1,steer:1,strafe:1})
+  assert.ok(p.feed===1&&p.emission===.42&&p.omega>0)
+  assert.ok(p.rcs.some(j=>!j.dz&&j.power>0))
+  g.snapshot()
+  const h=world('frigate',structuredClone(g.campaign))
+  for(const b of [g,h])b.pilot(.01,{throttle:1})
+  assert.equal(h.player.vz,p.vz)
+  assert.equal(h.player.emission,p.emission)
+  for(const e of p.engines)e.hp=0
+  g.pilot(.01,{throttle:1,boost:true})
+  assert.equal(p.flame+p.emission+p.refraction,0)
+  assert.equal(p.overdrive,false)
+  g.pilot(.1,{throttle:-1})
+  assert.ok(p.rcs.filter(j=>j.dz).every(j=>j.power>0))
+  const reverse=pilot()
+  reverse.vz=-5
+  integrate(reverse,.1,0,0,0,true,false)
+  assert.ok(reverse.flame>1&&reverse.vz>-5)
+})
+
+test('43 | a turn does not restart the flame ramp, a saved overspeed coasts without reverse jets',()=>{
+  const g=world('frigate'),p=g.player,step=1/120
+  Object.assign(p,{angle:0,vx:0,vz:7.55})
+  for(let j=0;j<180;j++)g.pilot(step,{throttle:1,steer:.2})
+  assert.ok(p.flameTime>.1)
+  assert.ok(Math.abs(p.flame-p.flameGoal)<1e-8)
+  Object.assign(p,{angle:.34,vx:11.83*Math.sin(.34),vz:11.83*Math.cos(.34),omega:0})
+  g.snapshot()
+  const copy=world('frigate',structuredClone(g.campaign)),q=copy.player
+  for(let i=0;i<360;i++){
+    const input={throttle:i%2,steer:i<12?.1:0}
+    g.pilot(step,input)
+    copy.pilot(step,input)
+    assert.ok(distance(q,p)<1e-8&&Math.hypot(q.vx-p.vx,q.vz-p.vz)<1e-8)
+    assert.ok(!q.rcs.some(r=>r.dz&&r.power))
+  }
+})

@@ -1,4 +1,5 @@
 import test from 'node:test'
+import {createHash} from 'node:crypto'
 import assert from 'node:assert/strict'
 import {hull} from '../src/battle.js'
 import {FLEET} from '../src/fleet.js'
@@ -11,7 +12,7 @@ import {risks} from '../src/course.js'
 import {validProfile} from '../src/profile.js'
 import {SectorBattle,validateWorld} from '../src/simulation.js'
 import {BY_ID,GATE,START,STATIONS,Obstacles,createRocks} from '../src/sector.js'
-import {patrolSummary,frames,equipmentText,generation,patrolRules,validRoster} from '../src/patrol.js'
+import {patrolSummary,frames,equipmentText,generation,patrolRules,validRoster,validProjects} from '../src/patrol.js'
 import {configureRaider,raiderAttack,inspectScrap} from '../src/patrol-combat.js'
 
 const dt=1/60
@@ -39,6 +40,7 @@ function hit(g,e,damage=999){
 
 test('each of the 27 homes varies classes, size and loadout independently across 100 seeds',()=>{
   const terrain=new Obstacles(createRocks())
+  const digest=createHash('sha256'),projects=new Set(),total={},maxClass={}
   assert.equal(Object.keys(patrolRules).length,27)
   for(const [id,{min,max,budget}] of Object.entries(patrolRules)){
     assert.deepEqual([min,max],[12,15])
@@ -47,6 +49,15 @@ test('each of the 27 homes varies classes, size and loadout independently across
       const plan=generation(home,seed,1,terrain)
       assert.ok(plan&&validRoster(id,plan.roster),id+' '+seed)
       const {roster}=plan
+      assert.ok(validProjects(plan))
+      for(const key of plan.projects)projects.add(key)
+      digest.update(JSON.stringify([plan.route,roster]))
+      const counts={}
+      for(const {classId:k} of roster){
+        total[k]=(total[k]??0)+1
+        counts[k]=(counts[k]??0)+1
+        maxClass[k]=Math.max(maxClass[k]??0,counts[k])
+      }
       assert.deepEqual(generation(home,seed,1,terrain),plan)
       const next=generation(home,seed,2,terrain,roster)
       assert.notDeepEqual(next.roster,roster)
@@ -62,6 +73,11 @@ test('each of the 27 homes varies classes, size and loadout independently across
     assert.equal(sizes.size,1+max-min,id)
     assert.ok(classes.size>1&&kits.size>3,id)
   }
+  assert.equal(projects.size,40)
+  assert.deepEqual(total,{scout:32833,frigate:2332,corvette:1133,cruiser:112})
+  assert.deepEqual(maxClass,{scout:15,frigate:4,corvette:2,cruiser:1})
+  // Frozen before 46, hashing the 2,700 complete routes and loadouts in order.
+  assert.equal(digest.digest('hex'),'eaba099faa7e457d1d4506525054ec24aed3ac84450354474dd143c83423282e')
 })
 
 test('generated 3D hulls agree with the yard within 10 cm, legacy scout keeps its own model',()=>{
@@ -290,10 +306,13 @@ test('full squad receipts survive timers, quests, visibility and roster changes'
   }
 })
 
-test('only untouched small patrols expand on loading a campaign',()=>{
+test('46 · pristine and damaged pre-catalogue watches retain their original hulls',()=>{
   const c=saved(world()),r=c.world.groups.find(g=>g.id==='R6')
   r.members.length=r.roster.length=r.watch.tickets.length=2
   delete r.route.slots
+  delete r.projects
+  delete r.catalogVersion
+  delete r.tactics
   for(const e of r.members)e.hp=FLEET[r.roster[e.index].classId].hp
   const load=()=>{
     assert.ok(validProfile(c))
@@ -302,8 +321,8 @@ test('only untouched small patrols expand on loading a campaign',()=>{
     return g.groupsById.R6
   }
   const fresh=load()
-  assert.equal(fresh.total,15)
-  assert.ok(fresh.members.every(e=>e.hp===frames[e.classId].hp))
+  assert.equal(fresh.total,2)
+  assert.ok(fresh.members.every(e=>!e.projectId&&e.hp===FLEET[e.classId].hp))
   r.detected=true
   assert.equal(load().total,2)
   r.detected=false
@@ -362,4 +381,46 @@ test('mismatched identities, loadouts, turrets and receipt generations are rejec
     corrupt(copy.groups.find(o=>o.id==='R6'))
     assert.equal(validateWorld(copy),false)
   }
+})
+
+
+test('46 · assignment survives casualties, assistance, departure, reload and a legacy change of watch',()=>{
+  const g=world(),r=g.groupsById.R6,ids=r.projects.slice()
+  assert.equal(ids.length,15)
+  const survivor=r.members[7]
+  survivor.engines[1].hp=0
+  survivor.ticket.aid={to:'R5',x:r.x,z:r.z,generation:g.groupsById.R5.generation,until:g.time+122}
+  hit(g,r.members[0])
+  at(g,START)
+  g.time+=100
+  g.populate()
+  assert.deepEqual(r.projects,ids)
+  const c=saved(g),record=c.world.groups.find(o=>o.id===r.id)
+  const loaded=new SectorBattle(undefined,getLoadout(c),structuredClone(c)).groupsById.R6
+  assert.deepEqual(loaded.projects,ids)
+  assert.equal(loaded.members.length,14)
+  assert.ok(loaded.members.every(e=>e.projectId===ids[e.index]))
+  assert.equal(loaded.members.find(e=>e.index===7).engines[1].hp,0)
+  for(const breakIt of [
+    a=>a.projects.pop(),a=>a.projects[0]=a.projects[1],a=>a.projects[1]='L03',
+    a=>a.projects[1]='S99',a=>a.projects[1]=null,a=>a.catalogVersion=700,
+    a=>delete a.catalogVersion,a=>delete a.projects
+  ]){
+    const copy=structuredClone(c.world)
+    breakIt(copy.groups.find(o=>o.id===r.id))
+    assert.equal(validateWorld(copy),false)
+  }
+  delete record.projects
+  delete record.catalogVersion
+  assert.ok(validProfile(c))
+  const h=new SectorBattle(undefined,getLoadout(c),c)
+  h.mining=new Mining(h,()=>.01)
+  const old=h.groupsById.R6
+  assert.ok(old.members.every(e=>!e.projectId))
+  assert.equal(old.members.find(e=>e.index===7).engines[1].hp,0)
+  for(const e of [...old.members])hit(h,e)
+  h.time=old.respawnAt+2
+  at(h,BY_ID.P7)
+  assert.equal(old.generation,2)
+  assert.ok(validProjects(old)&&old.members.every(e=>e.projectId===old.projects[e.index]))
 })

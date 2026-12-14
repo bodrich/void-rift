@@ -58,8 +58,31 @@ export function planDeck(fit){
   return surface(field,'player')
 }
 
+// A sector contains hundreds of distant actors. Rasterise a design only
+// when one of its turrets actually queries a line of sight. The 24 armed
+// designs own at most 12 MiB of immutable height fields, no mesh references.
+const projectDecks=new Map()
+function projectDeck(kind,classId,projectId){
+  if(!projectDecks.has(projectId)){
+    let deck
+    projectDecks.set(projectId,{
+      height(x,z,r){
+        if(!deck){
+          const field=new Float32Array(cols*rows)
+          draw(field,hullGeometry(kind,{classId,projectId}).attributes.position.array)
+          deck=surface(field,kind)
+        }
+        return deck.height(x,z,r)
+      },
+      bridge:()=>false
+    })
+  }
+  return projectDecks.get(projectId)
+}
+
 const hulls=new Map(),fitted=new WeakMap(),standard=defaultLoadout()
 export function deckProfile(kind,fit=standard){
+  if(fit.projectId&&kind!=='player')return projectDeck(kind,fit.classId,fit.projectId)
   const pilot=kind==='player'
   const key=pilot?(fit.ship??'frigate')+'/'+fit.engine.kind:fit.classId?'patrol/'+fit.classId:kind
   const signature=pilot?key+'/'+[fit.shield,fit.repair,fit.gun,fit.gun2,fit.drill,fit.engine].filter(Boolean).map(item=>item.kind+item.level).join('/'):null

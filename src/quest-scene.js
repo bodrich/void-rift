@@ -253,8 +253,17 @@ export class QuestScene{
     }
     for(let i=1;i<=8;i++){
       const id='Q0'+(56+i),o=BY_ID['P'+i]
-      if(!done(id)||distance(p,o)>90)continue
+      if(distance(p,o)>90)continue
       const {x,z}=o,a=choices(id)
+      if(!done(id)){
+        const phase=(t+i*2.73)%9
+        if(phase<1.15)this.box(x+.82,-2.34,z-.67,.32,.13,.18,gold,2.5*Math.sin(phase*Math.PI/1.15)**2)
+        continue
+      }
+      // Lights are a persistent consequence of the chosen repair.
+      if(i===1&&a.toy==='light'||i===4&&a.reply&&a.reply!=='wait'||i===6&&a.trace==='keep'){
+        for(let j=-4;j<=4;j++)this.box(x+j*.38,-2.28,z-.67,.28,.13,.18,cold,1.56+.21*Math.cos(t-j*.56))
+      }
       if(i===1&&a.toy==='light')this.box(x,-2,z,.3,.3,.6,gold,1.6+Math.sin(t*5))
       if(i===2)for(let j=0;j<14;j++)this.box(x+5.1+Math.cos(j),-2,z+Math.sin(j),.14,a.garden==='shade'?.2:.83,.13,0x51ff9a,1.6)
       if(i===3)for(let j=-2;j<=2;j++)this.box(x+j*1.1,-2,z+4,.21,.4,.21,gold,2)

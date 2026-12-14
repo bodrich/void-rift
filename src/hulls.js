@@ -1,4 +1,6 @@
 import {applyPaint} from './fleet-paint.js'
+import {projectHull} from './patrol-project-yard.js'
+import {patrolProjects} from './patrol-profiles.js'
 import {patrolDetails} from './patrol-yard.js'
 import * as T from 'three'
 import {bakeSurface,rayState} from './rays.js'
@@ -15,8 +17,8 @@ export const illumination={flashPoint:{value:new T.Vector3()},heat:{value:0}}
 
 // Project the hull onto a small height field once. This keeps the soft shadow
 // between armour plates without a shadow pass for each moving ship.
-function heightField(vertices) {
-  const n=768, data=new Uint8Array(n*n)
+function heightField(vertices,n=768) {
+  const data=new Uint8Array(n*n)
   const proj=(i)=>[(vertices[i]+vertices[i+1]*.97)*n/16+n/2,
     (vertices[i+2]+vertices[i+1]*.42)*n/16+n/2,vertices[i+1]]
   for(let i=0;i<vertices.length;i+=9) {
@@ -181,7 +183,7 @@ class Yard {
     this.box(x,y,z,size,size*.5,size,[color,1])
     this.lamps.push({x,y,z,size,color})
   }
-  finish() {
+  finish(size) {
     const geo = new T.BufferGeometry()
     geo.setAttribute('position',new T.Float32BufferAttribute(this.pos,3))
     geo.setAttribute('paint',new T.Float32BufferAttribute(this.paint,4))
@@ -208,7 +210,7 @@ class Yard {
     const fixture=new Uint8Array(parts.length/4)
     this.pieces.forEach(([start,end],i)=>fixture.fill(i+1,start,end))
     geo.setAttribute('fixture',new T.BufferAttribute(fixture,1))
-    return {geo, depth:heightField(this.pos), engines:this.engines, lamps:this.lamps,pieces:this.pieces}
+    return {geo, depth:heightField(this.pos,size), engines:this.engines, lamps:this.lamps,pieces:this.pieces}
   }
 }
 const white=0xe5dfd0, pearl=0xb6b6b0, silver=0x7b8994, steel=0x505b69
@@ -662,8 +664,68 @@ function frame(fit){
 export function planPositions(fit){
   return shipSpec(fit).project?frame(fit).pos:hullGeometry('player',fit).attributes.position.array
 }
+// One shared entry per model and detail level. Active entries are pinned by
+// the scene, so a close-up cannot evict a neighbour's textures mid-frame.
+const patrolCache=new Map(),patrolGeometry=new WeakMap()
+const byteLimit=76*1024*1024
+let used=0
+function reserveModel(id,fine){
+  const key=id+(fine?'/near':'/mid')
+  let entry=patrolCache.get(key)
+  if(entry)patrolCache.delete(key)
+  else{
+    const b=new Yard()
+    projectHull(b,patrolProjects[id],fine)
+    entry=b.finish(fine?384:192)
+    patrolGeometry.set(entry.geo,entry)
+    entry.bytes=entry.depth.image.data.byteLength+Object.values(entry.geo.attributes).reduce((n,a)=>n+a.array.byteLength,0)
+    entry.pins=0
+    used+=entry.bytes
+  }
+  patrolCache.set(key,entry)
+  trimModels(entry)
+  return entry
+}
+function trimModels(keep){
+  if(used<=byteLimit)return
+  for(const [key,e] of patrolCache){
+    if(e===keep||e.pins)continue
+    patrolCache.delete(key)
+    patrolGeometry.delete(e.geo)
+    e.geo.dispose()
+    e.depth.dispose()
+    e.grid?.dispose()
+    used-=e.bytes
+    if(used<=byteLimit)break
+  }
+}
+export function releasePatrol(model){
+  if(model?.pins)model.pins--
+  trimModels()
+}
+// Debris can outlive the pooled ship. Capture the original entry, never
+// the reassigned mesh. A release is harmless for legacy geometry and replays.
+export function reserveWreck(mesh){
+  let entry=patrolGeometry.get(mesh?.geometry??mesh)
+  if(entry)entry.pins++
+  return ()=>{
+    if(!entry)return
+    releasePatrol(entry)
+    entry=null
+  }
+}
+export function patrolMemory(){
+  return {used,byteLimit,models:patrolCache.size,active:[...patrolCache.values()].filter(e=>e.pins).length}
+}
+export function warmProject(body,fine){
+  const key=body.projectId+(fine?'/near':'/mid')
+  if(patrolCache.has(key))return false
+  reserveModel(body.projectId,fine)
+  return true
+}
 function hullModel(kind,fit=standard){
   if(kind!=='player'){
+    if(fit.projectId)return reserveModel(fit.projectId,fit.fine??true)
     const key=fit.classId?'patrol/'+fit.classId:kind
     return models[key]??=hostile(kind==='heavy',fit.classId)
   }
@@ -683,9 +745,17 @@ function hullModel(kind,fit=standard){
 }
 // Geometry and shadow maps are immutable across the pool, while individual
 // turrets and damage uniforms must remain local to one ship.
-export function patrolHull(kind,classId,asMesh=false){
-  const model=hullModel(kind,{classId})
-  model.grid??=bakeSurface(model.geo,classId??kind)
+export function patrolHull(kind,classId,asMesh=false,projectId,fine=true,trace=true){
+  const model=hullModel(kind,{classId,projectId,fine})
+  if(!model.grid&&(!projectId||fine&&trace)){
+    model.grid=bakeSurface(model.geo,classId??kind,!!projectId)
+    if(projectId){
+      const size=model.grid.image.data.byteLength
+      model.bytes+=size
+      used+=size
+      trimModels(model)
+    }
+  }
   return asMesh?makeMesh(model):model
 }
 export function patrolPart(key,build,item){
@@ -797,14 +867,14 @@ function makeMesh(model){
     uniforms:{coverage:{value:1},hit:{value:0},scars:{value:Array.from({length:6},()=>new T.Vector4())},scarCount:{value:0},
       drive:{value:new T.Vector2()},engineCount:{value:model.engines.length},
       damaged:{value:new Float32Array(15)},disabled:{value:0},exhaustTint:{value:new T.Color(0xff1333)},
-      inspection:{value:new T.Vector4(0,0,0,0)},
+      inspection:{value:new T.Vector4(0,0,0,0)},valveLight:{value:new T.Vector4(0,0,0,0)},hotSocket:{value:new T.Vector4(0,0,0,0)},
       nozzles:{value:Array.from({length:8},(_,i)=>{
         const e=model.engines[i]
         return e?new T.Vector4(e.x,e.y,e.z,e.r):new T.Vector4()
       })},
       pilotHull:{value:false},bore:{value:Array.from({length:9},()=>new T.Vector4())},
       pivots:{value:Array.from({length:9},()=>new T.Vector4())},pivotCount:{value:0},
-      depth:{value:model.depth},metal:{value:surfaceMap()},...illumination,...rayState,hullGrid:{value:model.grid??null},scanHull:{value:!!model.grid}}, vertexShader, fragmentShader, side:T.DoubleSide
+      depth:{value:model.depth},metal:{value:surfaceMap()},...illumination,...rayState,hullStep:{value:model.grid?.userData.step??.056},hullGrid:{value:model.grid??null},scanHull:{value:!!model.grid}}, vertexShader, fragmentShader, side:T.DoubleSide
   })
   const mesh=new T.Mesh(model.geo,material)
   mesh.userData=model

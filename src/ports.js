@@ -163,6 +163,8 @@ function tug(material,root,cargo){
   return car
 }
 
+const stripShape=new T.BoxGeometry(.44,.07,.14)
+const stripFinish=new T.MeshBasicMaterial()
 export function station(parent,material,map,id){
   id=localStation(id)
   const site=portStation(id),beacon=portBeacon(id),axis=portAxis(id)
@@ -183,6 +185,17 @@ export function station(parent,material,map,id){
     deck.add(m)
     return m
   })
+  const runway=new T.InstancedMesh(stripShape,stripFinish,24)
+  const iodine=new T.Color(),matrix=new T.Matrix4()
+  runway.name='approach'
+  for(let i=0;i<24;i++){
+    const along=15.66-Math.floor(i/2)*.659
+    const bend=Math.max(0,(along-11.2)/4.91)**2
+    const side=(i%2?1:-1)*(2.98+.93*bend)
+    runway.setMatrixAt(i,matrix.makeTranslation(-along,-1.966-railDrop(along)-.38*bend,side))
+    runway.setColorAt(i,iodine.setHex(0x1fa6df))
+  }
+  deck.add(runway)
   const groups=new Map()
   for(const name of variants[id]){
     const set=levels.map(i=>architecture(name,i,material))
@@ -206,6 +219,16 @@ export function station(parent,material,map,id){
       state.activePort=name;state.lod=lod
     }
     groups.get(name)?.[lod].userData.move?.(time)
+    runway.visible=lod===2&&busy&&!!game.lane
+    if(runway.visible){
+      const direction=game.lane.mode==='out'?-1:1
+      for(let i=0;i<24;i++){
+        const phase=Math.floor(i/2)*.79-time*direction*4
+        const gain=.34+2.49*(.5+.5*Math.cos(phase))**5
+        runway.setColorAt(i,iodine.setHex(direction>0?0x3feaff:0xff9236).multiplyScalar(gain))
+      }
+      runway.instanceColor.needsUpdate=true
+    }
     const open=busy?(game.gates||0):0
     gates[0].position.z=-(.89+open*.91)
     gates[1].position.z=-gates[0].position.z

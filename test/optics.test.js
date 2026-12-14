@@ -9,11 +9,11 @@ import {drift,phenomenon} from '../src/sector-life.js'
 import {particles,setCloud} from '../src/anomaly-field.js'
 import {Diffusion} from '../src/diffusion.js'
 import {Optics} from '../src/optics.js'
-import {driveLamp} from '../src/rays.js'
+import {driveLamp,rayState} from '../src/rays.js'
 import {Battle} from '../src/battle.js'
 import {Ordnance} from '../src/ordnance.js'
 import {shield} from '../src/shield.js'
-import {CuttingBeam,TractorBeam} from '../src/mining-fx.js'
+import {CuttingBeam,TractorBeam,salvageKit} from '../src/mining-fx.js'
 
 const mount={x:0,y:0,z:0,r:.44,color:0x73eaff}
 const near=(a,b,eps=1e-5)=>assert.ok(Math.abs(a-b)<eps,a+' vs '+b)
@@ -178,6 +178,54 @@ test('39.4 · the cutting ribbon dies first, pickup leaves only the receiver lig
   assert.ok(grab.visible&&!grab.beam.visible&&!grab.flare.visible)
   grab.receive(a,.31,1)
   assert.ok(!grab.visible)
+})
+
+test('45.3 · the hull occludes the tow cable and an aborted lock drains from the receiver without a pickup flash',()=>{
+  const grab=new TractorBeam(new T.Texture())
+  const a=new T.Vector3(0,-.51,0),b=new T.Vector3(0,.23,-6)
+  const u=grab.beam.material.uniforms
+  grab.interrupt(0)
+  assert.ok(!grab.visible)
+  const bank=new T.Quaternion().setFromEuler(new T.Euler(-.08,.9,.34,'YXZ'))
+  grab.aim(a,b,1,.3,false,.505,bank)
+  assert.deepEqual(u.keel.value,new T.Vector3(0,-1,0).applyQuaternion(bank))
+  for(const reduced of [false,true]){
+    grab.aim(a,b,2,.3,reduced,.505)
+    assert.ok(grab.beam.geometry.parameters.widthSegments>=16)
+    assert.ok(grab.beam.material.depthTest&&grab.hatch.visible)
+    assert.deepEqual(u.keel.value,new T.Vector3(0,-1,0))
+    assert.ok(u.dip.value>.45)
+    near(u.release.value,0)
+    grab.interrupt(2.07)
+    near(u.release.value,.5)
+    near(grab.flare.material.opacity,.25)
+    assert.ok(grab.visible&&grab.beam.visible&&!grab.hatch.visible)
+    grab.interrupt(2.15)
+    assert.ok(!grab.visible)
+    grab.aim(a,b,3,1,reduced,.505)
+    near(u.release.value,0)
+    near(u.dip.value,0)
+    near(grab.flare.material.opacity,1)
+    grab.receive(a,.09,.505)
+    assert.ok(grab.visible&&grab.hatch.visible&&!grab.beam.visible)
+    grab.interrupt(3.1)
+    assert.ok(!grab.visible)
+  }
+})
+
+test('45.3 · sharp crystal, thin scrap and reinforced case share local light slots but no stale pickup highlight',()=>{
+  const {geometries,material}=salvageKit()
+  const size=key=>{
+    const obj=geometries[key]
+    obj.computeBoundingBox()
+    return obj.boundingBox.getSize(new T.Vector3())
+  }
+  assert.ok(size('panel').y<.15&&size('container').y>.5&&size('scheelite').y>.65)
+  const u=material.uniforms
+  assert.equal(u.localLights,rayState.localLights)
+  assert.equal(u.passAxis,rayState.passAxis)
+  assert.deepEqual([u.claw.value.w,u.transfer.value.w],[0,0])
+  assert.notEqual(u.claw.value,u.transfer.value)
 })
 
 test('39.5 · reduced motion suppresses all projection shifts without replay on return',()=>{

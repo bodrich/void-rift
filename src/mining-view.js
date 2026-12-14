@@ -50,7 +50,10 @@ export class MiningView {
     this.beam=new CuttingBeam(view.glow)
     this.tractor=new TractorBeam(view.glow)
     this.drone=collectorModel()
-    this.root.add(this.beam,this.tractor,this.drone)
+    this.claw=new T.Sprite(new T.SpriteMaterial({map:view.glow,color:0x75f6ff,transparent:true,
+      depthWrite:false,blending:T.AdditiveBlending}))
+    this.claw.visible=false
+    this.root.add(this.beam,this.tractor,this.drone,this.claw)
     view.scene.add(this.root)
   }
   prepare(batch){
@@ -64,11 +67,18 @@ export class MiningView {
   toggle(game){this.sheet.toggle(game)}
   clear(){
     this.hover={}
-    this.beam.last=undefined
+    this.beam.last=this.tractor.last=this.cut=this.blockedAt=undefined
+    this.claw.visible=false
     this.root.visible=this.beam.visible=this.tractor.visible=false
     for(const s of this.surfaces.values())s.userData.lastCut=undefined
     for(const shell of this.surfaces.values())shell.removeFromParent()
     if(this.open)this.sheet.dialog.close()
+  }
+  event(name,drop,time){
+    if(name==='extract')this.cut={drop,time}
+    if(name==='denied'||name==='release'||name==='capture')this.blockedAt=time
+    if(name==='release'&&this.tractor.visible&&this.tractor.beam.visible)this.tractor.last=time
+    if(name==='pickup')this.blockedAt=this.tractor.last=undefined
   }
   pick(game,cursor){
     const g=game.mining,v=this.view
@@ -115,17 +125,30 @@ export class MiningView {
     this.root.visible=!!g
     if(!g)return
     const {contact}=g,lock=g.lock??game.questHold?.lock
-    this.tractor.visible=false
+    const lights=this.kit.material.uniforms
+    lights.claw.value.w=lights.transfer.value.w=0
+    this.claw.visible=false
+    if(this.cut&&t-this.cut.time>=.46)this.cut=null
     this.drone.visible=!!lock?.drone
     if(lock?.drone){
       const p=lock.position,b=lock.stage===0?lock.drop:game.player
       this.drone.position.set(p.x,p.y,p.z)
       this.drone.rotation.y=Math.atan2(b.x-p.x,b.z-p.z)
+      if(lock.stage<2&&!lock.drop.taken){
+        const d=lock.drop
+        const gain=1-T.MathUtils.smoothstep(distance(p,d),.12,2.64)
+        this.claw.visible=gain>0
+        this.claw.material.opacity=gain
+        this.claw.scale.setScalar(.77)
+        this.claw.position.set(d.x,zHeight(d)+.27,d.z)
+        lights.claw.value.set(d.x,zHeight(d)+.27,d.z,gain)
+      }
     }
     if(lock&&!lock.drone)this.tractor.aim(receiver(game.player,lock),new T.Vector3(lock.drop.x,zHeight(lock.drop),lock.drop.z),
-      t,lock.progress,v.reducedMotion,v.hullScale)
-    else if(g.received&&t-g.received.time<.29)
+      t,lock.progress,v.reducedMotion,v.hullScale,v.hero.quaternion)
+    else if(g.received&&g.received.time>(this.blockedAt??-1)&&t-g.received.time<.29)
       this.tractor.receive(receiver(game.player,g.received),t-g.received.time,v.hullScale)
+    else this.tractor.interrupt(t)
     const target=contact?.hit??this.hover.hit
     const mount=v.hero.userData.drill
     this.beam.cool(t)
@@ -172,6 +195,11 @@ export class MiningView {
         u.impact.value.set(target.x,target.y??0,target.z,1)
         shell.userData.lastCut=t
       }else u.impact.value.w=clamp(1-(t-(shell.userData.lastCut??-1))/.39,0,1)
+      if(r.id===this.cut?.drop.veinId){
+        const age=t-this.cut.time
+        const next=contact?.rock===r?T.MathUtils.smoothstep(age,.08,.27):0
+        u.impact.value.w*=1-T.MathUtils.smoothstep(age,0,.08)+next
+      }
     }
     let n=0
     for(const drop of g.drops()){
@@ -189,6 +217,11 @@ export class MiningView {
       obj.geometry=geometry
       obj.scale.setScalar(clamp((60+game.player.extent-d)/16,0,1))
       obj.position.set(drop.x,zHeight(drop,lock),drop.z)
+      if(drop===this.cut?.drop){
+        const age=t-this.cut.time
+        const gain=(1-T.MathUtils.smoothstep(age,.11,.46))*T.MathUtils.smoothstep(age,-.043,.055)
+        lights.transfer.value.set(drop.x,zHeight(drop),drop.z,gain)
+      }
       const release=g.returning
       if(drop===release?.drop){
         const k=clamp((t-release.start)/.29,0,1)

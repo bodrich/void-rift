@@ -18,7 +18,7 @@ const alert=(game,title,detail='')=>game.emit('tactical',{title,detail})
 const gap=(a,b)=>distance(a,b)-a.extent-b.extent
 const badAid=g=>['Y5','Y6','R6','R8'].includes(g.id)||restricted(g)||!g.watch||g.watch.offer
 
-function clearSegment(game,a,b,r){
+export function clearSegment(game,a,b,r){
   const length=distance(a,b)
   if(!length)return true
   const dx=(b.x-a.x)/length,dz=(b.z-a.z)/length
@@ -31,7 +31,8 @@ export function returnPoint(game,g,e,avoid=false){
   const period=Math.PI*2/Math.abs(g.route.rate)
   for(let i=0;i<20;i++){
     const p=patrolPose(g,e.index,game.time+period*i/20)
-    const value=distance(e,p)-(avoid?distance(game.player,p)*1.27:0)
+    const danger=g.tactics?g.lastKnown??g.tactics.trace:game.player
+    const value=distance(e,p)-(avoid&&danger?distance(danger,p)*1.27:0)
     if(value<best&&clearSegment(game,e,p,e.extent)){
       best=value
       destination=keyPoint(p)
@@ -55,6 +56,13 @@ export function finishMember(game,g,e){
   g.members=g.members.filter(v=>v!==e)
   game.targets=game.targets.filter(v=>v!==e)
   e.last=!g.members.length
+  if(g.tactics){
+    const t=g.tactics
+    t.slots=t.slots.filter(s=>s.id!==e.id)
+    t.next=0
+    if(t.scout===e.id)delete t.scout
+    if(t.lane?.id===e.id)delete t.lane
+  }
   if(e.ticket)e.ticket.result=e.neutral?'passage':'destroyed'
   if(!e.last)return
   g.state='cleared'
@@ -101,7 +109,10 @@ export function settle(game,id,choice){
   g.outbound=e
   game.enemies=game.enemies.filter(o=>o!==e)
   for(const gun of game.player.primaries)if(gun.lockTarget===e){gun.lockTarget=null;gun.lock=0}
-  for(const shot of game.shots)if(shot.target===e)shot.target=null
+  for(const shot of game.shots){
+    if(shot.target===e)shot.target=null
+    if(shot.guidance?.target===e)shot.guidance.target=null
+  }
   alert(game,'Согласован проход',choice==='cargo'?'В трюме кабель ×'+offer.count:receipt.amount?'+'+receipt.amount+' CR':'Без оплаты')
   return true
 }
@@ -125,31 +136,39 @@ export function outbound(game,g,dt,input,fresh){
     if(t.breach||t.voluntary)game.reputation?.(t.service,t.breach?-8:2,'passage/atlas/'+e.id+'/'+t.service,
       t.breach?'Нарушение договора':'Свободный проход')
   }
-  if(edge&&!game.inView?.(e)){delete g.outbound;return}
+  if(edge&&!game.inView?.(e)){
+    if(g.tactics)g.tactics.slots=g.tactics.slots.filter(s=>s.id!==e.id)
+    delete g.outbound
+    return
+  }
   if(!t.exit||distance(e,t.exit)<3){
+    const origin=g.tactics?g:game.player
     let best=-Infinity
     for(let i=0;i<24;i++){
-      const angle=heading(game.player,e)+i*Math.PI/12
+      const angle=heading(origin,e)+i*Math.PI/12
       const q={x:e.x+Math.sin(angle)*22,z:e.z+Math.cos(angle)*22}
-      const score=distance(q,game.player)+distance(q,g)*.74
+      const score=distance(q,origin)+distance(q,g)*.74
       if(score>best&&clearSegment(game,e,q,e.r)){best=score;t.exit=q}
     }
   }
   if(!t.exit)return
-  if(live(e)){seek(e,t.exit,dt);return}
+  if(live(e)){if(!g.tactics)seek(e,t.exit,dt);return}
   // A disabled neutral can accept a passage too. Two external recovery
   // drones take up the load along the checked corridor. No engines heal.
   if(!t.tow){
     t.tow=true
     alert(game,'Буксировка · '+e.id,'Сопровождение выведет корабль из района')
   }
-  const d=Math.max(.01,distance(e,t.exit)),gain=1-Math.exp(-dt*2.1)
-  e.vx+=((t.exit.x-e.x)*3.4/d-e.vx)*gain
-  e.vz+=((t.exit.z-e.z)*3.4/d-e.vz)*gain
+  if(!g.tactics)tow(e,t.exit,dt)
+}
+export function tow(e,goal,dt){
+  const d=Math.max(.01,distance(e,goal)),gain=1-Math.exp(-dt*2.1)
+  e.vx+=((goal.x-e.x)*3.4/d-e.vx)*gain
+  e.vz+=((goal.z-e.z)*3.4/d-e.vz)*gain
   e.x+=e.vx*dt;e.z+=e.vz*dt
   e.thrust=e.omega=0
   e.bank*=1-gain;e.pitch*=1-gain
-  for(const jet of e.rcs)jet.power=0
+  if(!e.forecast)for(const jet of e.rcs)jet.power=0
 }
 function help(game,g){
   if(badAid(g)||game.groups.some(o=>o.watch?.call||o.members.some(e=>e.ticket?.aid)))return
@@ -261,6 +280,11 @@ export function tickOrders(game,g,dt){
     delete w.call;delete w.rally;delete w.order
     return
   }
+  // Some restored battles start in pursuit without a previous observation.
+  if(g.tactics&&!g.lastKnown&&!g.farTime&&g.members.some(e=>{
+    const edge=surface(game.player,e)
+    return !e.ticket?.aid&&edge.distance<=37.5&&!game.blocked(e,edge)
+  }))g.lastKnown=keyPoint(game.player)
   for(const e of g.members){
     const t=e.ticket
     if(t.aid||t.retreat&&t.retreat.until>game.time)continue
@@ -276,7 +300,7 @@ export function tickOrders(game,g,dt){
   if(w.rally){
     if((w.rally.time-=dt)<=0||spread<=10){
       delete w.rally
-      if(g.farTime){
+      if(g.farTime&&(!g.tactics||g.farTime>=3)){
         g.state=g.type==='field'?'search':'return'
         g.reaction=4
       }

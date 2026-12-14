@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {hullGeometry} from './hulls.js'
+import {Scoring,impactAxes,noiseFor,stoneSurface} from './surface.js'
 import {attitude,ripple,toWorld} from './shield.js'
 
 // The simulation tests a handful of 2D volumes. Only on confirmed hits do we
@@ -28,10 +29,10 @@ function deck(v,shot,vertices){
     if(y>=0)return new T.Vector3(ray.origin.x,y,ray.origin.z)
   }
 }
-export function plate(v,shot,direct=true){
+export function plate(v,shot,direct=true,normal){
   const q=new T.Vector3(shot.x-v.x,shot.height??.41,shot.z-v.z)
     .applyQuaternion(attitude(v).invert()).divideScalar(v.scale)
-  const vertices=hullGeometry(v.kind,v.loadout??{classId:v.classId}).attributes.position
+  const vertices=hullGeometry(v.kind,v.loadout??{classId:v.classId,projectId:v.projectId}).attributes.position
   if(direct&&(shot.lane==='deck'||shot.lane==='far')){
     const top=deck(v,shot,vertices)
     if(top)return top
@@ -43,29 +44,16 @@ export function plate(v,shot,direct=true){
     face.closestPointToPoint(q,sample)
     if(sample.y<0)continue
     const d=sample.distanceToSquared(q)
-    if(d<min){min=d;best.copy(sample)}
+    if(d<min){min=d;best.copy(sample);if(normal)face.getNormal(normal)}
   }
   return best
 }
 
-const random=Math.random
-const ice=[.035,.67,1.9],violet=[.67,.19,1.8],amber=[1.9,.47,.041],hot=[1.68,.95,.31]
-// Palette, density, speed, afterglow and ejecta scale. Responses use the
-// existing instanced particle pools and the ship-local surface light.
-const signature={
-  gatling:{color:hot,density:.43,speed:1.12,life:.54,jet:.53},
-  flak:{color:amber,density:.27,speed:.86,life:.64,jet:.48},
-  rail:{color:[.56,1.27,2.3],density:1.42,speed:1.68,life:.87,jet:1.35},
-  grenade:{color:[2.14,.21,.05],density:1.2,speed:.91,life:1.3,jet:1.55,ring:4.4},
-  pulse:{color:ice,density:.63,speed:.9,life:.76,jet:.85,ring:1.7},
-  beam:{color:[.07,1.24,1.65],density:.36,speed:.71,life:.83,jet:.57},
-  plasma:{color:[2.34,.17,.075],density:1.18,speed:.55,life:1.85,jet:1.86},
-  emp:{color:violet,density:.86,speed:1.42,life:1.1,jet:0,ring:2.7},
-  salvo:{color:[2.14,.37,.13],density:.52,speed:1.19,life:.87,jet:.85},
-  swarm:{color:[.09,1.1,1.6],density:.44,speed:.71,life:.7,jet:.66},
-  cutter:{color:[2.1,.18,.03],density:.43,speed:.38,life:1.41,jet:.37}
-}
-const standard={color:amber,density:1,speed:1,life:1,jet:1}
+const ice=[.035,.67,1.9],violet=[.67,.19,1.8],copper=[1.63,.46,.08]
+const tint=b=>b.color?new T.Color(b.color).toArray():b.friend?ice:[1.34,.051,.098]
+const continuous=b=>b.kind==='beam'||b.kind==='cutter'
+const explosive=b=>!!b.blast||b.kind==='plasma'
+const flash=(active,age)=>active?1-T.MathUtils.smoothstep(age,.011,.045):0
 const count=320
 // Spinning pieces of the shield lattice and incandescent flakes of plating.
 // Orientation is three-dimensional, so the fragments wink out edge on.
@@ -82,7 +70,7 @@ class Flakes extends T.Mesh{
     }
     g.instanceCount=0
     super(g,new T.ShaderMaterial({
-      transparent:true,blending:T.AdditiveBlending,depthWrite:false,side:T.DoubleSide,forceSinglePass:true,
+      transparent:true,depthWrite:false,side:T.DoubleSide,forceSinglePass:true,
       uniforms:{clock:{value:0}},
       vertexShader:`
         attribute vec4 origin,speed,shape;
@@ -110,7 +98,7 @@ class Flakes extends T.Mesh{
           p.xy=rot(shape.w+dt*7.)*p.xy;
           p.yz=rot(seed*5.+dt*13.)*p.yz;
           p.xz=rot(shape.w+dt*9.)*p.xz;
-          p+=origin.xyz+speed.xyz*(1.-exp(-dt*1.18))*.847;
+          p+=origin.xyz+speed.xyz*dt;
           gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
         }`,
       fragmentShader:`
@@ -126,14 +114,20 @@ class Flakes extends T.Mesh{
           vec3 tile=mix(vec3(.063,.42,1.82),vec3(1.39,.087,.41),seed);
           vec3 metal=mix(vec3(2.1,1.13,.43),vec3(1.5,.086,.004),smoothstep(.0,.67,t));
           vec3 pane=tile*(.19+facet+edge*.62)+vec3(.49,.78,1.14)*reflection;
-          vec3 key=mix(metal*(.96-edge*.47),pane,glass);
+          if(glass>1.5){
+            vec3 graphite=vec3(.034,.039,.052)*(.41+facet*4.);
+            vec3 rim=vec3(1.36,.98,.62)*reflection*(.27+edge*.73);
+            gl_FragColor=vec4(graphite+rim*(1.-t),1.-smoothstep(.69,1.,t));
+            return;
+          }
+          vec3 key=mix(metal*(.25+edge*.92),pane,glass);
           gl_FragColor=vec4(key*(1.-t)*(.78+.22*cos(seed*72.+t*27.)),1.);
         }`
     }))
     this.renderOrder=4
     this.frustumCulled=this.visible=false
   }
-  addChip(start,point,velocity,glass,size,life){
+  addChip(start,point,velocity,glass,size,life,random=Math.random){
     const {origin,speed,shape}=this.geometry.attributes,i=this.first
     origin.setXYZW(i,point.x,point.y,point.z,start)
     speed.setXYZW(i,velocity.x,velocity.y,velocity.z,life)
@@ -142,6 +136,24 @@ class Flakes extends T.Mesh{
     this.first=(i+1)%count
     this.until=Math.max(this.until,start+life)
     this.dirty=true
+  }
+  disturb(time,point,normal){
+    const {origin,speed,shape}=this.geometry.attributes
+    const delta=new T.Vector3(),v=new T.Vector3()
+    for(let i=0;i<this.geometry.instanceCount;i++){
+      if(shape.getX(i)!==3)continue
+      const age=time-origin.getW(i)
+      if(age<0||age>=speed.getW(i))continue
+      v.fromBufferAttribute(speed,i)
+      delta.fromBufferAttribute(origin,i).addScaledVector(v,age).sub(point)
+      const distance=delta.length()
+      if(distance>=.48)continue
+      const kick=normal.clone().multiplyScalar(1.7*(1-distance/.48))
+      // Change velocity without teleporting the fragment at the impulse.
+      speed.setXYZ(i,v.x+kick.x,v.y+kick.y,v.z+kick.z)
+      origin.setXYZ(i,origin.getX(i)-kick.x*age,origin.getY(i)-kick.y*age,origin.getZ(i)-kick.z*age)
+      this.dirty=true
+    }
   }
   advance(t){
     if(t>this.until)this.geometry.instanceCount=this.first=0
@@ -154,102 +166,179 @@ class Flakes extends T.Mesh{
   }
 }
 
-// Several dozen sparks share one instanced draw with muzzle flashes and debris.
-// A narrow fan tracks the incoming pulse, a grazing fan skips across the hull.
-function eject(flares,flakes,time,point,heading,hit,power,style){
-  const {target:v,broken,absorbed}=hit
-  const kind=hit.shot.kind,glass=absorbed>0,plasma=kind==='plasma'
-  const energy=plasma?1.48:broken?1.25:1
-  const size=energy*Math.sqrt(power)*.89
-  const p={x:point.x,height:point.y,z:point.z}
-  const hue=glass&&kind!=='emp'?ice:style.color
-  if(style.ring&&hit.direct&&power>.55)flares.put(2,time,p,style.color,.31*style.life,style.ring)
-  flares.put(4,time,p,hue,.163*energy*style.life,size*.73)
-  if(!glass&&power>.56)flares.put(4,time,p,hot,.084,size*.41)
-  const count=Math.ceil((glass?18:47)*energy*power*style.density)
-  const side=random()>.5?1:-1
+// A head-on strike splits into two unequal fans. At grazing incidence their
+// tangential momentum dominates. The normal component is always outward.
+export function ejecta(axes,normal,speed,random){
+  const {axis,side,grazing}=axes
+  const group=random()<.69?1:-1
+  return normal.clone().multiplyScalar(.93-.78*grazing+random()*.2)
+    .addScaledVector(axis,grazing*1.32+(.42+random()*.31)*group*(1-grazing))
+    .addScaledVector(side,(random()-.5)*.48).normalize()
+    .multiplyScalar(speed*(.69+.48*grazing))
+}
+function fragments(flares,flakes,b,at,detail,seed,reduced){
+  const {point,normal,axes,paired,stone}=b
+  const random=noiseFor(stone?b.rockId:b.target.id??b.target.kind,seed)
+  const inherit=new T.Vector3(b.target?.vx||0,0,b.target?.vz||0)
+  const move=speed=>ejecta(axes,normal,speed,random).add(inherit)
+  const spot={x:point.x,height:point.y,z:point.z}
+  const short=stone&&!b.mesh
+  if(stone)flakes.disturb(at,point,normal)
+  const count=paired||reduced||detail<.45?1:2
   for(let i=0;i<count;i++){
-    const jet=i%4===0,fast=jet||i%11===1
-    const axial=kind==='rail'
-    const phi=axial?heading+Math.PI+(random()-.5)*.25:heading+(jet?side*1.38:0)+(random()-.5)*(jet?.49:3.24)
-    const lift=axial?(random()-.38)*.22:jet?.51+random()*.35:.07+(random()-.31)*1.89
-    const speed=(fast?11+random()*17:1.87+random()*10)*energy*style.speed
-    const velocity=new T.Vector3(Math.sin(phi),lift,Math.cos(phi)).normalize().multiplyScalar(speed)
-    velocity.x+=v.vx*.81;velocity.z+=v.vz*.81
-    const color=glass&&kind!=='emp'?(random()<.62?ice:violet):(random()<.31?hot:style.color)
-    const duration=(fast?.135+random()*.22:.19+random()*.59)*style.life
-    const type=kind==='cutter'||plasma&&jet?6:kind==='emp'?0:3
-    flares.put(type,time+random()*(fast?.022:.081),p,color,duration,velocity.x,velocity.y,velocity.z)
-    if(i%5===0&&!glass){
-      flakes.addChip(time+random()*.047,point,velocity.multiplyScalar(.48),false,(.037+random()*.102)*energy,.54+random()*.48)
-    }
+    const v=move((i?7:12)+random()*4)
+    flares.put(7,at+.035+i*.01,spot,copper,short?.093:.21-.068*i+random()*.012,v.x,v.y,v.z)
   }
-  if(!broken)return
-  // Start detached cells along the outside of the bubble, not at its centre.
-  const axis=new T.Vector3(point.x-v.x,point.y,point.z-v.z).normalize()
-  for(let i=0;i<46;i++){
-    const dir=new T.Vector3().randomDirection().addScaledVector(axis,.44).normalize()
-    const position=dir.clone().multiplyScalar(3.77*v.scale)
-    position.y*=.71;position.x+=v.x;position.z+=v.z
-    const velocity=dir.clone().multiplyScalar(1.9+random()*7.6)
-    velocity.x+=v.vx;velocity.z+=v.vz
-    const delay=(1-dir.dot(axis))*.078+random()*.052
-    flakes.addChip(time+delay,position,velocity,true,v.scale*(.086+random()*.31),.34+random()*.49)
+  if(paired||short)return
+  const n=1+Math.round(detail*(1+random()*2))
+  for(let i=0;i<n;i++){
+    const size=(stone?.098:.039)*(1+random()*1.2)*(.69+.31*detail)
+    flakes.addChip(at+.021+.013*i,point,move(2.7+random()*3),stone?2:0,size,.34+random()*.09,random)
+  }
+  if(!stone||!detail)return
+  for(let i=0;i<Math.ceil(11*detail);i++){
+    flakes.addChip(at+.015+random()*.012,point,move(.94+random()*2),3,.02+random()*.027,.092+random()*.055,random)
+  }
+  if(!reduced){
+    const v=move(.96)
+    flares.put(8,at+.015,spot,[.24*detail,.21*detail,.17*detail],.455,v.x,v.y,v.z)
+  }
+}
+
+function locateStone(b,radial){
+  const location=stoneSurface(b.shot,b.model,radial)
+  Object.assign(b,location)
+  b.mesh=location.mesh
+  b.axes=impactAxes(b.shot,b.normal)
+  // The old arena rotates its asteroids. Keep both tangents in the local
+  // frame of the struck facet, leaving all ejected fragments in world space.
+  if(b.mesh?.matrixAutoUpdate){
+    const basis=new T.Matrix3().setFromMatrix4(b.mesh.matrixWorld)
+    b.localNormal=b.normal.clone().applyMatrix3(basis.transpose()).normalize()
+    b.localAxis=b.axes.axis.clone().applyMatrix3(basis.transpose().invert()).normalize()
   }
 }
 
 export class Impacts {
   flakes=new Flakes()
+  cuts=new Scoring()
   active=[]
+  stones=[]
   clear(){
-    this.active.length=0
+    this.active.length=this.stones.length=0
+    this.cuts.begin()
+    this.cuts.finish()
     this.flakes.until=0
     this.flakes.advance(1)
   }
-  strike(hit,flares,blasts){
-    const {shot,target:v,absorbed,broken,mark,time,direct}=hit
-    const glass=absorbed>0
-    // Dispersion affects the scorched panel. The visible front must start
-    // on the incoming side even when the shield redirects the hit.
-    const shield=glass&&ripple(v,time,broken,direct&&Math.hypot(shot.vx,shot.vz)>0?{...shot,scatter:null}:shot)
-    // A precise hit was already raycast against the moving 3D silhouette,
-    // including protruding barrels. Preserve its local point and dispersion.
-    const metal=mark&&(Number.isFinite(mark.y)?new T.Vector3().copy(mark):plate(v,shot,direct))
-    if(mark)surfaces.set(mark,metal)
-    const local=broken&&metal?metal:shield||metal
-    if(!local)return
-    const point=toWorld(v,local)
-    // Treat near-simultaneous barrels as one large impact with two tails.
-    const kind=shot.kind,style=signature[kind]??standard
-    const continuous=kind==='beam'||kind==='cutter'
-    const ongoing=continuous&&this.active.find(b=>b.target===v&&b.kind===kind&&time-b.start<.16)
-    const pair=this.active.find(b=>b.target===v&&time-b.start<.059)
-    const paired=pair&&pair.point.distanceToSquared(point)<1.8
-    const power=broken?1:continuous?.4+.6*(shot.power??1):!direct?.52:paired?.31:pair?.66:1
-    const heading=direct?Math.atan2(-shot.vx,-shot.vz):Math.atan2(shot.x-v.x,shot.z-v.z)
-    eject(flares,this.flakes,time,point,heading,hit,power,style)
-    if(metal&&!paired&&!ongoing&&style.jet&&v.hp>0){
-      const p=toWorld(v,metal)
-      const yaw=heading+(random()-.5)*1.54
-      const jet=new T.Vector3(Math.sin(yaw),shot.lane==='side'?.46:1.24,Math.cos(yaw)).normalize()
-      const size=(1.31+random()*.29)*style.jet*Math.sqrt(power)
-      blasts.ignite({x:p.x,height:p.y,z:p.z,jet,vx:v.vx*2.85+jet.x*4.91,
-        vy:jet.y*1.51,vz:v.vz*2.85+jet.z*4.91},size,(.46+random()*.13)*style.life,.012)
-    }
-    if(ongoing){
-      Object.assign(ongoing,{start:time,local,point,power,glass,broken})
+  detail(p){
+    if(!this.camera)return 1
+    const h=this.viewportHeight??720
+    const px=h*this.camera.projectionMatrix.elements[5]*.48/Math.max(.1,p.distanceTo(this.camera.position))
+    return T.MathUtils.smoothstep(px,12,32)
+  }
+  stone(shot,mesh,flares){
+    const {time,rockId,eventId,source}=shot
+    const held=continuous(shot)
+    const b={stone:true,shot,source,rockId,held,start:time,color:tint(shot),model:mesh}
+    locateStone(b)
+    const {point}=b
+    const prior=this.stones.find(b=>b.rockId===rockId&&b.point.distanceToSquared(point)<=.25**2&&time-b.peakAt<.09)
+    b.peakAt=prior?.peakAt??time
+    b.paired=!!prior
+    b.peak=!prior&&!explosive(shot)
+    fragments(flares,this.flakes,b,time,this.detail(point),eventId,this.reduced)
+    if(prior&&!held){
+      prior.refreshed=time
       return
     }
-    const tail=direct&&!['rail','beam','cutter'].includes(shot.kind)?{...shot,contact:new T.Vector3(shot.x,shot.height,shot.z)}:null
-    this.active.push({start:time,local,point,target:v,tail,power,glass,broken,kind,life:style.life,
-      top:metal&&direct&&shot.lane!=='side'&&!!shot.lane})
+    if(!mesh?.visible&&b.peak)flares.put(1,time,shot,b.color,.045,.38,.22)
+    this.stones.push(b)
   }
-  advance(t,lamps,tails){
+  strike(hit,flares){
+    const {shot,target:v,absorbed,broken,mark,time,direct,eventId}=hit
+    const glass=absorbed>0
+    const shield=glass&&ripple(v,time,broken,direct&&Math.hypot(shot.vx,shot.vz)>0?{...shot,scatter:null}:shot)
+    const n=new T.Vector3(0,1,0)
+    const metal=mark&&(Number.isFinite(mark.y)?new T.Vector3().copy(mark):plate(v,shot,direct,n))
+    if(mark)surfaces.set(mark,metal)
+    const local=shield||metal
+    if(!local)return
+    if(metal&&n.dot(metal)<0)n.negate()
+    if(!n.lengthSq())n.set(0,1,0)
+    const point=toWorld(v,local)
+    const kind=shot.kind,held=continuous(shot)
+    const ongoing=held&&this.active.find(b=>b.target===v&&b.kind===kind&&b.source===shot.source&&time-b.start<.16)
+    const near=!broken&&this.active.find(b=>b.target===v&&glass===b.glass&&time-b.peakAt<.09&&
+      b.local.distanceToSquared(local)*v.scale*v.scale<=.25**2)
+    const paired=!!near||!!ongoing&&!broken
+    const peak=!paired&&!explosive(shot)&&direct
+    const power=paired?.3:!direct?.39:held?.4+.6*(shot.power??1):1
+    const color=glass?ice:tint(shot)
+    const spot={x:point.x,height:point.y,z:point.z}
+    if(kind==='emp')flares.put(2,time,spot,violet,.31,2.7)
+    if(glass&&peak)flares.put(1,time,spot,color,.045,.58,.31)
+    const b={start:time,local,point,target:v,power,glass,broken,kind,source:shot.source,
+      peak,peakAt:near?.peakAt??time,paired,color,direct,metal,normal:n,
+      top:metal&&direct&&shot.lane!=='side'&&!!shot.lane}
+    if(metal){
+      const normal=n.clone().applyQuaternion(attitude(v))
+      const axes=impactAxes(shot,normal)
+      const platePoint=toWorld(v,metal)
+      const delay=glass?.035:0
+      platePoint.x+=v.vx*delay;platePoint.z+=v.vz*delay
+      b.axis=axes.axis.clone().applyQuaternion(attitude(v).invert())
+      b.grazing=axes.grazing
+      fragments(flares,this.flakes,{...b,point:platePoint,normal,axes},time+delay,this.detail(point),eventId,this.reduced)
+    }
+    if(ongoing){Object.assign(ongoing,b);return}
+    if(direct&&!held&&kind!=='rail'){
+      b.tail={...shot,age:shot.age??0,contact:new T.Vector3(shot.x,shot.height??.41,shot.z)}
+    }
+    this.active.push(b)
+  }
+  advance(t,lamps,tails,shades,beams=[]){
     this.flakes.advance(t)
+    this.cuts.begin()
     let lights=0
+    const lamp=(p,n,color,power)=>{
+      if(lights>=3||power<.007)return
+      shades?.[lights].setRGB(...color)
+      lamps[lights++].set(p.x+n.x*.29,p.y+n.y*.29,p.z+n.z*.29,power>1?1+power:power)
+    }
+    for(let i=this.stones.length-1;i>=0;i--){
+      const b=this.stones[i],{shot,model:mesh}=b
+      if(b.held){
+        const current=beams.find(s=>s.source===b.source&&s.rockId===b.rockId)
+        if(current){
+          b.refreshed=t
+          if(current.endX!==shot.x||current.endZ!==shot.z||mesh?.matrixAutoUpdate){
+            Object.assign(shot,{x:current.endX,z:current.endZ,height:current.endHeight,vx:current.vx,vz:current.vz})
+            locateStone(b)
+          }
+        }else b.held=false
+      }
+      const age=Math.max(0,t-(b.refreshed??b.start))
+      if(age>=.48){this.stones.splice(i,1);continue}
+      if(!mesh?.visible)continue
+      if(!b.mesh||mesh.geometry!==b.geometry)locateStone(b,b.mesh?b.radial:null)
+      if(!b.mesh)continue
+      if(mesh.matrixAutoUpdate){
+        mesh.updateWorldMatrix(true,false)
+        b.normal.copy(b.localNormal).applyNormalMatrix(new T.Matrix3().getNormalMatrix(mesh.matrixWorld))
+        b.axes.axis.copy(b.localAxis).transformDirection(mesh.matrixWorld)
+      }
+      b.point.copy(b.local).applyMatrix4(mesh.matrixWorld)
+      const {point,normal,axes}=b
+      // An uninterrupted beam keeps the edge hot without restarting the
+      // white flash on each render. The local lamp uses this same envelope.
+      const peak=flash(b.peak,t-b.start)
+      this.cuts.write(point,normal,axes.axis,.19+.37*axes.grazing,age,peak,false,b.color,b.held?.79:1)
+      lamp(point,normal,b.held||peak?b.color:copper,peak*1.24+(b.held?.69:.38*(1-age/.48)**2))
+    }
     for(let i=this.active.length-1;i>=0;i--){
       const b=this.active[i],age=Math.max(0,t-b.start)
-      if(age>Math.max(.14,.24*b.life)){this.active.splice(i,1);continue}
+      if(age>=(b.metal?.48+(b.glass?.035:0):.223)){this.active.splice(i,1);continue}
       const p=b.point=toWorld(b.target,b.local)
       if(age<.134&&b.tail){
         const s=b.tail
@@ -258,10 +347,21 @@ export class Impacts {
         s.lift=b.top?.64:0
         tails.push(s)
       }
-      if(lights>=3)continue
-      const watts=(b.broken?3.6:2.1)*b.power*Math.exp(-age*15./b.life)
-      lamps[lights++].set(p.x,p.y+.32,p.z,b.glass?Math.min(1,watts*.46):1.+watts)
+      const elapsed=age-(b.glass?.035:0)
+      if(b.metal&&elapsed>=0){
+        const q=attitude(b.target),n=b.normal.clone().applyQuaternion(q)
+        const platePoint=toWorld(b.target,b.metal)
+        if(b.direct){
+          const axis=b.axis.clone().applyQuaternion(q)
+          this.cuts.write(platePoint,n,axis,.14+.27*b.grazing,elapsed,flash(b.peak&&!b.glass,elapsed),true,b.color,b.power)
+        }
+        lamp(platePoint,n,[1.6,.5,.28],b.power*(b.peak&&!b.glass?1.71:.68)*Math.exp(-elapsed*12))
+      }else if(b.glass){
+        const n=new T.Vector3(p.x-b.target.x,p.y,p.z-b.target.z).normalize()
+        lamp(p,n,ice,b.power*.92*Math.exp(-age*15))
+      }
     }
+    this.cuts.finish()
     return lights
   }
 }

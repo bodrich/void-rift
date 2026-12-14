@@ -48,7 +48,7 @@ export const stoneLight=lightShader+`
 `
 export function rockMaterial(map){
   return new T.ShaderMaterial({
-    uniforms:{...lighting,...driveLamp,localLights:rayState.localLights,field:{value:map}},
+    uniforms:{...lighting,...driveLamp,localLights:rayState.localLights,lightTint:rayState.lightTint,field:{value:map}},
     vertexShader:`
       varying vec3 p,w,N;
       void main(){
@@ -60,6 +60,7 @@ export function rockMaterial(map){
     fragmentShader:terrain+spillShader+stoneLight+`
       varying vec3 p,w,N;
       uniform vec4 localLights[8];
+      uniform vec3 lightTint[8];
       void main(){
         vec3 d=normalize(N);
         float ridge=fbm(p*5.);
@@ -79,8 +80,10 @@ export function rockMaterial(map){
           float r2=dot(delta,delta);
           float main=max(0.,dot(n,delta)*inversesqrt(.01+r2));
           vec3 tint=power<0.?vec3(1.,.063,.018):(power>1.?vec3(1.,.303,.027):vec3(.043,.32,1.));
+          if(dot(lightTint[i],lightTint[i])>.001)tint=lightTint[i];
           float level=power>1.?power-1.:abs(power);
-          col+=tint*(.09+.74*main)*level*(.41+ridge)/(1.+.36*r2);
+          float lit=smoothstep(-.13,.17,dot(d,delta));
+          col+=tint*(.02+.89*main)*lit*level*(.41+ridge)/(1.+1.71*r2);
         }
         float fog=smoothstep(43.,117.,distance(cameraPosition,w));
         gl_FragColor=vec4(mix(col,voidLight(),fog*.78),1.);

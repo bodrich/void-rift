@@ -5,7 +5,7 @@ import {depart,land} from './finance.js'
 import {towEstimate} from './economy.js'
 import {cargoUsed} from './cargo.js'
 export {portBeacon}
-import {distance,turn} from './flight.js'
+import {distance,turn,feedDrive} from './flight.js'
 import {lengthText} from './course.js'
 
 export function systemDocks(c={}){
@@ -68,7 +68,7 @@ export class Manoeuvre{
     this.angle=Math.atan2(axis.x,axis.z)
     this.end=mode==='out'?{x:dock.x-axis.x*10.8,z:dock.z-axis.z*10.8}:dock
     game.dockPort=localStation(port)
-    game.lane={port,from:this.start,to:this.end,radius:game.player.extent??4}
+    game.lane={port,mode,from:this.start,to:this.end,radius:game.player.extent??4}
     if(mode!=='out')game.inbound=condition(game.player)
     this.mode=mode
     this.duration=mode==='rescue'?(c.recovery?.duration??towEstimate(c,game.player,view)):mode==='out'?3.1:3.4
@@ -92,6 +92,7 @@ export class Manoeuvre{
     p.pitch=p.bank=p.omega=p.lateral=p.torque=0
     p.thrust=out?Math.sin(Math.PI*t):0
     p.overdrive=false
+    feedDrive(p,dt,p.thrust,0,false,!out||t===1)
     game.gates=out?1-k:k
     if(tug)game.towHeight=42*Math.sin(t*Math.PI)**2
     const prev=snapshotView(view)

@@ -351,7 +351,7 @@ export class Hangar {
     get('hangar').classList.toggle('expanded',this.expanded)
     get('hangar').dataset.tab=tab
     for(const b of get('hangar').querySelectorAll('header [data-tab]'))b.setAttribute('aria-pressed',b.dataset.tab===tab)
-    get('wallet').textContent=money(c.credits)
+    get('wallet').querySelector('span').textContent=money(c.credits)
     get('unload').innerHTML='Разгрузка <span>Трюм '+cargoUsed(c)+' / '+shipSpec(c).capacity+'</span>'
     get('fleet-switch').innerHTML=shipSpec(c).name+' <span>Верфь ↗</span>'
     const pad=n=>String(n).padStart(2,'0')

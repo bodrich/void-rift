@@ -5,6 +5,7 @@ import {distance,fromLocal} from './flight.js'
 import {coupler,hasCoupler} from './fleet.js'
 import {DOCK} from './sector.js'
 import {patrolSummary} from './patrol.js'
+import {patrolWarning} from './patrol-alert.js'
 
 const NS='http://www.w3.org/2000/svg'
 const pip=(name,attrs)=>{
@@ -87,7 +88,10 @@ export class Scanner {
       for(const g of game.groups){
         if(!g.near||!g.members.length)continue
         const danger=['contact','chase','search'].includes(g.state)
-        if(danger||layer('guards')&&g.detected&&distance(p,g)<sensors+g.r)reports.push(patrolSummary(g))
+        if(danger||layer('guards')&&g.detected&&distance(p,g)<sensors+g.r){
+          const alert=danger&&patrolWarning(game,g,angle)
+          reports.push(alert?g.id+' · '+alert+' · '+g.members.length:patrolSummary(g))
+        }
         if(g.id==='Y5'&&layer('guards')){
           // Dotted southern perimeter, in the same chart frame as the AI.
           for(let i=-3;i<=3;i++){

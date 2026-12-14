@@ -1,5 +1,8 @@
 import * as T from 'three'
-import {patrolHull,patrolPart,poseMount,syncMounts} from './hulls.js'
+import {rcsLayout} from './systems.js'
+import {patrolProfile,patrolProjects} from './patrol-profiles.js'
+import {projectRole} from './patrol-project-yard.js'
+import {releasePatrol,patrolHull,patrolPart,poseMount,syncMounts} from './hulls.js'
 import {frames} from './patrol.js'
 import {addBarrels,addTurret,turretProfile} from './hardware.js'
 import {bowBarrel,transportCrates,courierBeacon} from './patrol-yard.js'
@@ -48,9 +51,24 @@ function insignia(b,key){
 
 // Refit a pooled mesh on assignment, never in the per-frame render loop.
 // The original loadout remains available on returning to the old arena.
-export function fitPatrolModel(mesh,body){
+export function freePatrolModel(mesh){
+  const pool=mesh.userData.patrol
+  if(!pool?.entry)return
+  releasePatrol(pool.entry)
+  pool.entry=null
+  // Do not hold CPU arrays or voxel textures through an idle pool slot.
+  mesh.geometry=pool.legacy.geo
+  Object.assign(mesh.userData,pool.legacy)
+  const u=mesh.material.uniforms
+  u.hullGrid.value=pool.legacy.grid
+  u.depth.value=pool.legacy.depth
+  mesh.onBeforeRender=()=>{}
+}
+
+export function fitPatrolModel(mesh,body,fine=true){
   const data=mesh.userData
-  const pool=data.patrol??={original:data.mounts,parts:new Map(),extra:[],beacons:data.beacons}
+  freePatrolModel(mesh)
+  const pool=data.patrol??={legacy:patrolHull(body.kind),original:data.mounts,parts:new Map(),extra:[],beacons:data.beacons}
   pool.lamps??=mesh.children.filter(o=>o.isSprite&&!data.rcs?.some(r=>r.jet===o))
   for(const lamp of pool.lamps){
     if(body.classId)mesh.remove(lamp)
@@ -64,17 +82,49 @@ export function fitPatrolModel(mesh,body){
   if(pool.beacon)mesh.remove(pool.beacon.core,pool.beacon.halo,pool.beacon.streak)
   pool.extra=[]
   data.beacons=pool.beacons
-  const model=patrolHull(body.kind,body.classId)
+  const profile=patrolProfile(body)
+  const model=patrolHull(body.kind,body.classId,false,body.projectId,fine,false)
+  if(body.projectId){
+    pool.entry=model
+    model.pins++
+  }
+  pool.fine=fine
+  pool.projectId=body.projectId
   mesh.geometry=model.geo
   Object.assign(data,model)
   const u=mesh.material.uniforms
   u.depth.value=model.depth
-  u.hullGrid.value=model.grid
+  u.hullGrid.value=model.grid??null
+  u.hullStep.value=model.grid?.userData.step??.056
+  u.engineCount.value=model.engines.length
+  model.engines.forEach(({x,y,z,r},i)=>{
+    u.nozzles.value[i].set(x,y,z,r)
+    const jet=data.jets?.[i]
+    if(!jet)return
+    jet.position.set(x,y,z+.054*r)
+    jet.material.uniforms.radius.value=r
+  })
+  const valves=profile?.rcs??rcsLayout(body.kind)
+  data.rcs?.forEach(({jet,plume},i)=>{
+    const [x,y,z,r]=valves[i]
+    jet.position.set(x,y,z)
+    if(!plume)return
+    plume.position.set(x,y,z)
+    plume.rotation.y=Math.sign(x)*Math.PI/2
+    plume.material.uniforms.radius.value=r*1.06
+  })
   // Keep the full voxel pass in close-ups. At normal combat distance the
   // baked deck, moving mount shadows and reflection probes are sufficient.
   const closeRange=body.classId?(body.scale*11)**2:Infinity
   mesh.onBeforeRender=(_renderer,_scene,camera)=>{
-    u.scanHull.value=camera.position.distanceToSquared(mesh.position)<closeRange
+    const distance=camera.position.distanceToSquared(mesh.position)
+    // After an eviction, restore the compact map only on approach.
+    if(fine&&body.projectId&&!model.grid&&distance<closeRange*1.3){
+      patrolHull(body.kind,body.classId,false,body.projectId)
+    }
+    u.hullGrid.value=model.grid??null
+    u.hullStep.value=model.grid?.userData.step??.056
+    u.scanHull.value=!!model.grid&&distance<closeRange
   }
   if(body.classId){
     data.mounts=body.turrets.map(t=>{
@@ -88,14 +138,27 @@ export function fitPatrolModel(mesh,body){
       gun.position.set(port.x,port.y,port.z)
       pool.extra.push(gun)
     }
-    if(body.role==='hauler')pool.extra.push(cached('crates',cargo))
+    const rolePart=(role,legacy,anchor)=>{
+      if(!body.projectId)return cached(role,legacy)
+      const key='role/'+role
+      const part=cached(key,()=>patrolPart(key,projectRole,role))
+      part.position.fromArray(anchor)
+      return part
+    }
+    const bridge=profile.bridgeSeat?.slice()
+    if(bridge)bridge[1]+=.46
+    if(body.role==='hauler')pool.extra.push(rolePart('hauler',cargo,profile.cargoSeat))
     const mark=body.ticket?.commander
-    if(mark)pool.extra.push(cached(mark,()=>patrolPart('rank/'+mark,insignia,mark)))
+    if(mark)pool.extra.push(rolePart(mark,()=>patrolPart('rank/'+mark,insignia,mark),bridge))
     if(body.role==='courier'){
-      pool.extra.push(cached('courier',()=>patrolPart('courier',courierBeacon)))
+      pool.extra.push(rolePart('courier',()=>patrolPart('courier',courierBeacon),bridge))
       pool.beacon??=beacon(mesh)
       if(pool.beacon){
         const b=pool.beacon
+        for(const sprite of [b.core,b.halo,b.streak]){
+          if(bridge)sprite.position.set(bridge[0],bridge[1]+.27,bridge[2])
+          else sprite.position.set(0,1.06,2.09)
+        }
         mesh.add(b.core,b.halo,b.streak)
         data.beacons=[b]
       }
@@ -111,8 +174,14 @@ export function preparePatrol(batch){
     batch.add(mesh)
   }
   for(const [id,frame] of Object.entries(frames))add(patrolHull(frame.kind,id,true))
+  // Warm static high-detail surfaces during the existing loading pass,
+  // out of the first visible frame. The LRU still owns all resources.
+  for(const {id,classId} of Object.values(patrolProjects)){
+    add(patrolHull(frames[classId].kind,classId,true,id))
+  }
   for(const kind of [null,'laser','bullet','missile'])add(hardpoint(kind))
   for(const kind of new Set(Object.values(frames).flatMap(f=>f.fronts)))add(gunPart(kind))
+  for(const role of ['hauler','courier','brace','relay','pole'])add(patrolPart('role/'+role,projectRole,role))
   add(cargo())
   add(patrolPart('courier',courierBeacon))
   for(const mark of ['relay','brace','pole'])add(patrolPart('rank/'+mark,insignia,mark))

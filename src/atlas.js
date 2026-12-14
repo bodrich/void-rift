@@ -1,3 +1,4 @@
+import {coupler} from './fleet.js'
 import {railDrop} from './port-routes.js'
 import {CivilianScene} from './civilian-scene.js'
 import * as T from 'three'
@@ -67,22 +68,24 @@ export class Atlas extends T.Group{
     const station=STATIONS.find(o=>(!game.remote||game.locations.has(o.id))&&distance(game.player,o.approach)<22)
     if(!station)return
     const axis=portAxis(station.id),dock=station.approach
+    const gap=distance(coupler(game.player),dock)
+    const sweep=game.lane?1-T.MathUtils.smoothstep(gap,0,9):0
     const lights=rayState.localLights.value
     for(let i=0;i<4;i++){
       const index=lights.length-1-i,lamp=lights[index]
       if(lamp.w)continue
-      const dx=i<2?-3.2:1.8,dz=i%2?2.98:-2.98
+      const dx=i<2?-3.2:1.8-3.4*sweep,dz=i%2?2.98:-2.98
       const x=dock.x+axis.x*dx-axis.z*dz,z=dock.z+axis.z*dx+axis.x*dz
-      const pulse=.5+.5*Math.sin((dx-8)*1.31-t*3.4)
-      lamp.set(x,-1.89-railDrop(8-dx),z,.60+.38*pulse)
+      const pulse=.5+.5*Math.sin((dx-8)*1.31+(game.lane?.mode==='out'?1:-1)*t*3.4)
+      lamp.set(x,-1.89-railDrop(8-dx),z,.60+.38*pulse+(i>=2?.88*sweep:0))
       rayState.lightTint.value[index].setHex(i===2?0xff347f:0x16cfff)
     }
   }
-  update(game,camera,time,photo=false,height=720){
+  update(game,camera,time,photo=false,height=720,reduced=false){
     const p=game.player,eye=camera.position
     const focus=photo?eye:p
     const planes=cameraFrustum(camera,this.planes)
-    this.civilians?.update(game,camera,planes,height)
+    this.civilians?.update(game,camera,planes,height,reduced)
     // Long lenses on capital ships can sit several kilometres behind the
     // play area. Keep nearby obstacles and navigation markers in that shot.
     const visibleDistance=o=>Math.min(distance(eye,o),distance(focus,o))

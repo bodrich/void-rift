@@ -317,3 +317,53 @@ test('a raycast on a thruster feed overrides overlapping planar subsystem volume
   assert.equal(part.hp,0)
   assert.equal(engine.hp,engine.max)
 })
+
+test('44/47 · rail contacts are ordered before a final stone, and a safe envelope is silent',()=>{
+  for(const safe of [true,false]){
+    const {game,eventsOf}=range('rail',[[0,-14],[0,-9]])
+    const rock={id:'bar',kind:'rock',x:0,z:-20,r:1,safe}
+    game.obstacles=()=>[rock]
+    run(game,.46,{primary:true})
+    const [b]=game.beams
+    assert.equal(b.surface,safe?'barrier':'rock')
+    assert.deepEqual(eventsOf('impact').map(e=>e.target.z),[-9,-14])
+    assert.equal(eventsOf('spark').length,Number(!safe))
+    if(!safe){
+      const [last]=eventsOf('spark')
+      assert.equal(last.rockId,rock.id)
+      assert.ok(last.eventId>eventsOf('impact').at(-1).eventId)
+    }
+    assert.equal(game.traces.misses.length,0)
+  }
+})
+
+test('44/47 · held beam heats a stone at one moving point, preserving the last segment for 80 ms',()=>{
+  const {game,p,eventsOf}=range('beam')
+  const rock={kind:'rock',id:'test',x:0,z:-13,r:1}
+  game.obstacles=()=>[rock]
+  run(game,.26,{primary:true})
+  const [first]=game.beams
+  p.angle+=.024
+  run(game,.22,{primary:true})
+  assert.notEqual(first.endX,game.beams[0].endX)
+  assert.equal(eventsOf('spark').length,1)
+  assert.equal(game.traces.beams.size,1)
+  assert.equal(game.beams[0].surface,'rock')
+  const x=game.beams[0].endX
+  run(game,dt)
+  const [ghost]=game.traces.beams.values()
+  assert.equal(game.beams.length,0)
+  assert.equal(ghost.endX,x)
+  assert.equal(ghost.released,game.time)
+  run(game,9*dt)
+  assert.equal(game.traces.beams.size,1)
+  run(game,dt)
+  assert.equal(game.traces.beams.size,0)
+})
+
+test('45 · a flak fan has one muzzle flash and eleven separate projectiles',()=>{
+  const {game,eventsOf}=range('flak')
+  run(game,dt,{primary:true})
+  assert.equal(game.shots.length,11)
+  assert.equal(eventsOf('muzzle').length,1)
+})

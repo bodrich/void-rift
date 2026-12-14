@@ -18,6 +18,17 @@
     <symbol id="arrow" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></symbol>
     <symbol id="retry" viewBox="0 0 24 24"><path d="M4 11a8 8 0 1 1 2 6M4 4v7h7"/></symbol>
     <symbol id="camera" viewBox="0 0 24 24"><path d="M2 6.5h5L9 4h6l2 2.5h5V20H2Z"/><circle cx="12" cy="13" r="4.2"/></symbol>
+    <symbol id="ico-credit" viewBox="0 0 24 24"><path d="m2 12 5-9h10l5 9-5 9H7Z M16 8h-6l-2 4 2 4h6"/></symbol>
+    <symbol id="ico-hold" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7ZM3 7l9 5 9-5m-9 5v10M7 5l9 5"/></symbol>
+    <symbol id="ico-market" viewBox="0 0 24 24"><path d="M3 10 5 4h14l2 6-3 2-3-2-3 2-3-2-3 2ZM5 12v8h14v-8M10 20v-5h4v5"/></symbol>
+    <symbol id="ico-services" viewBox="0 0 24 24"><path d="M3 19V8l9-6 9 6v11h-4V9H7v10ZM9 16l3 4 3-4m-3 4v-8"/></symbol>
+    <symbol id="ico-orders" viewBox="0 0 24 24"><path d="M8 5H4v16h16V5h-4M8 3h8v4H8zM8 14l3 3 5-6"/></symbol>
+    <symbol id="ico-routes" viewBox="0 0 24 24"><path d="M7 19h10a3.5 3.5 0 0 0 0-7H7a3.5 3.5 0 0 1 0-7h12m-4-3 4 3-4 3"/><circle cx="5" cy="19" r="2"/></symbol>
+    <symbol id="ico-industry" viewBox="0 0 24 24"><path d="M3 20V4h4l1 9 6-5v5l7-5v12ZM7 16h2m3 0h2m3 0h1"/></symbol>
+    <symbol id="ico-process" viewBox="0 0 24 24"><path d="M3 11a9 9 0 0 1 16-5l2 3m0-6v6h-6m6 4A9 9 0 0 1 5 18l-2-3m0 6v-6h6m3-6 3 3-3 3-3-3Z"/></symbol>
+    <symbol id="ico-drone" viewBox="0 0 24 24"><path d="M4 4h16l-4 6H8ZM7 9l-5 6 5 5M17 9l5 6-5 5M12 13l4 4-4 4-4-4Z"/></symbol>
+    <symbol id="ico-insurance" viewBox="0 0 24 24"><path d="m12 2 9 3v8l-4 6-5 3-5-3-4-6V5ZM8 12l3 3 5-6"/></symbol>
+    <symbol id="ico-finance" viewBox="0 0 24 24"><path d="M3 21h18M5 18v-5h2v5m4 0V8h2v10m4 0V3h2v15"/></symbol>
   </svg>
   <main id="universe"><div id="space"></div><div id="shade"></div></main>
   <div id="home">
@@ -46,17 +57,17 @@
     <header>
       <h2>Атлас <small>B2 / Ангар</small></h2>
       <nav aria-label="Раздел ангара">
-        <button data-tab="ship">Корабль</button>
-        <button data-tab="stock">Склад</button>
-        <button data-tab="shop">Магазин</button>
-        <button data-tab="mods">Модификации</button>
-        <button data-action="hold">Трюм · I</button>
-        <button data-action="journal">Журнал · M</button>
-        <button data-action="terminal">Терминал</button>
-        <button data-action="signals">Сигналы</button>
-        <button data-action="profiles">Профили</button>
+        <button data-tab="ship"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m12 2 3 6v3l6 5v4l-9-3-9 3v-4l6-5V8Zm0 17v3"/></svg>Корабль</button>
+        <button data-tab="stock"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h18v7H3Zm0 11h18v7H3ZM7 6v1m0 10v1M12 7h5m-5 11h5"/></svg>Склад</button>
+        <button data-tab="shop"><svg aria-hidden="true"><use href="#ico-market"/></svg>Магазин</button>
+        <button data-tab="mods"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 5h14v14H5Zm4 4h6v6H9zM9 2v3m6-3v3m-6 14v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/></svg>Модификации</button>
+        <button data-action="hold"><svg aria-hidden="true"><use href="#ico-hold"/></svg><span>Трюм <kbd>I</kbd></span></button>
+        <button data-action="journal"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 3h15v18H5Zm5 5h6m-6 4h6m-6 4h3M3 8h3m-3 8h3"/></svg><span>Журнал <kbd>M</kbd></span></button>
+        <button data-action="terminal"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 4h20v16H2Zm4 5 3 3-3 3m6 0h5"/></svg>Терминал</button>
+        <button data-action="signals"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M7 7a7 7 0 0 0 0 10M17 7a7 7 0 0 1 0 10M4 4a11 11 0 0 0 0 16M20 4a11 11 0 0 1 0 16"/></svg>Сигналы</button>
+        <button data-action="profiles"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v16H3Zm11 6h4m-4 4h3M6 16a3 3 0 0 1 6 0"/><circle cx="9" cy="9" r="2"/></svg>Профили</button>
       </nav>
-      <output id="wallet" aria-label="Баланс"></output>
+      <output id="wallet" aria-label="Баланс"><svg class="hud-symbol" aria-hidden="true"><use href="#ico-credit"/></svg><span></span></output>
       <button data-action="home">В меню</button>
       <button class="wide" data-action="undock" title="Вылет (Esc)">Вылет <svg><use href="#play"/></svg></button>
     </header>
@@ -132,8 +143,8 @@
       <div id="mission">
         <div class="objective">
           <div><svg class="hud-symbol" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M4 12C-7 26 29 9 20 9"/></svg><span>Атлас</span></div>
-          <div><svg class="hud-symbol" viewBox="0 0 24 24" aria-hidden="true"><path d="m2 12 5-9h10l5 9-5 9H7Z M16 8h-6l-2 4 2 4h6"/></svg><span id="wave"></span></div>
-          <div><svg class="hud-symbol" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 9 5v10l-9 5-9-5V7ZM3 7l9 5 9-5m-9 5v10M7 5l9 5"/></svg><span id="counter"></span></div>
+          <div><svg class="hud-symbol" aria-hidden="true"><use href="#ico-credit"/></svg><span id="wave"></span></div>
+          <div><svg class="hud-symbol" aria-hidden="true"><use href="#ico-hold"/></svg><span id="counter"></span></div>
         </div>
         <div id="utilities"></div>
       </div>

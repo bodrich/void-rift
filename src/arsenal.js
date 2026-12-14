@@ -58,7 +58,7 @@ function recoil(p,a,amount){
   p.vz-=Math.cos(a)*amount
 }
 
-function launch(game,p,origin,angle,spec,aim){
+function launch(game,p,origin,angle,spec,aim,flash=true){
   const {kind,speed,damage,r,life,color,blast,shieldFactor}=spec
   const guided=kind==='missile'||kind==='swarm'
   // Player rounds keep the world-space bore direction, even while strafing.
@@ -67,7 +67,13 @@ function launch(game,p,origin,angle,spec,aim){
   const shot={...origin,kind,damage,r,life:life*(spec.rangeFactor??1),color,blast,shieldFactor,
     hullBonus:spec.hullBonus,shieldBonus:spec.shieldBonus,age:0,friend:p===game.player,
     vx:Math.sin(angle)*speed+(inherit?p.vx:0),vz:Math.cos(angle)*speed+(inherit?p.vz:0),
-    target:aim?.target,local:aim?.local}
+    shooter:p.id??p.kind,time:game.time}
+  // Only an aligned shot may use the picked panel. A lock acquired while
+  // slewing belongs to guidance alone, never to impact or part selection.
+  if(aim?.target){
+    if(guided)shot.guidance={target:aim.target,local:aim.local&&{...aim.local}}
+    if(!origin.tracking){shot.target=aim.target;shot.local=aim.local}
+  }
   // A stabilizer tightens the impact pattern on the plate. It never
   // rotates the velocity away from the barrel.
   if(kind==='gatling')shot.impactSpread=.04+.12*spec.heat
@@ -75,17 +81,17 @@ function launch(game,p,origin,angle,spec,aim){
   if(guided)shot.angle=angle
   recoil(p,angle,spec.recoil)
   game.shots.push(shot)
-  game.emit('muzzle',shot)
+  if(flash)game.emit('muzzle',shot)
 }
 
 // The burn adds acceleration to the launch platform's momentum. The motor
 // can turn faster than the velocity vector. A spent missile simply coasts.
 export function guide(shot,dt){
-  const fast=shot.kind==='swarm',target=shot.target
+  const fast=shot.kind==='swarm',{target,local}=shot.guidance??shot
   const burn=Math.min(dt,(fast?1.65:2.2)-shot.age)
   if(burn<=0)return
   if(target?.hp>0){
-    const goal=shot.local?fromLocal(target,shot.local):target
+    const goal=local?fromLocal(target,local):target
     const t=clamp(distance(shot,goal)/(fast?36:30),.1,.75)
     const desired=heading(shot,{x:goal.x+(target.vx-shot.vx)*t*.86,z:goal.z+(target.vz-shot.vz)*t*.86})
     const limit=burn*(fast?6.4:4.1)
@@ -97,11 +103,14 @@ export function guide(shot,dt){
 }
 
 function launchTurret(game,body,t,spread,spec,aim){
-  const origin=muzzle(body,t)
-  const angle=origin.angle+spread
+  // The legacy arena's burst fans in world space, with the same initial
+  // slope on every shot. Pilot missile dispersion is checked in deck space.
+  const pilot=body===game.player
+  const origin=muzzle(body,t,pilot?spread:0)
+  origin.tracking=t.tracking
   origin.vy=origin.slope*spec.speed
   origin.departure=origin.height
-  launch(game,body,origin,angle,spec,aim)
+  launch(game,body,origin,origin.angle+(pilot?0:spread),spec,aim)
   discharge(t)
 }
 
@@ -152,7 +161,7 @@ export function turrets(game,dt,input,aim){
     }
     const requested=held&&!t.cooldown&&!t.overheated
     const spread=requested&&item.kind==='missile'?random()*.0025*(item.spreadFactor??1):0
-    if(!ready(p,t,spread)||!requested)continue
+    if(!ready(p,t,spread,true)||!requested)continue
     launchTurret(game,p,t,spread,{...item,...TURRET[item.kind]},aim)
     t.cooldown=nextCycle
     if(item.heatPerShot){
@@ -164,13 +173,30 @@ export function turrets(game,dt,input,aim){
   if(fired)game.emit('gun',{x:p.x,z:p.z,kind:fired})
 }
 
+// The last surface belongs to the closest obstacle the ray actually reached.
+// A penetrating rail visits ships in distance order before this endpoint.
+export function rayLimit(game,origin,angle,range,radius){
+  const dx=Math.sin(angle),dz=Math.cos(angle)
+  let blocker
+  for(const rock of game.obstacles(origin,offset(origin,angle,range),radius,true)){
+    const d=intercept(origin,dx,dz,rock,radius,range)
+    if(d<Infinity){range=d;blocker=rock}
+  }
+  return {range,blocker}
+}
+export function rayContact(game,b,blocker,ship){
+  b.surface=ship?'ship':blocker?.safe?'barrier':blocker?'rock':'free'
+  if(b.surface!=='rock')return
+  b.rock=blocker
+  b.rockId=blocker.id??blocker.x+'/'+blocker.z
+  const last=game.traces?.beams.get(b.source)
+  if(b.kind!=='rail'&&last?.rockId===b.rockId&&last.released===undefined)return
+  game.emit('spark',{...b,x:b.endX,height:b.endHeight,z:b.endZ,eventId:++game.impactId})
+}
 function trace(game,g,origin,angle,dt,nextCycle){
   const rail=g.kind==='rail'
   const dx=Math.sin(angle),dz=Math.cos(angle)
-  let range=g.range
-  for(const rock of game.obstacles(origin,offset(origin,angle,range),g.r,true)){
-    range=Math.min(range,intercept(origin,dx,dz,rock,g.r,range))
-  }
+  let {range,blocker}=rayLimit(game,origin,angle,g.range,g.r)
   const hits=[]
   for(const e of game.targets??game.enemies){
     if(e.hp<=0)continue
@@ -187,12 +213,14 @@ function trace(game,g,origin,angle,dt,nextCycle){
   }
   const power=g.kind==='beam'?.35+.65*g.focus:1
   const beam={...origin,kind:g.kind,power,color:g.color,age:g.duration,friend:true,
+    source:'pilot/'+game.player.primaries.indexOf(g),time:game.time,
     endX:origin.x+dx*range,endZ:origin.z+dz*range,endHeight:origin.height,vx:dx*47,vz:dz*47}
   game.beams.push(beam)
   if(!g.duration)game.emit('muzzle',beam)
   recoil(game.player,angle,g.recoil*(rail?1:dt))
   if(!rail){
     g.duration+=dt
+    rayContact(game,beam,blocker,first)
     if(g.cooldown)return
     g.cooldown=nextCycle
     game.emit('gun',beam)
@@ -203,6 +231,7 @@ function trace(game,g,origin,angle,dt,nextCycle){
       shieldBonus:g.shieldBonus,hullBonus:g.hullBonus})
     if(!rail)break
   }
+  if(rail)rayContact(game,beam,blocker,false)
 }
 
 function lockMissiles(game,g,dt,aim,origin){
@@ -292,7 +321,7 @@ function firePrimary(game,dt,input,aim,g,x){
     case 'flak':
       for(let i=-5;i<=5;i++){
         const spread=(i*.069+random()*.018)*spreadFactor
-        launch(game,p,origin,angle+spread,{...g,recoil:g.recoil/11})
+        launch(game,p,origin,angle+spread,{...g,recoil:g.recoil/11},null,i===0)
       }
       break
     case 'gatling':

@@ -1,7 +1,7 @@
 import * as T from 'three'
 import {patrolPose,patrolRules,MAX_PATROL} from './patrol.js'
 
-import {patrolProfiles} from './patrol-profiles.js'
+import {patrolProfile,patrolProfiles,patrolProjects} from './patrol-profiles.js'
 
 const ease=T.MathUtils.smoothstep
 const capacity=Object.keys(patrolRules).length*MAX_PATROL
@@ -16,7 +16,7 @@ export function inFrame(frustum,p){
 }
 const direction=new T.Vector3()
 export function screenSpan(camera,height,body,pose=body){
-  const {length,beam:width}=patrolProfiles[body.classId]??{length:7,beam:6}
+  const {length,beam:width}=patrolProfile(body)??{length:7,beam:6}
   const s=Math.sin(pose.angle),c=Math.cos(pose.angle)
   const projected=(dx,dz)=>{
     direction.set(pose.x+dx,0,pose.z+dz).project(camera)
@@ -32,10 +32,12 @@ export function detailLevel(pixels,retained){
   return {full:pixels>(retained?30:34),fade,pixels,mid:ease(pixels,6,13),light:ease(pixels,.18,1.9)}
 }
 
-// One instanced batch per silhouette. Colours in the three channels of
-// instanceColor encode transition, deck detail and actual drive activity.
+// One instanced batch per silhouette. Keep duties and missing nozzles on
+// the instance, so a change of cargo never needs a second geometry.
+let distantMaterial
+const ranks={brace:1,relay:2,pole:3}
 function silhouettes(kind){
-  const vertices=[],tones=[],profile=patrolProfiles[kind]
+  const vertices=[],tones=[],profile=patrolProjects[kind]??patrolProfiles[kind]
   function face(tone,...points){
     for(const [x,z,y=0] of points){
       vertices.push(x,y,z)
@@ -47,46 +49,77 @@ function silhouettes(kind){
   function strip(rows,sign,tone){
     if(!rows)return
     let previous
-    for(const [z,w,,h,x=0] of rows){
-      const a=[x*sign-w,z,h*.55],b=[x*sign+w,z,h]
+    for(const [z,w,lo,h,x=0] of rows){
+      const a=[x*sign-w,z,profile.id?h:h*.55],b=[x*sign+w,z,h]
+      const l=[a[0],z,lo],r=[b[0],z,lo]
       if(previous){
         face(tone,previous[0],previous[1],a)
         face(tone,a,previous[1],b)
+        if(profile.id&&tone<2){
+          face(0,previous[0],a,l,l,previous[2],previous[0])
+          face(0,previous[1],b,r,r,previous[3],previous[1])
+        }
       }
-      previous=[a,b]
+      previous=[a,b,l,r]
     }
   }
-  strip(profile.core,1,0)
-  for(const s of [-1,1]){
-    strip(profile.wing,s,1)
-    strip(profile.bridge,s,0)
-    strip(profile.aft,s,0)
+  if(profile.id){
+    for(const [i,rows] of profile.strips.entries())strip(rows,1,i?1:0)
+    for(const path of profile.seams)strip(path.map(([x,y,z])=>[z,.069,0,y,x]),1,2)
+    const [x,y,z]=profile.bridgeSeat
+    // Two crossbars, a vertical relay or a command fin above the bridge.
+    for(const s of [-1,1])face(7,[x+s*.47,z-.4,y+.54],[x+s*.22,z-.4,y+.54],[x+s*.33,z+.4,y+.6])
+    face(8,[x-.28,z-.14,y+.52],[x+.28,z-.14,y+.52],[x,z+.24,y+1.25])
+    face(9,[x-.27,z+.46,y+.61],[x+.27,z+.46,y+.61],[x,z-.48,y+1.27])
+    face(10,[x-.22,z,y+.73],[x+.22,z,y+.73],[x,z+.44,y+.73])
+    if(profile.cargoSeat){
+      const [u,v,w]=profile.cargoSeat
+      for(const dz of [-.55,0,.55])strip([[w+dz-.2,.42,0,v+.53,u],[w+dz+.2,.42,0,v+.53,u]],1,11)
+    }
+  }else{
+    strip(profile.core,1,0)
+    for(const s of [-1,1]){
+      strip(profile.wing,s,1)
+      strip(profile.bridge,s,0)
+      strip(profile.aft,s,0)
+    }
   }
-  for(const [x,y,z,r] of profile.drives){
+  for(const [i,[x,y,z,r]] of profile.drives.entries()){
     const end=z+.068*r
-    face(3,[x-r,end,y],[x+r,end,y],[x,end-1.7*r,y+r])
+    face(profile.id?3+i:3,[x-r,end,y],[x+r,end,y],[x,end-1.7*r,y+r])
   }
-  const prow=profile.core[0][0]*.78
-  face(2,[0,prow,.71],[-.27,.22,.87],[.27,.22,.87])
+  if(!profile.id){
+    const prow=profile.core[0][0]*.78
+    face(2,[0,prow,.71],[-.27,.22,.87],[.27,.22,.87])
+  }
   const geo=new T.BufferGeometry()
   geo.setAttribute('position',new T.Float32BufferAttribute(vertices,3))
   geo.setAttribute('tone',new T.Float32BufferAttribute(tones,1))
-  const mat=new T.ShaderMaterial({
+  const mat=distantMaterial??=new T.ShaderMaterial({
     transparent:true,side:T.DoubleSide,forceSinglePass:true,depthWrite:false,
     vertexShader:`
       attribute float tone;
       varying vec4 paint;
       void main(){
-        vec3 c=mix(vec3(.18,.047,.07),vec3(.53,.23,.2),tone);
+        float role=floor(instanceColor.g*.5),detail=instanceColor.g-2.*role;
+        float mask=floor(instanceColor.b*.5),power=instanceColor.b-2.*mask;
+        vec3 c=mix(vec3(.18,.047,.07),vec3(.53,.23,.2),min(1.,tone));
         if(tone==2.) c=vec3(1.35,.08,.21);
         float alpha=instanceColor.r;
-        if(tone==3.){c=vec3(1.71,.13,.024);alpha*=instanceColor.b*instanceColor.g;}
-        paint=vec4(mix(vec3(.79,.18,.19),c,instanceColor.g),alpha);
+        if(tone>=3.&&tone<6.){
+          c=vec3(1.71,.13,.024);
+          alpha*=power*detail*mod(floor(mask/exp2(tone-3.)),2.);
+        }
+        if(tone>=7.){
+          c=tone>9.?vec3(1.82,.61,.12):vec3(1.46,1.42,.9);
+          alpha*=tone==6.+role?detail:0.;
+        }
+        paint=vec4(mix(vec3(.79,.18,.19),c,detail),alpha);
         gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);
       }`,
     fragmentShader:'varying vec4 paint;void main(){gl_FragColor=paint;}'
   })
-  const batch=new T.InstancedMesh(geo,mat,capacity)
+  const batch=new T.InstancedMesh(geo,mat,profile.id?Object.keys(patrolRules).length:capacity)
   batch.frustumCulled=false
   batch.setColorAt(0,new T.Color())
   batch.instanceMatrix.setUsage(T.DynamicDrawUsage)
@@ -101,7 +134,7 @@ export class Traffic extends T.Group{
   ink=new T.Color()
   constructor(){
     super()
-    this.batches=Object.fromEntries(Object.keys(patrolProfiles).map(k=>[k,silhouettes(k)]))
+    this.batches=Object.fromEntries(Object.keys({...patrolProfiles,...patrolProjects}).map(k=>[k,silhouettes(k)]))
     const geo=new T.BufferGeometry()
     for(const [k,n] of [['position',3],['energy',2]])geo.setAttribute(k,
       new T.BufferAttribute(new Float32Array(capacity*n),n).setUsage(T.DynamicDrawUsage))
@@ -129,7 +162,7 @@ export class Traffic extends T.Group{
   clearTraffic(){
     this.visible=false
     this.visibleShips.clear()
-    for(const b of Object.values(this.batches))b.count=0
+    for(const b of Object.values(this.batches)){b.count=0;b.visible=false}
   }
   update(view,game){
     this.clearTraffic()
@@ -152,15 +185,18 @@ export class Traffic extends T.Group{
       this.visibleShips.set(e,{...detail,pose})
       if(detail.fade>=1||!detail.light)return
       if(pixels>1.5){
-        const m=this.batches[e.classId],i=m.count++
+        const m=this.batches[e.projectId??e.classId],i=m.count++
         const pen=this.pen
         pen.position.set(pose.x,0,pose.z)
         pen.rotation.set(e.pitch,pose.angle+Math.PI,e.bank,'YXZ')
         pen.scale.setScalar(e.scale)
         pen.updateMatrix()
         m.setMatrixAt(i,pen.matrix)
-        m.setColorAt(i,this.ink.setRGB((1-detail.fade)*ease(pixels,1.5,4),detail.mid,
-          e.disabled||!e.engines.some(o=>o.hp>0)?0:.66+.34*Math.max(0,e.thrust)))
+        const role=ranks[e.ticket?.commander]??(e.role==='courier'?4:e.role==='hauler'?5:0)
+        const live=e.engines.reduce((bits,o,j)=>bits|(o.hp>0?1<<j:0),0)
+        const mask=e.disabled?0:e.projectId?live:Number(!!live)
+        m.setColorAt(i,this.ink.setRGB((1-detail.fade)*ease(pixels,1.5,4),
+          detail.mid+role*2,mask*2+.66+.34*Math.max(0,Math.min(1,e.thrust))))
       }
       if(!e.disabled){
         position.setXYZ(n,pose.x,e.scale*.8,pose.z)
@@ -174,7 +210,7 @@ export class Traffic extends T.Group{
       }
     }else for(const e of game.enemies)visit(e)
     for(const b of Object.values(this.batches)){
-      if(b.count)b.instanceColor.needsUpdate=b.instanceMatrix.needsUpdate=true
+      if(b.count)b.visible=b.instanceColor.needsUpdate=b.instanceMatrix.needsUpdate=true
     }
     this.lights.geometry.setDrawRange(0,n)
     energy.needsUpdate=position.needsUpdate=true

@@ -229,7 +229,13 @@ test('capital batteries have isolated aft control, no delayed shot and no drill 
     const p=g.player
     Object.assign(p,{x:0,z:0,angle:0})
     g.step(dt,{fire:true,ax:49,az:0})
+    // 48 · the two open mounts fire immediately. Number 3 is masked by
+    // its neighbour on this step and must not queue a shot for later.
+    assert.deepEqual(events.map(b=>[b.mount,b.tracking]),[[0,true],[2,true]])
+    assert.equal(p.turrets[3].blockReason,'turret')
+    events.length=0
     for(let i=0;i<160;i++)g.step(dt,{ax:49,az:0})
+    assert.ok(!p.turrets[3].blocked&&!p.turrets[3].tracking)
     assert.equal(events.length,0)
     for(let i=0;i<180;i++)g.step(dt,{alt:true,ax:0,az:-52})
     assert.ok(events.length&&events.every(shot=>shot.mount===2))

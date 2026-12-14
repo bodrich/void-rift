@@ -124,6 +124,7 @@ varying float wear;
 uniform float hit,disabled;
 uniform vec3 exhaustTint;
 uniform vec4 inspection;
+uniform vec4 valveLight,hotSocket;
 uniform vec2 drive;
 uniform int engineCount;
 uniform vec4 nozzles[8];
@@ -313,7 +314,7 @@ void main(){
   if(tracing)c+=reflected*(.078+fresnel*.62+.122*smoothness+bare*.23);
   c+=edgeLight*bevel*(.036+sky*.092+key*.372+side*.124+fresnel*.23);
   if(coat.a==2.)c=coat.rgb*(.31+.42*sky)+reflected*(.44+fresnel)+vec3(.48,.85,1.)*(shine+bevel*.25);
-  if(inSector)c+=localRadiance(transpose(mat3(viewMatrix))*n,transpose(mat3(viewMatrix))*r);
+  if(inSector)c+=localRadiance(transpose(mat3(viewMatrix))*n,transpose(mat3(viewMatrix))*r,clamp(smoothness+bevel*.31,0.,1.));
   if(inSector&&!pilotHull)c+=blueSpill(world,transpose(mat3(viewMatrix))*n);
   if(pilotHull&&point.z>3.7){
     vec3 nav=vec3(abs(point.x),point.y,point.z)-vec3(2.974,1.52,4.818);
@@ -329,6 +330,14 @@ void main(){
     float arc=abs(sin(point.x*4.1+point.z*8.6+tex.r*5.+floor(drive.y*16.)*2.1));
     c+=vec3(.49,.17,1.67)*exp(-arc*23.)*(grazing+.17);
   }
+  if(hotSocket.w>0.){
+    vec3 gap=hotSocket.xyz-point;
+    c+=vec3(1.7,.29,.04)*hotSocket.w*exp(-dot(gap,gap)*2.4)*(.13+bevel*2.1);
+  }
+  if(valveLight.w>0.){
+    vec3 toJet=valveLight.xyz-point;
+    c+=exhaustTint*valveLight.w*exp(-dot(toJet,toJet)*5.7)*(.18+bevel*1.36);
+  }
   if(engineCount>0&&point.z>1.1)c=driveLight(c,r,pixelSize);
   vec3 d=flashPoint-world;
   c+=heat*vec3(1.,.42,.12)*(.24+.86*max(dot(n,mat3(viewMatrix)*normalize(d)),0.))/(1.+dot(d,d)*.093);
@@ -336,6 +345,7 @@ void main(){
   for(int i=0;i<6;i++){
     if(i>=scarCount)break;
     vec4 b=scars[i];
+    if(b.z<=0.)continue;
     float d=length(point.xz-b.xy)/b.z;
     float r=d+(tex.r-.66)*.51+sin(point.z*17.+point.x*11.)*.061;
     float edge=1.-smoothstep(.24,.97,r);

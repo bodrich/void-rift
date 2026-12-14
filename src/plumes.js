@@ -70,7 +70,7 @@ export class Plumes extends T.Group {
   }
   update(mesh,p,t){
     const speed=Math.hypot(p.vx,p.vz)
-    const throttle=T.MathUtils.clamp(p.thrust??1,0,1)
+    const throttle=T.MathUtils.clamp(p.emission??p.thrust??1,0,1)
     const dt=t-this.last
     const reset=this.last<0||dt<0||dt>.75||
       Math.hypot(p.x-this.x,p.z-this.z)>.6+dt*Math.max(20,speed*1.5)
@@ -101,7 +101,7 @@ export class Plumes extends T.Group {
           const f=T.MathUtils.clamp((t-this.sample+(k-1)*step)/dt,0,1)
           if(!axis)attr.setXYZ(2*k+j,T.MathUtils.lerp(pos.x,attr.getX(j),f),
             T.MathUtils.lerp(pos.y,attr.getY(j),f),T.MathUtils.lerp(pos.z,attr.getZ(j),f))
-          power.setX(2*k+j,T.MathUtils.lerp(strength,power.getX(j),f))
+          power.setX(2*k+j,strength?T.MathUtils.lerp(strength,power.getX(j),f):0)
         }
         attr.setXYZ(j,pos.x,pos.y,pos.z)
         power.setX(j,strength)

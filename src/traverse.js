@@ -88,6 +88,7 @@ export function fitTurrets(body,loadout){
     t.angle=body.angle+t.yaw
     t.elevation=t.liftAt(t.yaw)
     t.port=0
+    t.tracking=false
     t.blocked=false
     t.blockReason=''
   }
@@ -107,8 +108,8 @@ function position(body,x,y,z){
   const p=rotate(body,x,y,z)
   return {x:body.x+p.x*body.scale,height:p.y*body.scale,z:body.z+p.z*body.scale}
 }
-function localPort(t){
-  const port=t.rig.ports[t.port]
+function localPort(t,index=t.port){
+  const port=t.rig.ports[index]
   const ce=Math.cos(t.elevation),se=Math.sin(t.elevation)
   const c=Math.cos(t.yaw),s=Math.sin(t.yaw)
   const depth=port.z+t.kick*t.rig.recoil
@@ -116,12 +117,12 @@ function localPort(t){
   return {x:t.x+port.x*c+z*s,y:t.axis+port.y*ce-depth*se,z:t.z+z*c-port.x*s}
 }
 
-export function muzzle(body,t){
-  const m=localPort(t)
-  const ce=Math.cos(t.elevation)
-  const dir=rotate(body,-Math.sin(t.yaw)*ce,Math.sin(t.elevation),-Math.cos(t.yaw)*ce)
+export function muzzle(body,t,spread=0,index=t.port){
+  const m=localPort(t,index)
+  const ce=Math.cos(t.elevation),yaw=t.yaw+spread
+  const dir=rotate(body,-Math.sin(yaw)*ce,Math.sin(t.elevation),-Math.cos(yaw)*ce)
   return {...position(body,m.x,m.y,m.z),angle:Math.atan2(dir.x,dir.z),
-    slope:dir.y/Math.hypot(dir.x,dir.z),mount:t.index,port:t.port}
+    slope:dir.y/Math.hypot(dir.x,dir.z),mount:t.index,port:index}
 }
 
 // Envelope of a turret projected towards the ship's centreline. The two
@@ -185,7 +186,7 @@ function sight(body,t,spread=0){
 
 function status(t,reason){
   t.blockReason=reason
-  t.blocked=!!reason&&reason!=='tracking'
+  t.blocked=!!reason
 }
 
 export function stow(body,t){
@@ -196,6 +197,7 @@ export function stow(body,t){
   t.kick=0
   t.parked=undefined
   t.extraLift=0
+  t.tracking=false
   status(t,'broken')
 }
 
@@ -226,13 +228,12 @@ export function track(body,t,dt,point,rate){
   const lift=t.liftAt(t.yaw)
   if(Math.abs(delta)>.05)t.extraLift=0
   t.elevation=Math.max(lift,approach(t.elevation,Math.max(lift,t.extraLift||0),dt*2.45))
-  if(target!==desired)status(t,'arc')
-  else if(blocked)status(t,'turret')
-  else status(t,Math.abs(t.yaw-desired)>.024?'tracking':'')
+  t.tracking=Math.abs(t.yaw-desired)>.024
+  status(t,target!==desired?'arc':blocked?'turret':'')
 }
 
-export function ready(body,t,spread=0){
-  if(!t.hp||t.blockReason)return false
+export function ready(body,t,spread=0,allowTracking=false){
+  if(!t.hp||t.blocked||t.tracking&&!allowTracking)return false
   const line=sight(body,t,spread)
   t.extraLift=line.lift
   status(t,line.reason)

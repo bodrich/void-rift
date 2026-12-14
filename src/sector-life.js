@@ -72,7 +72,7 @@ export function validLife(c){
     (!l.escort||Object.hasOwn(factions,l.escort.id)&&time(l.escort.until)&&[l.escort.x,l.escort.z,l.escort.angle].every(Number.isFinite))&&
     Object.keys(factions).every(id=>Number.isInteger(l.reputation[id])&&Math.abs(l.reputation[id])<=100&&l.discounts[id]===rank(l.reputation[id]))&&
     Array.isArray(l.flights)&&l.flights.length===4&&l.flights.every((v,i)=>bounded(v)&&v.id==='C'+(i+1)&&v.type==='civilian'&&
-      time(v.wait)&&time(v.hold)&&natural(v.trip)&&natural(v.load)&&v.load<=6&&routes[i][1].includes(v.to)&&
+      time(v.wait)&&time(v.hold)&&(v.departedAt===undefined||time(v.departedAt))&&natural(v.trip)&&natural(v.load)&&v.load<=6&&routes[i][1].includes(v.to)&&
       (!v.load||i===0&&['glass','optics'].includes(v.kind)||i===1&&v.load<=4)&&(!v.rescue||i===3&&bounded(v.rescue))&&
       typeof v.name==='string'&&typeof v.status==='string'&&Number.isFinite(v.angle)&&natural(v.leg)&&v.leg<routes[i][1].length&&(!v.via||bounded(v.via)))&&
     Array.isArray(l.zones)&&l.zones.length<=6&&new Set(l.zones.map(z=>z.id)).size===l.zones.length&&
@@ -83,6 +83,7 @@ export function validLife(c){
       (d.port==='B1'&&d.kind==='glass'||d.port==='B3'&&d.kind==='optics'))&&
     Array.isArray(l.reports)&&l.reports.every(r=>typeof r==='string')&&Array.isArray(l.radio)&&l.radio.length<=96&&l.radio.every(r=>natural(r.line)&&r.line<24&&typeof r.id==='string'&&time(r.time))&&
     (!e||bounded(e)&&e.type==='call'&&e.id==='SOS'+l.number&&natural(e.kind)&&e.kind<5&&time(e.deadline)&&time(e.elapsed)&&
+      (e.startedAt===undefined||time(e.startedAt))&&
       typeof e.sealed==='boolean'&&['L','R'].includes(e.side)&&natural(e.stage)&&e.stage<=2&&natural(e.boxes)&&e.boxes<=2&&(!e.boxes||e.kind===1)&&['offer','enroute','working'].includes(e.status))
 }
 function log(l,text){l.reports.unshift(text);l.reports.length=Math.min(l.reports.length,32)}
@@ -99,6 +100,7 @@ function convoy(g,v,i,dt){
     v.wait=Math.max(0,v.wait-dt)
     if(v.wait)return
     v.trip++
+    v.departedAt=g.time
     if(i===0){
       v.kind=from==='B3'?'glass':'optics'
       v.load=-addStock(c,from,v.kind,-6,v.id+'-'+v.trip+'-out')
@@ -227,7 +229,7 @@ export function callCheck(g){
   const [name,detail]=incidents[kind]
   l.last=kind
   const e=l.event=g.call={...o,id:'SOS'+(++l.number),type:'call',kind,name,detail,status:'offer',stage:0,
-    boxes:0,elapsed:0,deadline:g.time+150,sealed:roll()>.5,side:roll()>.5?'L':'R'}
+    boxes:0,elapsed:0,startedAt:g.time,deadline:g.time+150,sealed:roll()>.5,side:roll()>.5?'L':'R'}
   if(kind===3&&l.zones.filter(z=>z.until>g.time).length<2){
     const zone=phenomenon('A'+(1+l.number),1+l.number%3,o.x+19,o.z,'atlas',g.time+480)
     l.zones.push(zone);g.anomalies.push(zone)

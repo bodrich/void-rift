@@ -4,10 +4,18 @@ import {lighting,lightShader} from './lighting.js'
 
 // Sparse surface samples in hull space. The grid is generated once per model,
 // then follows its translation, bank and yaw through the inverse model transform.
-const STEP=.056
-export function bakeSurface(geometry,kind){
+export function bakeSurface(geometry,kind,compact=false){
+  const STEP=compact?.112:.056
   const large=kind==='player'||kind==='cruiser'||kind==='frigate'
-  const sx=128,sy=large?80:64,sz=large?256:160
+  // The chart has 40 distinct hulls. Trim empty cells symmetrically,
+  // retaining the common pivot and one empty cell around the surface.
+  if(compact&&!geometry.boundingBox)geometry.computeBoundingBox()
+  function size(axis,legacy){
+    if(!compact)return legacy
+    const {min,max}=geometry.boundingBox
+    return 2*(1+Math.ceil(Math.max(max[axis],-min[axis])/STEP))
+  }
+  const sx=size('x',128),sy=size('y',large?80:64),sz=size('z',large?256:160)
   const cells=new Uint8Array(4*sx*sy*sz)
   const attr=geometry.attributes.position,col=geometry.attributes.paint
   const a=new T.Vector3(),u=new T.Vector3(),v=new T.Vector3()
@@ -34,6 +42,7 @@ export function bakeSurface(geometry,kind){
     }
   }
   const map=new T.Data3DTexture(cells,sx,sy,sz)
+  map.userData.step=STEP
   map.magFilter=map.minFilter=T.LinearFilter
   map.needsUpdate=true
   return map
@@ -59,6 +68,7 @@ vec3 blueSpill(vec3 position,vec3 normal){
 }`
 export const rayState={
   ...lighting,...driveLamp,
+  passAxis:{value:new T.Vector4(0,0,0,0)},passHull:{value:new T.Vector3()},
   takeoff:{value:0},tracing:{value:true},inSector:{value:false},bodies:{value:bodies},
   starField:{value:null},worldToSky:{value:new T.Matrix3()},
   planetCenter:{value:new T.Vector3(247,-267,-444)},
@@ -77,9 +87,11 @@ uniform mat3 worldToSky;
 uniform int pivotCount;
 uniform vec4 pivots[9],bore[9];
 uniform vec4 bodies[${ROCKS.length}],localLights[8];
-uniform vec3 planetCenter,lightTint[8];
+uniform vec3 planetCenter,lightTint[8],passHull;
+uniform vec4 passAxis;
 uniform mat4 modelMatrix;
-const float STEP=${STEP};
+uniform float hullStep;
+#define STEP hullStep
 
 // Traverse the 3D material map from one voxel boundary to the next. Return
 // the first occupied cell and the physical distance travelled in model units.
@@ -237,16 +249,29 @@ void rayLight(vec3 viewN,vec3 R,vec3 light,out float transmission,out vec3 refle
     }
   }
 }
-vec3 localRadiance(vec3 worldN,vec3 wRay){
+vec3 localRadiance(vec3 worldN,vec3 wRay,float polish){
   vec3 total=vec3(0.);
   for(int i=0;i<8;i++){
     float power=localLights[i].w;
     if(power==0.)continue;
     vec3 delta=localLights[i].xyz-world;
+    bool passing=i==7&&passAxis.w>.5;
+    if(passing){
+      if(distance(modelMatrix[3].xyz,passHull)>.01)continue;
+      float along=dot(-delta,passAxis.xyz);
+      power*=smoothstep(-1.9,.51,along);
+      delta+=passAxis.xyz*clamp(along,0.,1.43);
+    }
     vec3 L=normalize(delta);
     vec3 color=power<0.?vec3(1.,.043,.014):(power>1.?vec3(1.,.38,.037):vec3(.013,.48,1.));
     if(dot(lightTint[i],lightTint[i])>.001)color=lightTint[i];
-    float glint=pow(max(0.,dot(wRay,L)),14.);
+    float glint=pow(max(0.,dot(wRay,L)),passing?mix(6.,58.,polish):14.);
+    if(passing){
+      float cosine=max(0.,dot(worldN,L));
+      float rim=cosine*(.4+.88*(1.-polish)+glint*(1.5+5.3*polish));
+      total+=power*color*rim/(1.+.62*dot(delta,delta));
+      continue;
+    }
     float brightness=(power>1.?power-1.:abs(power))*(.075+.61*max(0.,dot(worldN,L))+.78*glint);
     if(tracing&&scanHull&&i<2&&dot(delta,delta)<29.&&brightness>.09){
       mat3 toModel=transpose(mat3(modelMatrix));

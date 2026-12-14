@@ -1,3 +1,4 @@
+import {box} from './hud-layout.js'
 import {drawContacts} from './contacts.js'
 import {DamageNumbers} from './damage-numbers.js'
 import { RADIUS } from './battle.js'
@@ -38,6 +39,7 @@ export class Effects {
   ctx=this.canvas.getContext('2d')
   recoil={x:0,z:0,vx:0,vz:0}
   numbers=new DamageNumbers()
+  stun=0
   marker=0
   hideUI=false
   constructor(view){
@@ -54,12 +56,15 @@ export class Effects {
     this.ctx.clearRect(0,0,innerWidth,innerHeight)
     Object.assign(this.recoil,{x:0,z:0,vx:0,vz:0})
     this.numbers.clear()
+    this.stun=0
     this.marker=0
   }
   impulse(x,z,power){
     const d=Math.hypot(x,z)
     this.recoil.vx+=power*(d>.01?x/d:.62)
     this.recoil.vz+=power*(d>.01?z/d:.78)
+    const s=this.recoil,m=Math.max(1,Math.hypot(s.vx,s.vz)/14)
+    s.vx/=m;s.vz/=m
   }
   emit(event,pos){
     if(event==='impact'||event==='signalImpact')this.numbers.hit(pos)
@@ -71,16 +76,20 @@ export class Effects {
         }
         break
       case 'impact':
+        if(pos.target.kind==='player'){
+          if(this.stun<=0&&Number.isFinite(pos.direction)){
+            this.impulse(-Math.sin(pos.direction),-Math.cos(pos.direction),pos.broken?7.1:5.9)
+            this.stun=.12
+          }
+          break
+        }
         if(this.marker>.12&&!pos.broken&&pos.target.hp>0)break
         this.accent=pos.target.hp<=0?'#ff6349':pos.broken?'#ebb4ff':pos.absorbed?'#75ebff':'#ffcd8d'
         this.marker=this.duration=pos.broken||pos.target.hp<=0?.224:.131
-        if(pos.broken)this.impulse(pos.shot.vx,pos.shot.vz,3.83)
         break
       case 'collision':
+        if(!pos.pilot)break
         this.impulse(this.view.center.x-pos.x,this.view.center.z-pos.z,5.1)
-        break
-      case 'shield':case 'damage':
-        if(pos.kind==='player')this.impulse(-Math.sin(pos.impact),-Math.cos(pos.impact),5.9)
         break
       case 'blast':case 'explosion':{
         const x=this.view.center.x-pos.x,z=this.view.center.z-pos.z
@@ -104,6 +113,7 @@ export class Effects {
     s.vz-=(s.z*1230+s.vz*23.4)*dt
     s.x+=s.vx*dt
     s.z+=s.vz*dt
+    this.stun=Math.max(0,this.stun-dt)
     this.marker=Math.max(0,this.marker-dt)
     this.numbers.update(dt)
   }
@@ -130,11 +140,12 @@ export class Effects {
         }
       }
       if(e.disabled>0||e.gun>=.79)continue
-      if(e.classId&&game.groupsById[e.group].state!=='chase')continue
+      const group=e.classId&&game.groupsById[e.group]
+      if(group&&(group.state!=='chase'||group.tactics&&e.aimReadyAt===undefined))continue
       const ship=this.view.enemies.get(e)
       for(const mount of e.turrets){
         if(!mount.hp||!ship)continue
-        const remaining=e.classId?Math.max(e.gun,mount.cooldown):e.gun
+        const remaining=e.classId?Math.max(e.gun,mount.cooldown,(e.aimReadyAt??0)-game.time):e.gun
         if(remaining>=.79)continue
         const m=ship.userData.mounts[mount.index].matrixWorld.elements
         const {x,y,px:s,behind}=project(m[12],m[14],m[13]+.14)
@@ -190,10 +201,8 @@ export class Effects {
       }
       c.restore()
     }
-    const {selected:lock,visible}=drawContacts(c,this.view,game,cursor,aim,dial)
-    this.numbers.draw(c,this.view,dial,visible,cursor)
     const x=cursor.x,y=cursor.y
-    const col=lock?'#ffed99':'#c2fbff'
+    dial.occupied=[box(x,y,48,48)]
     c.shadowColor='#092244';c.shadowBlur=3
     if(aim.target?.hp>0&&!aim.target.shield){
       const part=partAt(aim.target,aim.local)
@@ -205,6 +214,7 @@ export class Effects {
         const width=c.measureText(text).width
         const left=x+width+38<w?x+24:x-width-24
         const baseline=y+44<h?y+27:y-24
+        dial.occupied.push(box(left+width/2,baseline-1,width+8,20))
         c.strokeStyle='#030918';c.lineWidth=3.5;c.strokeText(text,left,baseline)
         c.fillStyle=ratio>.38?'#ffe6ae':'#ff9d81'
         c.fillText(text,left,baseline)
@@ -212,6 +222,11 @@ export class Effects {
         line(c,left,baseline+5,width*ratio,0,c.fillStyle,1.6)
       }
     }
+    c.shadowBlur=0
+    const {selected:lock,visible}=drawContacts(c,this.view,game,cursor,aim,dial)
+    dial.contacts=visible
+    const col=lock?'#ffed99':'#c2fbff'
+    c.shadowBlur=3
     if(main&&(main.charge||main.lock||main.heavy&&main.cooldown)){
       const fill=main.charge||main.lock||1-main.cooldown/main.cycle
       const start=-Math.PI*.5

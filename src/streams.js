@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {beamPower} from './afterglow.js'
 
 // Camera-facing cross sections of a straight beam. Distances remain in
 // world units, so framing a close-up never stretches the wave pattern.
@@ -18,7 +19,7 @@ const vertexShader=`
     coord=vec2(uv.x,uv.y*2.-1.);
   }`
 const fragmentShader=`
-  uniform float span,age,mode,level;
+  uniform float span,age,mode,level,power,openEnd;
   uniform vec3 tint;
   varying vec2 coord;
   void main(){
@@ -26,7 +27,7 @@ const fragmentShader=`
     float s=u*span;
     float track=s*5.-age*72.;
     float phase=sin(track)+.53*sin(track*2.31+v*7.);
-    float end=1.-smoothstep(.83,1.,u);
+    float end=1.-openEnd*smoothstep(.85,1.,u);
     float aa=max(.036,.47*fwidth(v));
     vec3 hot=mix(tint,vec3(1.),.82);
     vec3 col;
@@ -37,32 +38,33 @@ const fragmentShader=`
       float heat=.59+.24*sin(track*.91+d*9.)+.125*sin(track*2.4+v*19.);
       float fire=exp(-d*d*5.)*heat;
       float bands=exp(-abs(d-.34-.09*phase)*14.);
-      col=(tint*(fire*1.93+bands*.46)+hot*exp(-d*7.)*(1.49-u))*end;
+      float lip=exp(-abs(1.-u)*span*11.);
+      col=tint*(fire*1.93+bands*.46)+hot*exp(-d*7.)*(1.49-u+lip);
     }else{
       // A brief helical ion wake around the rail, a smoother focused
-      // filament with a growing core on the sustained beam.
+      // filament that contracts and brightens as focus builds.
       bool rail=mode>.5;
-      float radius=rail?.041:.054+.081*level;
+      float radius=rail?.041:.16-.106*level;
       float core=exp(-v*v/max(radius*radius,aa*aa))*min(1.,radius/aa);
       float wake=exp(-abs(v)*(rail?6.8:5.6));
       float arc=exp(-abs(v-sin(track*.47)*(.21+.07*phase))*max(8.,min(1./aa,36.)));
       col=tint*(wake*(.93+.13*phase)+arc*(rail?.73:.35))+hot*core*(rail?2.71:1.53);
-      col*=rail?pow(max(0.,1.-age/.16),1.2):.79+.46*level;
+      col*=rail?1.:.62+.83*level;
     }
-    gl_FragColor=vec4(col,1.);
+    gl_FragColor=vec4(col*power*end,1.);
   }`
 function stream(){
   const mesh=new T.Mesh(geometry,new T.ShaderMaterial({
     transparent:true,depthWrite:false,side:T.DoubleSide,forceSinglePass:true,blending:T.AdditiveBlending,
     uniforms:{tint:{value:new T.Color()},endpoint:{value:new T.Vector3()},width:{value:1},span:{value:1},
-      age:{value:0},mode:{value:0},level:{value:0}},
+      age:{value:0},mode:{value:0},level:{value:0},power:{value:1},openEnd:{value:0}},
     vertexShader,fragmentShader
   }))
   mesh.frustumCulled=false
   return mesh
 }
 export class Streams extends T.Group{
-  update(beams=[]){
+  update(beams=[],time=0){
     while(this.children.length<beams.length)this.add(stream())
     this.children.forEach((mesh,i)=>{
       const shot=beams[i]
@@ -76,6 +78,9 @@ export class Streams extends T.Group{
       u.mode.value=kind==='cutter'?2:kind==='rail'?1:0
       u.level.value=shot.power
       u.width.value=kind==='cutter'?2.44:kind==='rail'?1.69:.97
+      u.openEnd.value=Number(shot.surface==='free'||shot.surface==='barrier')
+      u.power.value=beamPower(shot,time)
+      if(shot.released!==undefined)u.width.value*=.27+.73*u.power.value
       u.age.value=shot.age
     })
   }

@@ -1,6 +1,9 @@
 import './console.css'
 export const esc=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;')
-export const btn=(cmd,label,kind='',disabled=false)=>`<button data-cmd="${esc(cmd)}" class="${kind}" ${disabled?'disabled':''}>${esc(label)}</button>`
+export function btn(cmd,label,kind='',disabled=false,icon=''){
+  const glyph=icon?`<svg aria-hidden="true"><use href="#ico-${esc(icon)}"/></svg>`:''
+  return `<button data-cmd="${esc(cmd)}" class="${kind}" ${disabled?'disabled':''}>${glyph}${esc(label)}</button>`
+}
 export class ConsolePanel{
   constructor(title,kicker){
     const root=this.root=document.createElement('dialog')

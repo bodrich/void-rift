@@ -1,4 +1,4 @@
-import {clamp,distance} from './flight.js'
+import {clamp,distance,coast} from './flight.js'
 import {BOUNDS,DOCK} from './sector.js'
 import {placePin,pinLeader} from './hud-layout.js'
 
@@ -34,19 +34,27 @@ export function eta(p,q){
   const share=p.engines.filter(t=>t.hp>0).length/Math.max(1,p.engines.length)
   if(!share||!e.speed)return null
   v=Math.max(0,v)
-  const cap=7.55*e.speed,a=5.28*share*e.thrust,b=8.3*(e.brake??1)
+  const drive=(p.acceleration??1)*e.thrust*share
+  const brakes=p.rcs?.filter(jet=>jet.dz)
+  const live=brakes?.length?brakes.filter(jet=>jet.hp>0).length/brakes.length:1
+  const cap=7.55*e.speed,a=5.28*drive,b=8.3*(e.brake??1)*(p.acceleration??1)*live
+  if(!b||!a)return null
   let time=0
   if(p.overdrive&&p.boost>0){
-    const max=12.2*e.speed,acc=11.5*e.thrust*share
+    const max=12.2*e.speed,acc=11.5*drive
     const up=Math.min(p.boost,Math.max(0,(max-v)/acc))
     const speed=v+up*acc
     const used=up*(speed+v)/2+(p.boost-up)*speed
     if(used+speed*speed/(2*b)>=d)return leg(d,v,max,acc,b)
     time=p.boost;d-=used;v=speed
   }
-  if(v>cap){
+  // Follow the same passive curve until a full stop requires active braking.
+  // Integrate the long constant-deceleration segment in one operation.
+  while(v>cap){
     if(d<=v*v/(2*b))return time+v/b
-    time+=(v-cap)/b;d-=(v*v-cap*cap)/(2*b);v=cap
+    const dt=Math.max(1/60,Math.min((v-cap)/(2.3*e.speed)-1/3,(d-v*v/(2*b))/v))
+    const next=coast(v,e.speed,dt,true)
+    time+=dt;d-=(v+next)*dt/2;v=next
   }
   return time+leg(d,v,cap,a,b)
 }

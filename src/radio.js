@@ -59,7 +59,7 @@ export class Radio extends ConsolePanel{
     this.send(({B1:1,B2:0,B3:2,B4:3,SB1:22,SB2:22,KB1:23,KB2:23})[port]??9,'launch-'+finance.flight,BY_ID[port])
   }
   silence(hold=0){
-    if(hold)this.cooldown=this.game.time+hold
+    if(hold&&this.game)this.cooldown=this.game.time+hold
     this.subtitle.hidden=true;this.current=null
   }
   cues(g){
