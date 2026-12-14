@@ -8,10 +8,11 @@ import {itemPower,shipPower} from '../src/power.js'
 import {ENERGY_INTERVAL,energyStatus,serializeState,startChapter,stateFrom,upgrade} from '../src/profile.js'
 import {encounterRandom} from '../src/sector.js'
 
-const [mode='starter',samples='1']=process.argv.slice(2)
-const count=Number(samples)
-if(!['starter','campaign'].includes(mode)||!Number.isSafeInteger(count)||count<1)
-  throw Error('node test/campaign-sim.js <starter|campaign> <число профилей>')
+const [mode='starter',samples='1',attempts='14']=process.argv.slice(2)
+const count=Number(samples),limit=Number(attempts)
+if(!['starter','campaign'].includes(mode)||!Number.isSafeInteger(count)||count<1||
+    !Number.isSafeInteger(limit)||limit<1)
+  throw Error('node test/campaign-sim.js <starter|campaign> <число профилей> [вылетов на профиль в кампании]')
 
 const priority=['doubleDamage','doubleHull','chain','ricochet','thermal','belt','multi','split','heavy',
   'wings','field','fan','focus','cryo','rush','charge','hull','reflect','twin','speed','glide']
@@ -100,10 +101,10 @@ function starter(){
 function campaign(){
   for(let i=0;i<count;i++){
     let state=stateFrom(),now=0
-    for(let attempt=1;attempt<=14;attempt++){
+    for(let attempt=1;attempt<=limit;attempt++){
       const p=state.profiles[0],power=shipPower(p.fit).total
       if(!energyStatus(p,now).amount)now+=ENERGY_INTERVAL
-      const seed=10000+i*47+attempt
+      const seed=10000+i*Math.max(47,limit)+attempt
       const {waves,run}=fly(p,seed,pilots.normal,now)
       console.log(`Профиль ${i+1} · вылет ${attempt} · ${CHAPTERS[run.chapter].name} · мощность ${power} · волн ${waves} · ${run.earned} CR · ${run.loot.map(m=>m.name).join(', ')}`)
       if(p.cleared===CHAPTERS.length)break
