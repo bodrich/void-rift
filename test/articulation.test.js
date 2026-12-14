@@ -17,9 +17,13 @@ test('the deck height map includes upgraded emitters and stops at its bounds',()
   assert.ok(base.bridge(0,.46)&&tower>1.7)
   assert.equal(base.height(8,0),0)
   assert.equal(base.height(-8,0),0)
-  fit.shield.level=3
-  const upgraded=deckProfile('player',fit)
-  assert.ok(upgraded.height(0,-2.22,.48)>base.height(0,-2.22,.48))
+  for(const key of ['level','moduleLevel','regenLevel']){
+    fit.shield[key]=3
+    const upgraded=deckProfile('player',fit)
+    assert.ok(upgraded.height(0,-2.22,.48)>base.height(0,-2.22,.48),key)
+    fit.shield[key]=1
+    assert.equal(deckProfile('player',fit).height(0,-2.22,.48),base.height(0,-2.22,.48))
+  }
 })
 
 test('the swept 3D barrel vertices clear the actual deck, including the full recoil stroke',()=>{

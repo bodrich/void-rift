@@ -4,8 +4,7 @@ import {ChapterBattle,PERKS,newRun,choose,offer} from '../src/chapters.js'
 import {TIERS} from '../src/perks.js'
 import {perkCard,pickedPerks} from '../src/perk-cards.js'
 import {restoreProfile} from '../src/profile.js'
-import {fullFit} from './loadout.js'
-import {install} from '../src/equipment.js'
+import {fullFit,testPrimary} from './loadout.js'
 import {pilotDrive,resolve} from '../src/flight.js'
 import {primary,PRIMARY} from '../src/arsenal.js'
 
@@ -14,10 +13,10 @@ const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-7,`${a} != ${b}`)
 const advance=(b,steps,input={})=>{for(let i=0;i<steps;i++)b.step(dt,input)}
 function range(picks=[],gun='gatling'){
   const p=restoreProfile()
-  p.fit=fullFit([gun])
-  if(gun!=='gatling')assert.ok(install(p.fit,'gun',gun))
+  p.fit=fullFit()
   p.run={...newRun(0,371),picks}
   const b=new ChapterBattle(p)
+  testPrimary(b.player,gun)
   b.rocks=[]
   Object.assign(b.player,{x:0,z:0,angle:0})
   b.enemies.forEach((e,i)=>Object.assign(e,{x:6*i,z:14,angle:0,hp:1000,shield:0,disabled:100}))
@@ -72,7 +71,7 @@ test('5% bonuses add by rank, 100% bonuses double the result, training gear stay
   close(p.vz,base.vz*1.1)
 })
 
-test('paired channels and the delayed half-power echo support all 11 course weapons',()=>{
+test('paired channels and the delayed half-power echo support all simulated attacks',()=>{
   for(const kind of Object.keys(PRIMARY)){
     const b=range(['twin','multi'],kind)
     const target=b.enemies[0]

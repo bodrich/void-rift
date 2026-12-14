@@ -9,7 +9,8 @@ import {reflectShot} from './perk-effects.js'
 
 export {MOUNTS} from './systems.js'
 export {RADIUS,ROCKS,covers,resolve,turn,integrate} from './flight.js'
-export const BOOST=3.5, SHIELD=100, HULL=180
+export {AEGIS_CAPACITY as SHIELD} from './equipment.js'
+export const BOOST=3.5, HULL=180
 function wave(size,heavy){
   return Array.from({length:size},(_,i)=>{
     const bearing=Math.PI+.65+i*2*Math.PI/size

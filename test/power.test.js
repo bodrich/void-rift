@@ -13,13 +13,13 @@ test('power comes from the fitted ship, independent of loot, temporary bonuses a
   assert.equal(starter.hull,360)
   assert.equal(starter.slots.port,400)
   assert.equal(starter.slots.engine,240)
-  p.fit.inventory.rail=3
-  assert.ok(tune(p.fit,'rail','damageLevel',3))
-  assert.ok(merge(p.fit,'rail'))
+  p.fit.inventory.gatling=3
+  assert.ok(tune(p.fit,'gatling','damageLevel',3))
+  assert.ok(merge(p.fit,'gatling'))
   p.run={...newRun(0),room:2,kills:2,health:.1,picks:['doubleDamage']}
   p.credits=9000
   assert.deepEqual(shipPower(p.fit),starter)
-  assert.ok(install(p.fit,'gun','rail-1'))
+  assert.ok(install(p.fit,'gun','gatling-1'))
   const fitted=shipPower(p.fit)
   assert.equal(fitted.total,starter.total+fitted.slots.gun)
   assert.ok(fitted.slots.gun>600)

@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Battle,integrate,turn} from '../src/battle.js'
-import {fullFit} from './loadout.js'
+import {fullFit,testPrimary} from './loadout.js'
 import {PRIMARY} from '../src/arsenal.js'
-import {install,resolveLoadout,tune,itemFor} from '../src/equipment.js'
+import {install,resolveLoadout,tune} from '../src/equipment.js'
 import {intercept,fromLocal,surface} from '../src/flight.js'
 import {chapterShip,CHAPTERS} from '../src/chapters.js'
 import {batteries} from '../src/patrol-combat.js'
@@ -13,11 +13,11 @@ const dt=1/120
 function run(game,seconds,input={}){
   for(let i=0;i<Math.round(seconds/dt);i++)game.step(dt,{ax:0,az:-30,...input})
 }
-function range(gun='gatling',positions=[],fit=fullFit([gun])){
-  if(gun!=='gatling')assert.ok(install(fit,'gun',gun))
+function range(gun='gatling',positions=[],fit=fullFit()){
   const events=[]
   const game=new Battle((type,data)=>events.push({type,data}),true,resolveLoadout(fit))
   const p=game.player
+  testPrimary(p,gun)
   Object.assign(p,{x:0,z:0,angle:Math.PI})
   for(const t of p.turrets)t.angle=p.angle+t.yaw
   if(positions.length)game.nextWave()
@@ -31,11 +31,9 @@ function range(gun='gatling',positions=[],fit=fullFit([gun])){
   return {game,p,gun:p.primary,targets:game.enemies,eventsOf}
 }
 
-test('all eleven bow weapons answer exclusively to their fitted weight class',()=>{
-  const guns=Object.keys(PRIMARY).map(id=>itemFor(fullFit(),id))
-  assert.equal(guns.length,11)
-  for(const item of guns){
-    const {game,eventsOf}=range(item.kind,[[0,-10]])
+test('legacy simulation triggers respect the weight class of each attack',()=>{
+  for(const kind of Object.keys(PRIMARY)){
+    const {game,gun:item,eventsOf}=range(kind,[[0,-10]])
     run(game,.6,{heavy:!item.heavy,light:item.heavy})
     assert.equal(eventsOf('muzzle').length,0,item.kind)
     run(game,item.kind==='swarm'?2.1:.55,{heavy:item.heavy,light:!item.heavy})
@@ -344,27 +342,31 @@ test('disabled drives and steering jets impair motion, delayed repair restores t
   assert.ok(p.hp>hp&&p.engines[0].hp>0&&p.rcs[1].hp>0)
 })
 
-test('different engines, shield types and their upgrades affect the actual flight',()=>{
-  const fit=fullFit(['twin','aegis','octa','prism'])
-  install(fit,'engine','twin')
-  install(fit,'shield','aegis')
-  tune(fit,'twin','moduleLevel',3)
-  tune(fit,'aegis','moduleLevel',3)
-  const a=range('gatling',[],fit)
-  install(fit,'engine','octa')
-  install(fit,'shield','prism')
-  const b=range('gatling',[],fit)
-  assert.equal(a.p.engines.length,2)
-  assert.equal(b.p.engines.length,8)
-  assert.ok(a.p.shield>150&&b.p.shield<100)
-  for(const {game,p} of [a,b]){
+test('Contour and Aegis upgrades affect flight and recharge only after the same delay',()=>{
+  const fit=fullFit(),base=range()
+  assert.ok(tune(fit,'quad','moduleLevel',3))
+  assert.ok(tune(fit,'aegis','moduleLevel',3))
+  assert.ok(tune(fit,'aegis','regenLevel',2))
+  const upgraded=range('gatling',[],fit)
+  assert.equal(upgraded.p.shield,186)
+  assert.equal(base.p.shield,150)
+  for(const {game,p} of [upgraded,base]){
+    assert.equal(p.engines.length,4)
     game.damage(p,{x:0,z:0,damage:p.shield})
     run(game,.2,{throttle:1,steer:1})
   }
-  assert.ok(a.p.omega<b.p.omega&&Math.abs(a.p.vz)>Math.abs(b.p.vz))
-  run(a.game,3)
-  run(b.game,3)
-  assert.ok(a.p.shield===0&&b.p.shield>0)
+  assert.ok(upgraded.p.omega>base.p.omega&&Math.abs(upgraded.p.vz)>Math.abs(base.p.vz))
+  for(const {game,p} of [upgraded,base]){
+    run(game,5.7)
+    assert.equal(p.shield,0)
+    run(game,.2)
+    assert.ok(p.shield>0)
+    const afterDelay=p.shield
+    run(game,1)
+    assert.ok(Math.abs(p.shield-afterDelay-(p===base.p?9:9.9))<1e-6)
+    run(game,22)
+    assert.equal(p.shield,p.shieldMax)
+  }
 })
 
 test('a destroyed port jet penalizes starboard acceleration and leaves port acceleration intact',()=>{

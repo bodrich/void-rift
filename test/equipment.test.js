@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {SLOTS,LEVELS,MODULE_MAX,defaultLoadout,createFit,fits,cargo,itemFor,install,remove,resolveLoadout,tune,tracks,
-  chapterLoot,merge,mergePlan} from '../src/equipment.js'
+  bossLoot,chapterLoot,merge,mergePlan} from '../src/equipment.js'
 import {PRIMARY} from '../src/arsenal.js'
 import {Battle} from '../src/battle.js'
 import {encounterRandom} from '../src/sector.js'
@@ -46,7 +46,7 @@ test('slot, size and ownership checks prevent incompatible or duplicate installa
   assert.equal(remove(fit,'engine'),false)
   assert.deepEqual(fit,before)
   assert.equal(fits(slot('shield'),{type:'shield',size:'M'}),false)
-  assert.equal(fits({...slot('gun'),size:'S'},itemFor(fit,'flak')),false)
+  assert.equal(fits({...slot('gun'),size:'S'},{type:'gun',size:'M'}),false)
   assert.equal(fits({...slot('gun'),size:'M'},itemFor(fit,'gatling')),true)
   assert.equal(fits(slot('gun'),{type:'gun',size:'XL'}),false)
   fit.inventory['bullet-0']++
@@ -58,17 +58,26 @@ test('slot, size and ownership checks prevent incompatible or duplicate installa
   assert.deepEqual(reload(fit),fit)
 })
 
-test('all eleven course weapons can be mounted one at a time, conserving every copy',()=>{
+test('only the autocannon, Aegis and Contour can drop or be equipped in their slots',()=>{
   const fit=createFit()
-  for(const id of Object.keys(PRIMARY))fit.inventory[id]=1
-  const options=cargo(fit,slot('gun'))
-  for(const item of options){
-    assert.ok(install(fit,'gun',item.id))
-    assert.deepEqual(resolveLoadout(fit).gun,itemFor(fit,item.id))
-    assert.equal(carried(fit),10)
+  for(const [key,id,wave,retired] of [
+    ['gun','gatling',9,Object.keys(PRIMARY).filter(k=>k!=='gatling')],
+    ['shield','aegis',6,['flux','prism']],
+    ['engine','quad',null,['twin','octa']]
+  ]){
+    for(const kind of retired){
+      fit.inventory[kind]=3
+      assert.equal(itemFor(fit,kind),null)
+      assert.equal(install(fit,key,kind),false)
+      assert.equal(merge(fit,kind),false)
+    }
+    if(wave){
+      for(const roll of [0,.5,.999])assert.equal(bossLoot(fit,wave,()=>roll).kind,id)
+      assert.ok(install(fit,key,id))
+    }else fit.inventory.quad++
+    assert.deepEqual([...new Set(cargo(fit,slot(key)).map(m=>m.kind))],[id])
+    assert.deepEqual(resolveLoadout(fit)[key],itemFor(fit,id))
   }
-  assert.equal(options.filter(g=>g.heavy).length,6)
-  assert.equal(new Set(options.map(g=>g.kind)).size,11)
 })
 
 test('loot always contains 3–7 pieces, allows repeats and gives level II about 20% of the time',()=>{
@@ -86,7 +95,7 @@ test('loot always contains 3–7 pieces, allows repeats and gives level II about
       total++
     }
   }
-  assert.equal(kinds.size,22)
+  assert.deepEqual(kinds,new Set(['laser','bullet','missile','gatling','aegis','quad','nano','field']))
   assert.deepEqual([...sizes].sort(),[3,4,5,6,7])
   assert.ok(Math.abs(rare/total-.2)<.015)
   assert.equal(carried(fit),total)
@@ -115,7 +124,7 @@ test('only completed campaign runs pay final loot, once per win, including repea
 })
 
 test('three identical copies advance exactly one level for all models, never past X',()=>{
-  const base=['bullet-0','laser-0','missile-0',...Object.keys(PRIMARY),'flux','aegis','prism','twin','quad','octa','field','nano']
+  const base=['bullet-0','laser-0','missile-0','gatling','aegis','quad','field','nano']
   for(const start of base){
     let fit=createFit(),id=start
     const type=itemFor(fit,id).type
@@ -150,15 +159,15 @@ test('three identical copies advance exactly one level for all models, never pas
 
 test('stock and socket merges spend exactly the indicated copies, preserving other gear',()=>{
   const fit=createFit()
-  Object.assign(fit.inventory,{'laser-0':2,'laser-1':1,'missile-0':1,rail:4})
+  Object.assign(fit.inventory,{'laser-0':2,'laser-1':1,'missile-0':1,gatling:4})
   const before=structuredClone(fit)
   assert.equal(merge(fit,'laser-0'),false)
-  assert.equal(merge(fit,'rail','port'),false)
+  assert.equal(merge(fit,'gatling','port'),false)
   assert.equal(merge(fit,'unknown'),false)
   assert.deepEqual(fit,before)
-  assert.ok(merge(fit,'rail'))
-  assert.equal(fit.inventory.rail,1)
-  assert.equal(fit.inventory['rail-1'],1)
+  assert.ok(merge(fit,'gatling'))
+  assert.equal(fit.inventory.gatling,1)
+  assert.equal(fit.inventory['gatling-1'],1)
   assert.equal(fit.installed.gun,null)
   fit.inventory['laser-0']=5
   for(const key of ['port','starboard','aft'])assert.ok(install(fit,key,'laser-0'))
@@ -225,6 +234,46 @@ test('all upgrade tracks can reach 100, survive a reload and stop charging at th
   }
 })
 
+test('Aegis capacity and recharge have independent prices and persist across merges and reloads',()=>{
+  const p=restoreProfile()
+  p.fit.inventory.aegis=3
+  assert.ok(install(p.fit,'shield','aegis'))
+  const stats=()=>{const s=resolveLoadout(p.fit).shield;return [s.capacity,s.regen,s.delay]}
+  assert.deepEqual(stats(),[150,9,6])
+  assert.ok(upgrade(p,'shield','moduleLevel'))
+  p.fit=reload(p.fit)
+  assert.deepEqual(stats(),[168,9,6])
+  assert.equal(quote(p,'shield','moduleLevel').price,300)
+  assert.equal(quote(p,'shield','regenLevel').price,150)
+  assert.ok(upgrade(p,'shield','regenLevel'))
+  assert.equal(p.credits,0)
+  assert.deepEqual(stats(),[168,9.9,6])
+  assert.ok(merge(p.fit,'aegis','shield'))
+  p.fit=reload(p.fit)
+  assert.deepEqual(stats(),[188,10.89,6])
+  assert.equal(itemFor(p.fit,'aegis-9').regenLevel,2)
+  assert.equal(tune(p.fit,'quad','regenLevel',4),false)
+  assert.equal(upgrade(p,'shield','regenLevel'),false)
+})
+
+test('retired equipment keeps its tiers, quantities, slots and best paid ranks on load',()=>{
+  const saved={
+    installed:{port:'bullet-0',gun:'rail-9',engine:'twin-3',shield:'prism-1'},
+    inventory:{'bullet-0':1,'rail-9':1,'beam-9':2,gatling:1,'octa-3':3,'twin-3':1,
+      quad:1,'aegis-1':2,'prism-1':1,flux:3,'rail-01':9,'flux-0':1,'twin-10':1},
+    upgrades:{rail:{damageLevel:7},gatling:{damageLevel:4},octa:{moduleLevel:6},twin:{moduleLevel:3},
+      prism:{moduleLevel:8},aegis:{moduleLevel:3},flux:{moduleLevel:101}}
+  }
+  const fit=createFit(saved)
+  assert.deepEqual(fit.installed,{...createFit().installed,gun:'gatling-9',engine:'quad-3',shield:'aegis-1'})
+  assert.deepEqual(fit.inventory,{'bullet-0':1,'gatling-9':3,gatling:1,'quad-3':4,quad:1,'aegis-1':3,aegis:3})
+  assert.deepEqual(fit.upgrades,{gatling:{damageLevel:7},quad:{moduleLevel:6},aegis:{moduleLevel:8,regenLevel:8}})
+  assert.deepEqual(reload(fit),fit)
+  assert.ok(merge(fit,'aegis-1','shield'))
+  assert.equal(fit.installed.shield,'aegis-2')
+  assert.equal(itemFor(fit,'aegis-2').regenLevel,8)
+})
+
 test('a merged course weapon stacks its module and run bonuses in combat',()=>{
   const p=restoreProfile()
   p.fit.inventory.gatling=3
@@ -258,12 +307,14 @@ test('old profiles retain fitted gear and paid spares, taking the best module ra
   const installed={port:'laser-0',starboard:'laser-1',aft:'missile-0',gun:'gatling',shield:'flux',engine:'quad',repair:'nano'}
   assert.deepEqual(restoreProfile({fit:{installed,upgrades:{}}}).fit,createFit())
   const fit=restoreProfile({kills:10,fit:{installed,upgrades:{
-    'laser-0':{damageLevel:2,rateLevel:3},'laser-1':{damageLevel:3},'laser-2':{rateLevel:2},quad:{level:2}
+    'laser-0':{damageLevel:2,rateLevel:3},'laser-1':{damageLevel:3},'laser-2':{rateLevel:2},quad:{level:2},
+    flux:{level:3},prism:{level:2}
   }}}).fit
-  assert.deepEqual(fit.installed,installed)
+  assert.deepEqual(fit.installed,{...installed,shield:'aegis'})
   assert.deepEqual(fit.upgrades.laser,{damageLevel:3,rateLevel:3})
+  assert.deepEqual(fit.upgrades.aegis,{moduleLevel:3,regenLevel:3})
   assert.equal(itemFor(fit,'quad').moduleLevel,2)
-  assert.deepEqual(cargo(fit).map(m=>m.id),['laser-2'])
+  assert.deepEqual(cargo(fit).map(m=>m.id),['aegis','laser-2'])
   assert.deepEqual(reload(fit),fit)
 })
 

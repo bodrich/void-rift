@@ -180,7 +180,7 @@ const decimal=n=>n.toLocaleString('ru-RU',{maximumFractionDigits:4})
 function stats(gear){
   switch(gear.type){
     case 'turret':return `${decimal(gear.damage)} урона каждые ${decimal(gear.interval)} с`
-    case 'gun':return `Урон ×${decimal(gear.damageFactor)} · ${gear.heavy?'Тяжёлое':'Лёгкое'} орудие`
+    case 'gun':return `Урон ×${decimal(gear.damageFactor)} · Автоматический огонь`
     case 'shield':return `Щит ${gear.capacity} · Восстановление ${decimal(gear.regen)}/с`
     case 'repair':return `Ремонт ${decimal(gear.regen)}/с · Задержка ${decimal(gear.delay)} с`
     case 'engine':return `Тяга ×${decimal(gear.thrust)} · Скорость ×${decimal(gear.speed)} · Манёвр ×${decimal(gear.handling)}`
@@ -188,7 +188,8 @@ function stats(gear){
 }
 
 function moduleNames(gear){
-  return {damageLevel:'Урон',rateLevel:'Темп огня',moduleLevel:{engine:'Динамика',shield:'Защита',repair:'Ремонт'}[gear.type]}
+  return {damageLevel:'Урон',rateLevel:'Темп огня',regenLevel:'Скорость восстановления',
+    moduleLevel:{engine:'Динамика',shield:'Ёмкость',repair:'Ремонт'}[gear.type]}
 }
 
 function installedGear(p,slot,gear){

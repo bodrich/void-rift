@@ -197,12 +197,12 @@ function addPrimary(b,{kind,color,heavy}){
   }
 }
 
-const banks=item=>bankCount(Math.max(item.level,item.moduleLevel??1))
+const banks=item=>bankCount(Math.max(item.level,item.moduleLevel??1,item.regenLevel??1))
 function generator(b,item,z){
   const {kind,color}=item,level=banks(item)
   const repair=z>-2
   const emit=[color,1]
-  const n=({aegis:6,prism:3,flux:12,nano:8,field:4})[kind]
+  const n=({aegis:6,nano:8,field:4})[kind]
   const r=repair?.336:.42
   b.hub(0,1.007,z,r,.116,titanium,n*2)
   b.hub(0,1.094,z,r*.82,.073,black,n*2)

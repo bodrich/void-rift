@@ -9,13 +9,11 @@ export function itemPower(item){
   if(!item||item.empty)return 0
   switch(item.type){
     case 'turret':return Math.round(12*item.damage/item.interval)
-    // Beams, bursts and EMP have different jobs. Rate their upgrades on
-    // the same scale instead of treating one tick as a whole volley.
     case 'gun':return Math.round(600*item.damageFactor)
     case 'engine':return Math.round(80*(item.thrust+item.speed+item.handling))
-    // Credit recovery after the initial delay, over an 8 s shield break
-    // or a longer 20 s repair window.
-    case 'shield':return Math.round(2*(item.capacity+recovery(item,8)))
+    // Count five seconds of recharge after the Aegis delay. Even the
+    // smallest rate increase then adds at least one whole power point.
+    case 'shield':return Math.round(2*(item.capacity+recovery(item,11)))
     case 'repair':return Math.round(10*recovery(item,20))
   }
 }

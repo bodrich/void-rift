@@ -56,11 +56,9 @@
 .training-gear h3{margin:12px 0 6px}
 .training-gear .unfit{font-size:19px}
 .training-models,.training-levels{display:grid;gap:5px}
-.training-models:has(:nth-child(4)){grid-template-columns:1fr 1fr}
 .training-models button,.training-levels button,.classic,.enemy-count button{
  background:#15294c;border:1px solid #5382b742;color:#d4e3ff}
 .training-models button{padding:12px 16px;text-align:left;font-size:21px}
-.training-models:has(:nth-child(4)) button{padding:6px 10px;font-size:18px}
 .training-models button[aria-pressed=true],.classic[aria-pressed=true]{
  color:white;background:linear-gradient(100deg,#116084,#103059);border-color:#55f5ff7c;box-shadow:inset 3px 0 var(--cyan)}
 .training-levels{grid-template-columns:repeat(10,1fr);gap:4px}
@@ -69,6 +67,7 @@
 .training-module.stat{gap:12px;border:0}
 .training-module.stat input[type=range]{flex:1}
 .training-module span:first-child{width:6em}
+.training-gear:has([data-track="regenLevel"]) .training-module span:first-child{width:8em}
 .training-module .setting-value{width:5.5em;white-space:nowrap;color:var(--cyan)}
 .training-module input:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}
 .training-stats{margin-top:auto;padding-top:10px;border-top:1px solid var(--line)}

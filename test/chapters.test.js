@@ -33,7 +33,7 @@ test('only enemies use the new split, and only damage beyond their shield reache
   const b=new ChapterBattle(fresh()),e=b.enemies[0]
   assert.deepEqual(stats(b.player),[180,180,0,0])
   const equipped=new ChapterBattle({...fresh(),fit:fullFit()})
-  assert.deepEqual(stats(equipped.player),[180,180,100,100])
+  assert.deepEqual(stats(equipped.player),[180,180,150,150])
   assert.deepEqual(stats(e),[42,42,168,168])
   const hit=damage=>b.damage(e,{kind:'pulse',x:e.x,z:e.z,damage,friend:true})
   hit(166)

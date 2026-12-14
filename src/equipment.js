@@ -19,40 +19,15 @@ const turrets=[
   ['bullet','Пулемётная',4,.12,30,'Бьёт по броне частыми очередями и сама берёт упреждение.'],
   ['missile','Ракетная',36,1.45,10,'Ракета по широкой дуге летит к врагу под прицелом. Если прицел пуст, выбирает ближайшего врага.']
 ]
-const guns=[
-  ['gatling','Автопушка','S',false,'Длинная очередь перегревает стволы. Стреляй с упреждением и делай паузы.'],
-  ['flak','Флэк','M',false,'Широкий веер шрапнели. Держись ближе к цели, чтобы в неё попало больше осколков.'],
-  ['rail','Рельсотрон','L',true,'После короткой зарядки пробивает корабли на одной линии. Доверни нос к цели.'],
-  ['grenade','Гранатомёт','L',true,'Медленный снаряд с осколочным зарядом. Целься в центр группы кораблей.'],
-  ['pulse','Импульсный лазер','S',false,'Быстрые сгустки энергии пробивают щит. На средней дистанции упреждение минимально.'],
-  ['beam','Лучевой лазер','M',false,'Чем дольше луч бьёт по одной цели, тем выше урон. Следи за энергией.'],
-  ['plasma','Плазменная пушка','L',true,'Медленный сгусток плазмы прожигает щит и броню. Сократи дистанцию перед залпом.'],
-  ['emp','ЭМИ-пушка','M',true,'Гасит щиты, замедляет цель и ненадолго отключает системы. Почти не вредит корпусу.'],
-  ['salvo','Блок НУРС','L',true,'Залп неуправляемых ракет по курсу. Зайди с борта, чтобы накрыть цель всей серией.'],
-  ['swarm','Микроракеты','M',true,'Зажми клавишу и держи цель перед носом до захвата. Ракеты сами пойдут за ней.'],
-  ['cutter','Плазменный резак','S',false,'Плотный поток плазмы прямо перед носом. Подойди вплотную и удерживай огонь.']
-]
+export const AEGIS_CAPACITY=150
 const models=[
   ...turrets.map(([kind,label,damage,interval,speed,description])=>({
     type:'turret',kind,name:label+' турель',size:'L',damage,interval,speed,description
   })),
-  ...guns.map(([kind,name,size,heavy,description])=>({
-    type:'gun',kind,name,size,heavy,description,color:heavy?0xffab61:0x7be7ff
-  })),
-  ...[
-    ['flux','Поток',100,13,4.2,0x6fe5ff],
-    ['aegis','Эгида',150,9,6,0xffb768],
-    ['prism','Призма',74,22,2.6,0xbba0ff]
-  ].map(([kind,name,capacity,regen,delay,color])=>({
-    type:'shield',kind,name,size:'L',capacity,regen,delay,color
-  })),
-  ...[
-    ['twin','Вектор',2,1.18,1.12,.84,0xffb06a],
-    ['quad','Контур',4,1,1,1,0x68dfff],
-    ['octa','Орбита',8,.92,.91,1.32,0xb398ff]
-  ].map(([kind,name,nozzles,thrust,speed,handling,color])=>({
-    type:'engine',kind,name,size:'M',nozzles,thrust,speed,handling,color
-  })),
+  {type:'gun',kind:'gatling',name:'Автопушка',size:'S',heavy:false,color:0x7be7ff,
+    description:'Длинная очередь перегревает стволы. Стреляй с упреждением и делай паузы.'},
+  {type:'shield',kind:'aegis',name:'Эгида',size:'L',capacity:AEGIS_CAPACITY,regen:9,delay:6,color:0xffb768},
+  {type:'engine',kind:'quad',name:'Контур',size:'M',nozzles:4,thrust:1,speed:1,handling:1,color:0x68dfff},
   ...[
     ['nano','Нанорой',1,8,0x8dfbd9],
     ['field','Верфь',2.5,13,0x6fc3ff]
@@ -60,12 +35,13 @@ const models=[
     type:'repair',kind,name,size:'L',regen,delay,color
   }))
 ]
+const modelByKind=new Map(models.map(model=>[model.kind,model]))
 // Keep the original IDs for legacy turrets and level I equipment.
 const stackId=(model,rank)=>model.type==='turret'||rank?model.kind+'-'+rank:model.kind
 function modelFor(id){
   if(typeof id!=='string')return
   const [kind,suffix]=id.split('-')
-  const model=models.find(m=>m.kind===kind)
+  const model=modelByKind.get(kind)
   const rank=Number(suffix??0)
   if(!model||!LEVELS[rank]||id!==stackId(model,rank))return
   return {...model,id,name:model.name+' '+LEVELS[rank],level:rank+1,color:model.color??colors[rank]}
@@ -82,6 +58,7 @@ export function fits(slot,item){
 
 export function tracks(item){
   if(item.type==='turret')return ['damageLevel','rateLevel']
+  if(item.type==='shield')return ['moduleLevel','regenLevel']
   return item.type==='gun'?['damageLevel']:['moduleLevel']
 }
 
@@ -106,28 +83,46 @@ export function trainingFit(fit){
   return {installed:{...fit.installed},upgrades:structuredClone(fit.upgrades),inventory}
 }
 
+// Translate retired models only at the save boundary. Preserve the level
+// suffix verbatim so malformed IDs still fail the regular modelFor checks.
+const replacements={
+  flak:'gatling',rail:'gatling',grenade:'gatling',pulse:'gatling',beam:'gatling',
+  plasma:'gatling',emp:'gatling',salvo:'gatling',swarm:'gatling',cutter:'gatling',
+  flux:'aegis',prism:'aegis',twin:'quad',octa:'quad'
+}
+const savedKind=kind=>Object.hasOwn(replacements,kind)?replacements[kind]:kind
+const savedId=id=>typeof id==='string'?id.replace(/^[^-]+/,savedKind):null
+
+// Older shields had one paid upgrade for both stats. New purchases always
+// store both ranks, even when one is still at its initial level.
+function ranksFor(fit,item){
+  return fit.upgrades[item.kind]??=item.type==='shield'?{moduleLevel:1,regenLevel:1}:{}
+}
+
 function legacyFit(saved,played){
   const old=['laser-0','laser-1','missile-0','gatling','flux','quad','nano']
   const ids=SLOTS.map(s=>saved.installed?.[s.key])
   const fit=starter()
-  if(new Set(ids).size!==ids.length||!ids.every((id,i)=>fits(SLOTS[i],modelFor(id))))return fit
+  const owned=new Set(ids)
+  if(owned.size!==ids.length||!ids.every((id,i)=>fits(SLOTS[i],modelFor(savedId(id)))))return fit
   if(!played&&ids.every((id,i)=>id===old[i])&&!Object.keys(saved.upgrades??{}).length)return fit
   // Keep the old loadout and paid spares, taking the best rank on each track.
   fit.inventory={}
-  SLOTS.forEach((s,i)=>{
-    fit.installed[s.key]=ids[i]
-    fit.inventory[ids[i]]=1
-  })
+  SLOTS.forEach((s,i)=>fit.installed[s.key]=savedId(ids[i]))
   for(const [id,record] of Object.entries(saved.upgrades??{})){
-    const item=modelFor(id)
+    const item=modelFor(savedId(id))
     if(!item||item.type==='gun')continue
     for(const key of tracks(item)){
-      const rank=record?.[key==='moduleLevel'?'level':key]
+      const rank=record?.[item.type==='turret'?key:'level']
       if(!validModule(rank))continue
-      fit.inventory[id]=1
-      const shared=fit.upgrades[item.kind]??={}
+      owned.add(id)
+      const shared=ranksFor(fit,item)
       shared[key]=Math.max(shared[key]??1,rank)
     }
+  }
+  for(const id of owned){
+    const key=savedId(id)
+    fit.inventory[key]=(fit.inventory[key]??0)+1
   }
   return fit
 }
@@ -136,11 +131,13 @@ export function createFit(saved,played=false){
   if(!saved)return starter()
   if(!Object.hasOwn(saved,'inventory'))return legacyFit(saved,played)
   const fit={installed:{},inventory:{},upgrades:{}}
-  for(const [id,count] of Object.entries(saved.inventory??{})){
-    if(Number.isSafeInteger(count)&&count>0&&modelFor(id))fit.inventory[id]=count
+  for(const [oldId,count] of Object.entries(saved.inventory??{})){
+    const id=savedId(oldId)
+    if(!Number.isSafeInteger(count)||count<=0||!modelFor(id))continue
+    fit.inventory[id]=Math.min(Number.MAX_SAFE_INTEGER,(fit.inventory[id]??0)+count)
   }
   for(const slot of SLOTS){
-    const id=saved.installed?.[slot.key]
+    const id=savedId(saved.installed?.[slot.key])
     fit.installed[slot.key]=null
     if(id)install(fit,slot.key,id)
   }
@@ -152,10 +149,14 @@ export function createFit(saved,played=false){
     fit.inventory[id]??=1
     fit.installed[slot.key]=id
   }
-  for(const item of models){
-    const record=saved.upgrades?.[item.kind]
-    if(record)for(const key of tracks(item)){
-      if(validModule(record[key]))(fit.upgrades[item.kind]??={})[key]=record[key]
+  for(const [kind,record] of Object.entries(saved.upgrades??{})){
+    const item=modelByKind.get(savedKind(kind))
+    if(!item||!record)continue
+    for(const key of tracks(item)){
+      const rank=key==='regenLevel'&&record[key]===undefined?record.moduleLevel:record[key]
+      if(!validModule(rank))continue
+      const shared=ranksFor(fit,item)
+      shared[key]=Math.max(shared[key]??1,rank)
     }
   }
   return fit
@@ -164,8 +165,7 @@ export function createFit(saved,played=false){
 export function tune(fit,id,key,value){
   const item=modelFor(id)
   if(!item||!fit.inventory[id]||!tracks(item).includes(key)||!validModule(value))return false
-  const shared=fit.upgrades[item.kind]??={}
-  shared[key]=value
+  ranksFor(fit,item)[key]=value
   return true
 }
 
@@ -198,8 +198,8 @@ function drop(fit,pool,random){
 
 // A pilot can bring a second turret home before the first chapter clear.
 export const BOSS_LOOT={
-  3:{type:'turret',label:'Турель'},6:{type:'shield',label:'Щит'},
-  9:{type:'gun',label:'Курсовое орудие'},12:{type:'repair',label:'Авторемонт'}
+  3:{type:'turret',label:'Турель'},6:{type:'shield',label:'Щит «Эгида»'},
+  9:{type:'gun',label:'Автопушка'},12:{type:'repair',label:'Авторемонт'}
 }
 export function bossLoot(fit,wave,random){
   const type=BOSS_LOOT[wave]?.type
@@ -265,7 +265,8 @@ export function itemFor(fit,id){
       break
     case 'shield':
       item.capacity=Math.round(item.capacity*(1+.12*rank)*(1+.12*mod))
-      item.regen=round(item.regen*(1+.1*rank)*(1+.1*mod))
+      item.regen=round(item.regen*(1+.1*rank)*(1+.1*moduleSteps(item.regenLevel)))
+      item.description=`Щит начинает восстанавливаться через ${item.delay} с после последнего попадания.`
       break
     case 'engine':
       for(const key of ['thrust','speed','handling'])item[key]=round(item[key]*(1+.07*rank)*(1+.07*mod))

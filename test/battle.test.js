@@ -1,8 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {Battle,BOOST,SHIELD,HULL,RADIUS,WAVES,ROCKS,covers,resolve,turn} from '../src/battle.js'
-import {fullFit,fullLoadout} from './loadout.js'
-import {install,resolveLoadout} from '../src/equipment.js'
+import {fullLoadout,testPrimary} from './loadout.js'
 
 const run=(game,seconds,keys={},rate=120)=>{
   for(let i=0;i<Math.round(seconds*rate);i++)game.step(1/rate,keys)
@@ -89,9 +88,8 @@ test('solid asteroids stop projectiles on the shared flight plane',()=>{
 })
 
 test('all three turrets fire while the railgun charges, even with a forward aim',()=>{
-  const fit=fullFit(['rail'])
-  install(fit,'gun','rail')
-  const g=new Battle(undefined,true,resolveLoadout(fit)),p=g.player
+  const g=free(),p=g.player
+  testPrimary(p,'rail')
   const aim={ax:Math.sin(p.angle)*18,az:Math.cos(p.angle)*18,primary:true,fire:true}
   run(g,.14,aim)
   assert.equal(g.shots.filter(s=>s.kind==='pulse').length,2)
@@ -120,10 +118,10 @@ test('plasma splash destroys nearby frigates exactly once',()=>{
 test('shield absorbs damage and recharges, hull damage persists',()=>{
   const g=free(),p=g.player
   g.damage(p,{x:0,z:6,damage:SHIELD+25})
-  run(g,4)
+  run(g,5.9)
   assert.equal(p.shield,0)
-  run(g,2)
-  assert.ok(p.shield>20)
+  run(g,1.1)
+  assert.ok(p.shield>=9&&p.shield<9.1)
   assert.equal(p.hp,HULL-25)
 })
 test('free flight never spawns waves and does not auto-complete',()=>{
@@ -144,9 +142,7 @@ test('inactive player loses and terminal states freeze simulation',()=>{
 })
 test('strafing and prioritising nearby attackers can clear the expanded waves',t=>{
   t.mock.method(Math,'random',()=>.5)
-  const fit=fullFit(['prism'])
-  assert.ok(install(fit,'shield','prism'))
-  const g=new Battle(undefined,false,resolveLoadout(fit))
+  const g=new Battle(undefined,false,fullLoadout())
   assert.deepEqual(WAVES.map(w=>w.length),[12,14,15])
   assert.deepEqual([g.enemies[0].hp,g.enemies[0].shield],[48,194])
   const score=e=>Math.hypot(e.x-g.player.x,e.z-g.player.z)+3*e.gun+.009*(e.hp+e.shield)
