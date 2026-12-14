@@ -164,7 +164,7 @@ export function drawContacts(c,view,game,cursor,aim,dial){
   visible.sort((a,b)=>Number(b.focus)-Number(a.focus))
   c.save()
   c.letterSpacing='.6px'
-  c.font='500 '+font+'px "VR Shift", sans-serif'
+  c.font='650 '+font+'px "Golos Text Variable", sans-serif'
   c.textAlign='center'
   for(const contact of visible){
     const {e,b,focus,locking}=contact
@@ -183,8 +183,11 @@ export function drawContacts(c,view,game,cursor,aim,dial){
     const action=watch?.offer&&watch.offer.id===e.id?'ПРОХОД':t?.aid?'ПОДДЕРЖКА':g?.state==='chase'&&t?.retreat?'ОТСТУПАЕТ':watch?.rally?'›‹ СБОР':''
     const reward=t?t.base+(leader?' + '+t.base/2:'')+' CR':''
     const order=leader?[leader.order,leader.hint,watch?.order?'Выполняется':watch?.ordered?'Использован':'Готов'].join(' · '):''
-    const info=e.name?[type,'Опыт +'+e.xp,equipmentText(e)]:[e.group+' / '+roleNames[e.role],reward,order||equipmentText(e)]
-    const details=focus&&e.classId?info.filter(Boolean).join(' · '):''
+    let details=''
+    if(focus&&e.classId){
+      const info=e.name?[type,game.room===game.waveCount?'':'Опыт +'+e.xp,equipmentText(e)]:[e.group+' / '+roleNames[e.role],reward,order||equipmentText(e)]
+      details=info.filter(Boolean).join(' · ')
+    }
     if(e.boss&&!focus&&!locking&&!e.disabled)continue
     const label=e.disabled>0?'ЭМИ '+e.disabled.toFixed(1)+' С':[leader?'⌃⌃ '+leader.name:focus||heavy?e.name?.toUpperCase()??type:'',action].filter(Boolean).join(' · ')
     const labelHeight=label?font+6:0

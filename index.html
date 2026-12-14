@@ -52,6 +52,11 @@
 <symbol id="controls" viewBox="0 0 24 24"><path d="M2 5.5h20v13H2Zm3 4h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1M5 12.5h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1M8 15.5h8"/></symbol>
 <symbol id="locked" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></symbol>
 <symbol id="chevron" viewBox="0 0 40 56"><path d="M5 3h10l20 25-20 25H5l19-25Z" fill="currentColor" stroke="none"/></symbol>
+<symbol id="slot-turret" viewBox="0 0 32 32"><path d="M3 27h26M6 23v-8l6-5h8l6 5v8ZM13 10V4m6 6V4M6 19h20"/><path fill="currentColor" d="M14 14h4v1h-4Z"/></symbol>
+<symbol id="slot-gun" viewBox="0 0 32 32"><path d="M9 27h14V16l-4-4V4h-6v8l-4 4ZM16 19v8M4 19v4m24-4v4M13 8h6"/></symbol>
+<symbol id="slot-shield" viewBox="0 0 32 32"><path d="M5 7 16 3l11 4v7c0 7-5 12-11 15C10 26 5 21 5 14ZM10 11l6-2 6 2v4c0 3-2 6-6 8"/></symbol>
+<symbol id="slot-engine" viewBox="0 0 32 32"><path d="m6 18 3-8h14l3 8ZM11 10V5h10v5M10 22v3m6-3v7m6-7v3"/></symbol>
+<symbol id="slot-repair" viewBox="0 0 32 32"><path d="M4 9 16 2l12 7v14l-12 7-12-7ZM16 10v12m-6-6h12"/></symbol>
 <symbol id="goal" viewBox="0 0 24 24"><path d="M12 2 22 12 12 22 2 12Z"/><path d="m12 8 4 4-4 4-4-4Z" fill="currentColor" stroke="none"/></symbol>
 <symbol id="launch" viewBox="0 0 24 24"><path d="M3 1 22 12 3 23 8 12Z" fill="currentColor" stroke="none"/></symbol>
 <symbol id="cross" viewBox="0 0 24 24"><path d="m5 5 14 14m0-14L5 19"/></symbol>
@@ -61,10 +66,9 @@
 
   <main id="universe"><div id="space"></div></main>
   <div id="frame"><section id="home" aria-label="Главное меню">
-    <h1 aria-label="Void Rift" class="logo horizontal">
+    <h1 aria-label="Void Rift" class="logo">
         <span class="letters" data-word="VOID" aria-hidden="true"><span>VOID</span></span>
         <span class="letters rift" data-word="RIFT" aria-hidden="true"><i class="ext"></i><span>RIFT</span></span>
-        <i class="split"></i><i class="spill"></i>
       </h1>
     <div id="desk"></div>
   </section></div>
@@ -101,8 +105,7 @@
       </div>
       <div id="mission">
         <div class="objective">
-          <div><svg class="hud-symbol" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M4 12C-7 26 29 9 20 9"/></svg><span>Атлас</span></div>
-          <div><span id="wave"></span></div>
+          <div><svg class="hud-symbol" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M4 12C-7 26 29 9 20 9"/></svg><span id="wave"></span></div>
           <div><span id="counter"></span></div>
         </div>
         <div id="utilities"></div>

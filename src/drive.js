@@ -9,8 +9,8 @@ const vertexShader=`
   varying vec3 entry,origin;
   varying float span;
   void main(){
-    float pulse=.97+.024*sin(time*13.+phase)+.012*sin(time*7.-phase);
-    span=(1.74+power*6.28)*pulse;
+    float pulse=.97+.033*sin(time*11.+phase)+.017*sin(time*7.-phase);
+    span=(1.52+power*5.84)*pulse;
     entry=vec3(position.xy,position.z*span);
     vec3 offset=cameraPosition-modelMatrix[3].xyz;
     float scale2=dot(modelMatrix[0].xyz,modelMatrix[0].xyz);
@@ -40,20 +40,21 @@ const fragmentShader=`
     vec3 p=entry+ray*stride*(.34+.32*jitter);
     vec3 light=vec3(0.);
     float thrust=smoothstep(.12,1.8,power);
-    float boost=smoothstep(1.72,2.29,power);
+    float boost=smoothstep(1.48,2.10,power);
     float red=step(.6,tint.r)*(1.-step(.6,tint.b));
     float violet=step(.55,tint.r)*step(.8,tint.b);
     float amber=red*step(.39,tint.g);
-    vec3 white=mix(vec3(1.,1.24,1.79),vec3(1.61,1.025,.52),red);
-    vec3 corona=mix(vec3(.094,.044,1.537),vec3(1.16,.029,.27),red);
-    vec3 plasma=mix(vec3(.031,.294,1.632),vec3(1.63,.137,.038),red);
+    vec3 white=mix(vec3(.97,1.55,1.89),vec3(1.82,1.21,.69),red);
+    vec3 corona=mix(vec3(.156,.068,1.307),vec3(1.16,.029,.27),red);
+    vec3 plasma=mix(vec3(.026,.584,1.642),vec3(1.63,.137,.038),red);
     vec3 fringe=mix(vec3(.318,.014,1.19),vec3(.84,.031,.22),red);
-    plasma=mix(plasma,vec3(.48,.117,1.59),violet);
+    white=mix(white,vec3(1.54,1.27,1.97),violet);
+    plasma=mix(plasma,vec3(.64,.28,1.69),violet);
     corona=mix(corona,vec3(.91,.19,1.59),violet);
     plasma=mix(plasma,vec3(1.92,.44,.045),amber);
     corona=mix(corona,vec3(1.25,.238,.019),amber);
     float clock=time*6.7+phase;
-    float cycle=2.69-.55*thrust;
+    float cycle=2.46-.46*thrust-.27*boost;
     for(int i=0;i<26;i++){
       if(i>=steps)break;
       float z=max(p.z,0.);
@@ -63,45 +64,44 @@ const fragmentShader=`
       float noise=texture(field,(uvw+phase)/32.).r-.5;
       float fine=texture(field,(uvw*vec3(2.33,2.33,1.89)+vec3(noise,-noise,clock*.41))/32.).r-.5;
       float turbulence=noise+.49*fine;
-      vec2 curl=sin(vec2(1.47,1.68)*z-clock+vec2(phase,1.6));
-      vec2 q=p.xy+curl*(.004+.126*s*s)+vec2(noise,fine)*(.049+.26*s);
+      vec2 curl=sin(vec2(1.11,1.23)*z-clock+vec2(phase,1.6));
+      vec2 q=p.xy+curl*(.004+.204*s*s)+vec2(noise,fine)*(.046+.32*s);
       float r=length(q);
-      float angle=z*cycle+.28*sin(z*.72+phase-time*2.3)+.074*sin(clock*1.9);
+      float angle=z*cycle*(1.+s*.22)+.27*sin(z*.72+phase-time*2.3)+.074*sin(clock*1.9);
       float cell=.5+.5*cos(angle);
       float pinch=(1.-cell)*(1.-s);
-      float spread=.574-.264*pinch-.276*s+.046*thrust;
-      float d=max(0.,r+turbulence*s*.217)/spread;
-      float falloff=pow(1.-s,1.33);
+      float spread=.635+.126*thrust-.324*pinch-.436*s;
+      float d=max(0.,r+turbulence*s*.312)/spread;
+      float falloff=pow(1.-s,1.54);
       // White-hot convergences, annular shear layers and cooler turbulent
       // edges are integrated separately to preserve fine structure in HDR.
-      float shell=exp(-abs(d-.88)*13.)*(.53+.29*cell+turbulence*.52);
-      float gas=exp(-d*d*1.91)*(.41+.24*thrust+.42*turbulence);
-      float peak=exp(-abs(d-.67)*24.)*(.35+.31*sin(z*10.-clock*4.));
-      float pinchDistance=abs(fract(angle/6.283185)-.5);
-      float diamond=exp(-pinchDistance*6.3-r*r*23.+noise*.46);
-      float core=exp(-d*d*10.)*(.47+.51*boost);
-      float skirt=exp(-r*r*3.89)*max(.0,.068+turbulence*.31)*(.27+s);
-      float filaments=exp(-abs(r-spread*1.19+noise*.18)*16.)*max(0.,.12+fine+noise);
-      float ring=exp(-abs(r-.63)*19.-z*1.59);
-      // Two fine streamers weave around the compression fronts.
-      vec2 braid=vec2(cos(angle-clock),sin(angle-clock))*(spread*.81+.097*turbulence);
-      float wire=exp(-min(length(q-braid),length(q+braid))*21.);
-      vec3 col=white*((core*.97+diamond*2.37)*(.87+.47*thrust)*exp(-s*1.4)+wire*.58);
-      // The compression front belongs to the hot gas. A constant pinch
-      // term used to illuminate the full width of the marching cylinder.
-      col+=plasma*(gas*.64+ring*.37+peak+.19*pinch*exp(-d*d*1.4));
-      col+=corona*(shell+skirt+gas*.23)+fringe*filaments*(.73+.57*boost);
-      float theta=mod(atan(q.y,q.x)+.523599,1.047198)-.523599;
-      vec2 jet=r*vec2(cos(theta),sin(theta))-vec2(.385-.092*z,0.);
-      float injector=exp(-dot(jet,jet)*123.-z*.91)*(.8+fine*.47);
-      col=col*smoothstep(.07,1.19,z)+injector*mix(corona,white,.46)*.54;
+      float shell=exp(-abs(d-.92)*11.)*(.68+.31*cell+turbulence*.68);
+      float gas=exp(-d*d*1.74)*(.52+.24*thrust+.44*turbulence);
+      float skirt=exp(-r*r*2.84)*max(.0,.096+turbulence*.51)*(.29+s);
+      float filaments=exp(-abs(r-spread*1.14+noise*.26)*13.)*max(0.,.17+fine+noise);
+      // The two cones within each shock cell meet in a white-hot knot.
+      float cone=abs(fract(angle/6.283185)-.5);
+      float diamond=exp(-abs(r-cone*.86)*14.-r*2.84+noise*.68);
+      float core=exp(-d*d*6.)*(.56+.34*boost);
+      vec3 col=white*((core+diamond*2.1)*(.58+.47*thrust)*exp(-s*1.34));
+      col+=plasma*(gas*.92+pinch*exp(-d*d*1.4)*.35);
+      col+=corona*(shell+skirt+gas*.16)+fringe*filaments*(.76+.42*boost);
+      if(z<2.2){
+        // Resolve all six streams at the mouth before they coalesce.
+        float theta=mod(atan(q.y,q.x)+.523599,1.047198)-.523599;
+        vec2 jet=r*vec2(cos(theta),sin(theta))-vec2(.385-.107*z,0.);
+        float injector=exp(-dot(jet,jet)*61.-z*1.13)*(.87+fine*.47);
+        float ring=exp(-abs(r-.61)*14.-z*1.83);
+        col*=.43+.57*smoothstep(0.,1.36,z);
+        col+=white*injector*(.82+1.02*thrust)+plasma*ring*.94;
+      }
       float envelope=1.-smoothstep(1.03,1.46,length(p.xy));
       light+=col*envelope*falloff*stride*(.89+turbulence*(.49+.79*s));
       p+=ray*stride;
     }
     // Avoid turning the whole nozzle into white when looking down the jet.
-    float axial=1./(1.+pow(abs(ray.z),4.1)*(4.27+1.18*thrust));
-    gl_FragColor=vec4(light*axial*(.51+.37*thrust)*smoothstep(.0,.54,power)*coverage,0.);
+    float axial=1./(1.+pow(abs(ray.z),5.)*(3.45+1.08*thrust));
+    gl_FragColor=vec4(light*axial*(.52+.46*thrust)*smoothstep(.0,.54,power)*coverage,0.);
   }`
 
 export function exhaust(radius,tint,power=0){

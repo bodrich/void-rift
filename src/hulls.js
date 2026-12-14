@@ -1,7 +1,7 @@
 import {applyPaint} from './fleet-paint.js'
 import {projectHull} from './patrol-project-yard.js'
 import {patrolProjects} from './patrol-profiles.js'
-import {patrolDetails} from './patrol-yard.js'
+import {arenaDetails,patrolDetails} from './patrol-yard.js'
 import * as T from 'three'
 import {splitHull} from './fracture.js'
 import {bakeSurface,rayState} from './rays.js'
@@ -255,10 +255,52 @@ function propulsion(b,kind,engine,fit){
   }
 }
 
+// Continuous bridge canopy. Loft the sill, raked glass and overhanging lip
+// from one footprint so their common edges stay watertight at grazing angles.
+function bridge(b){
+  const side=[[.395,-.383],[.701,-.098],[.766,.261],[.762,.946],[.623,1.324],[.392,1.525]]
+  const path=[...side,...side.map(([x,z])=>[-x,z]).reverse()]
+  const ring=(h,k)=>path.map(([x,z])=>[k*x,h+.058*z,.57+k*(z-.57)])
+  const visor=[0x0c6084,2],glint=[0x24b7ed,1]
+  const sill=ring(1.288,.973),brow=ring(1.544,1.029)
+  b.weld(()=>{
+    b.connect(ring(1.073,.872),ring(1.213,1.008),gunmetal)
+    b.connect(ring(1.213,1.008),ring(1.257,1.013),silver)
+    b.connect(ring(1.257,1.013),sill,black)
+    // Split each face into panes, with a dark frame and a narrow
+    // strip of cabin light at the bottom. No translucent overlay geometry.
+    for(let i=0;i<path.length;i++){
+      const j=(i+1)%path.length
+      const n=Math.ceil(Math.hypot(path[j][0]-path[i][0],path[j][1]-path[i][1])/.29)
+      const at=(t,v)=>sill[i].map((a,k)=>T.MathUtils.lerp(
+        T.MathUtils.lerp(a,sill[j][k],t),T.MathUtils.lerp(brow[i][k],brow[j][k],t),v))
+      const pane=(l,r,lo,hi,m)=>b.surface([at(l,lo),at(r,lo),at(r,hi),at(l,hi)],m)
+      for(let k=0;k<n;k++){
+        const l=(k+.062)/n,r=(k+.938)/n
+        pane(k/n,l,0,1,iron)
+        pane(l,r,0,.088,black)
+        pane(l,r,.088,.194,(i+k)%4===0?visor:glint)
+        pane(l,r,.194,1,visor)
+        pane(r,(k+1)/n,0,1,iron)
+      }
+    }
+    b.connect(brow,ring(1.567,1.076),black)
+    b.connect(ring(1.567,1.076),ring(1.624,1.053),titanium)
+    b.connect(ring(1.624,1.053),ring(1.707,.839),white)
+    b.surface(ring(1.707,.839),steel)
+  })
+  b.shell(0,[[-.143,.261,1.592,1.721],[.564,.382,1.669,1.867],[1.246,.269,1.632,1.819]],pearl)
+  b.hub(0,1.846,.764,.211,.077,gunmetal,12)
+  b.hub(0,1.919,.764,.167,.055,titanium,12)
+  b.hub(0,1.968,.764,.146,.052,glass,12)
+  b.hub(0,2.016,.764,.119,.018,ice,12)
+}
+
 // A long-armoured frigate, with spaced armour and open radiator galleries.
 function frigate(engine){
   const b=new Yard()
-  const chalk=0xd7d4c5, ochre=0xef8514, trim=0x354454, lamp=[0xffde9b,1]
+  const chalk=0xd7d4c5, ochre=0xeb5a0a, trim=0x354454, lamp=[0xffde9b,1]
+  const enamel=0x123451,band=0x082138
   b.shell(0,[[-6.29,.66,-.58,.21],[-5.35,1.04,-.75,.48],[-1.65,1.44,-.84,.59],[2.9,1.53,-.77,.73],[4.53,1.17,-.7,.5],[5,.7,-.5,.42]],iron,.34)
   b.shell(0,[[-6.62,.48,-.43,.1],[-5.72,.84,-.75,.1],[-4.52,1.135,-.98,.08],[-2.22,1.18,-.91,.07]],silver,.43)
   b.shell(0,[[-6.41,.51,-.06,.31],[-5.52,1,-.06,.59],[-4.03,1.09,-.09,.72]],gunmetal,.35)
@@ -287,43 +329,53 @@ function frigate(engine){
       b.box(0,1.03,z,.18,.016,.024,z===-2.22?ice:gold)
     })
   }
-  // Triple-tier command tower, wrap-around bridge and aft launch deck.
-  b.shell(0,[[-.97,.56,.57,.919],[-.19,.794,.51,1.319],[1.48,.748,.62,1.329],[2.06,.608,.58,.99]],trim,.43)
-  b.shell(0,[[-.72,.36,.782,1.08],[.07,.653,.74,1.49],[1.17,.58,.89,1.556],[1.44,.48,1.22,1.4]],pearl,.32)
-  b.shell(0,[[-.187,.47,1.346,1.48],[.18,.717,1.365,1.616],[.86,.706,1.37,1.67]],black)
-  b.shell(0,[[-.244,.41,1.428,1.491],[.17,.733,1.485,1.557],[.841,.728,1.536,1.61]],glass,.14)
-  b.shell(0,[[-.184,.53,1.495,1.54],[.171,.78,1.554,1.723],[.862,.749,1.625,1.768],[1.184,.617,1.476,1.678]],steel,.27)
-  b.shell(0,[[.018,.339,1.556,1.69],[.564,.464,1.629,1.867],[.992,.398,1.609,1.825]],white)
-  b.box(0,1.88,.687,.54,.064,.409,trim)
-  b.box(0,1.929,.779,.12,.077,.127,ice)
-  // The bridge has a dark brow overhanging a glazed forward gallery.
-  b.box(0,1.308,-.259,.912,.146,.178,black)
-  b.box(0,1.401,-.291,1.023,.052,.189,titanium)
-  b.box(0,1.167,-.354,.96,.088,.212,pearl)
-  for(let i=-5;i<=5;i++){
-    b.box(i*.076,1.325,-.351,.058,.059,.024,Math.abs(i)===3?gold:ice)
-    b.box(i*.076,1.465,-.248,.059,.04,.01,i%3?ice:glass)
-  }
-  b.hub(0,1.893,.764,.192,.046,gunmetal,12)
-  b.hub(0,1.929,.764,.139,.092,titanium,10)
-  b.hub(0,2.02,.764,.1,.024,glass,10)
-  for(let i=-1;i<=1;i++) b.box(i*.068,2.057,.764,.031,.03,.222,i===0?ice:steel)
+  b.shell(0,[[-.97,.56,.57,.919],[-.19,.794,.51,1.182],[1.48,.748,.62,1.237],[2.06,.608,.58,.99]],trim,.43)
+  b.shell(0,[[-.72,.36,.782,1.08],[-.31,.511,.74,1.239],[1.44,.48,1.1,1.254],[1.927,.283,.78,1.132]],pearl,.32)
+  bridge(b)
   b.shell(0,[[1.89,1.22,.231,.813],[2.94,1.22,.23,.813],[3.95,1.01,.1,.628]],steel)
   const [aftX,aftY,aftZ]=MOUNTS.player[2]
   b.hub(aftX,.788,aftZ,.52,aftY-.828,black)
   b.hub(aftX,aftY-.094,aftZ,.431,.107,ochre)
   b.shell(0,[[2.91,.484,.493,.891],[3.68,.398,.537,.902],[4.624,.269,.23,.729],[4.96,.229,.21,.336]],pearl)
   for(let i=0;i<5;i++) b.box(0,.919,3.037+i*.137,.648,.04,.078,black)
-  b.box(0,.742,4.016,.455,.103,.493,ochre)
+  // Twin V insignia follows the fall of the stern plate.
+  b.weld(()=>{
+    const mark=(x,z)=>[x,.913-(z-3.68)*.173/.944,z]
+    for(const side of [-1,1])for(const [z,w,h,color] of [[3.79,.24,.21,band],[4.082,.191,.096,ochre]]){
+      const x=w*side
+      b.surface([mark(0,z),mark(x,z+.234),mark(x,z+.234+h),mark(0,z+h)],color)
+    }
+  })
   for(const s of [-1,1]){
     const box=(x,...args)=>b.box(s*x,...args)
     const tube=(x,...args)=>b.tube(s*x,...args)
     const shell=(x,p,...args)=>b.shell(s*x,p.map(([z,w,lo,hi,o=0])=>[z,w,lo,hi,o*s]),...args)
     const plate=(p,...args)=>b.plate(p.map(([x,z])=>[x*s,z]),...args)
+    // Recessed side galleries use the same rake as the hull. The aperture
+    // strips sit between the rails, with an uninterrupted dark backing.
+    const gallery=(x,z,endX,endZ,count)=>b.weld(()=>{
+      const station=(w,lo,hi,offset)=>[[z,w,lo,hi,offset],[endZ,w,lo,hi,offset+endX-x]]
+      shell(x,station(.169,-.234,.274,-.169),black)
+      shell(x,station(.187,.14,.314,-.153),enamel,.39)
+      shell(x,station(.178,-.317,-.131,-.137),gunmetal,.4)
+      const pane=(l,r,h,dy,m)=>{
+        const p=(t,y)=>[s*(x+(m===glass?.006:.012)+(endX-x)*t),y,z+(endZ-z)*t]
+        b.surface([p(l,h),p(r,h),p(r,h+dy),p(l,h+dy)],m)
+      }
+      for(let j=0;j<count;j++){
+        pane((j+.076)/count,(j+.879)/count,.004,.096,glass)
+        pane((j+.117)/count,(j+.827)/count,.039,.037,j%5===1?lamp:j%3?ice:steel)
+        pane((j+.087)/count,(j+.548)/count,-.086,.024,j%4===1?gold:trim)
+      }
+    })
     // Prow clamps, inset running lights, lateral plating.
     tube(.419,-.28,-6.87,-5.994,.033,.064,steel)
     tube(.415,-.29,-6.914,-6.717,.05,.055,ochre)
     b.lamp(s*.456,.079,-6.529,.065)
+    // Chamfered shrouds fair the braking ports into the twin bow castings.
+    shell(.894,[[-6.498,.288,.101,.704],[-6.201,.332,-.237,.762],[-5.29,.347,-.464,.637,.062]],enamel,.35)
+    shell(.846,[[-6.421,.164,.537,.722],[-6.161,.217,.473,.792],[-5.478,.277,.306,.718,.054]],chalk,.37)
+    shell(.864,[[-5.959,.271,.412,.795],[-5.766,.273,.39,.773,.015]],ochre,.36)
     shell(.71,[[-6.326,.061,-.41,.273,-.119],[-5.454,.253,-.583,.521,.21],[-4.806,.259,-.631,.542,.331]],chalk,.36)
     shell(.711,[[-5.926,.161,-.283,.421,.036],[-5.661,.202,-.42,.499,.156]],ochre)
     shell(1.067,[[-4.763,.227,-.62,.568],[-4.53,.322,-.635,.65,.045],[-3.858,.329,-.646,.666,.081]],silver)
@@ -362,22 +414,11 @@ function frigate(engine){
     b.hub(seatX,seatY-.057,seatZ,.471,.044,titanium,28)
     b.hub(seatX,seatY-.031,seatZ,.363,.043,steel,28)
     box(1.37,.663,-2.705,.57,.13,.119,ochre)
-    for(let j=0;j<8;j++){
-      const z=-4.607+j*.194,x=1.36+(z+4.607)*.217
-      box(x,.04,z,.086,.31,.151,black)
-      if(j!==3)box(x+.046,.079,z,.031,.042,.115,j===2?lamp:ice)
-      box(x+.039,-.123,z,.034,.042,.112,steel)
-      box(x+.037,.228,z,.062,.102,.143,j%4?gunmetal:titanium)
-      box(x+.055,.229,z,.046,.036,.091,j%3?glass:lamp)
-    }
-    for(let j=0;j<11;j++){
-      const z=-2.85+j*.369
-      box(1.53,-.423,z,.509,.184,.298,j%3===0?steel:trim)
-      box(1.861,.012,z,.206,.255,.296,black)
-      box(1.982,.02,z,.067,.086,.243,black)
-      for(let i=-1;i<=1;i++)box(2.018,.028,z+i*.073,.022,.046,.052,j%5===0?titanium:(i===1?lamp:ice))
-      box(1.928,-.189,z,.115,.057,.224,j===5?ochre:gunmetal)
-    }
+    gallery(1.479,-4.661,1.679,-3.759,5)
+    gallery(1.814,-3.197,2.028,-2.377,4)
+    gallery(2.028,-2.337,2.062,-.711,7)
+    shell(1.919,[[-3.181,.075,-.313,.078,-.232],[-2.518,.161,-.536,-.227,-.109],[-1.757,.185,-.616,-.312],[-.337,.209,-.506,-.239,.041]],silver,.42)
+    shell(1.979,[[-2.347,.105,-.548,-.216,-.095],[-2.069,.123,-.589,-.263,-.051]],ochre,.4)
     // Open midship engine bay: coolant manifolds, ribs, exposed conduits.
     for(let j=0;j<4;j++){
       const x=1.06+j*.181
@@ -389,26 +430,15 @@ function frigate(engine){
       box(1.345,.727,z,.678,.042,.069,titanium)
       box(1.085,.73,z,.102,.063,.122,ochre)
     }
-    // Tall rear buttresses on the bridge, and a pair of optical masts.
-    shell(.756,[[.873,.091,1.07,1.436],[1.327,.136,.781,1.702,-.064],[1.986,.072,.73,1.319,-.183]],steel)
-    shell(.732,[[1.21,.076,1.048,1.679],[1.379,.103,.951,1.72,-.021],[1.948,.061,.919,1.417,-.114]],white)
-    box(.697,1.524,1.41,.241,.095,.097,ochre)
-    b.hub(.603*s,1.677,1.24,.109,.106,gunmetal,10)
-    b.hub(.603*s,1.767,1.24,.05,.299,titanium,8)
-    box(.604,1.973,1.238,.133,.091,.218,black)
-    box(.604,1.973,1.115,.083,.047,.032,ice)
-    for(let j=0;j<6;j++){
-      box(.723,1.521+j*.007,.241+j*.099,.039,.047,.074,j===2?lamp:ice)
-      box(.592,1.359,.378+j*.103,.242,.143,.052,gunmetal)
-    }
-    box(.424,1.768,.561,.075,.058,.526,iron)
-    for(let j=0;j<4;j++)box(.423,1.808,.421+j*.094,.064,.045,.055,j===3?gold:clad)
+    // Aft buttresses leave the centre of the observation gallery open.
+    shell(.756,[[1.09,.091,1.07,1.373],[1.327,.136,.781,1.702,-.064],[1.986,.072,.73,1.319,-.183]],steel)
+    shell(.732,[[1.251,.076,1.048,1.679],[1.379,.103,.951,1.72,-.021],[1.948,.061,.919,1.417,-.114]],white)
+    shell(.675,[[1.493,.117,1.359,1.669],[1.591,.109,1.314,1.617,-.015]],ochre)
     for(let j=0;j<8;j++){
       box(.922,.912,.248+j*.186,.347,.185,.139,black)
       box(.948,1.016,.251+j*.186,.307,.034,.095,j===5?blue:steel)
-      box(.733,1.577,.189+j*.087,.052,.105,.021,iron)
     }
-    box(.523,1.547,.767,.103,.198,.416,trim)
+    shell(.544,[[.148,.048,1.69,1.743],[.464,.109,1.603,1.812],[.958,.093,1.601,1.842]],gunmetal)
     for(let j=0;j<3;j++){
       const height=.325+.134*((j+(s>0?2:0))%3)
       box(.568,1.612+height*.5,.544+j*.137,.034,height,.034,steel)
@@ -420,12 +450,30 @@ function frigate(engine){
     for(let j=0;j<4;j++) box(1.942,.572,.005+j*.124,.312,.043,.065,iron)
     // Reinforced outboard galleries and armoured main engines.
     shell(2.08,[[-.432,.096,-.453,.163],[.237,.425,-.564,.424],[.815,.618,-.718,.721],[3.836,.79,-.799,.826],[4.556,.706,-.611,.676]],iron)
-    shell(2.111,[[.366,.264,.219,.47],[.998,.658,.062,.821],[1.528,.705,.108,.961]],pearl,.44)
-    shell(2.121,[[1.582,.712,.118,.96],[2.118,.749,.139,.997],[2.612,.77,.123,.998]],white,.46)
-    shell(2.121,[[2.657,.781,.168,1.018],[3.824,.81,.176,.946],[4.282,.723,.26,.841]],silver,.44)
+    // The chevron is part of the cowling itself. Sweep each section back
+    // towards its shoulders so the paint runs around the curved edge.
+    b.weld(()=>{
+      let previous
+      for(const [z,w,h,sweep,m] of [
+        [.366,.264,.47,0],[.867,.591,.779,.178,enamel],
+        [1.044,.666,.854,.216,band],[1.368,.705,.95,.204,chalk],
+        [1.425,.711,.962,.201,band],[1.501,.714,.967,.195,ochre],
+        [1.927,.741,.991,.049,enamel],[2.612,.77,.998,0,enamel]
+      ]){
+        const d=Math.min(.343,w*.471)
+        const half=[[w-d,h,z+sweep],[w,h-d,z+1.68*sweep],[w,.22,z+1.68*sweep],[w-d,.104,z+1.68*sweep]]
+        const section=[[0,h,z],...half,...half.map(([x,y,z])=>[-x,y,z]).reverse()]
+          .map(([x,y,z])=>[s*(2.121+x),y,z])
+        if(previous)b.connect(previous,section,m)
+        else b.surface(section,enamel)
+        previous=section
+      }
+      b.surface(previous,enamel)
+    })
+    shell(2.121,[[2.657,.781,.168,1.018],[3.824,.81,.176,.946],[4.282,.723,.26,.841]],chalk,.44)
     shell(2.121,[[2.763,.797,.278,1.036],[3.123,.812,.291,1.021]],ochre,.459)
-    shell(2.121,[[3.19,.818,.291,1.018],[3.263,.818,.291,1.014]],iron,.441)
-    shell(2.123,[[4.32,.701,.156,.854],[4.591,.62,.232,.788],[4.809,.543,.231,.64]],pearl)
+    shell(2.121,[[3.19,.818,.291,1.018],[3.263,.818,.291,1.014]],band,.441)
+    shell(2.123,[[4.32,.701,.156,.854],[4.591,.62,.232,.788],[4.809,.543,.231,.64]],enamel)
     // Swept radiator roots and external ribs cut a deeper silhouette into
     // the sides of the drive. The black gaps separate the ceramic shield.
     plate([[1.947,-.726],[2.79,.024],[3.435,1.574],[3.25,2.239],[2.404,1.928]],.133,.427,gunmetal)
@@ -449,43 +497,37 @@ function frigate(engine){
       box(3.062,-.099,z,.508,.271,.091,gunmetal)
       box(3.049,.109,z,.398,.153,.057,j===0?ochre:steel)
     }
-    // Thin dorsal cooling vanes beside the main nozzles.
-    shell(2.729,[[2.462,.08,.352,.686],[3.81,.144,.398,1.304,.145],[4.689,.079,.151,1.456,.214],[4.93,.062,.278,1.407,.232]],gunmetal,.33)
-    shell(2.738,[[3.04,.08,.572,.963,.055],[3.876,.139,.805,1.34,.146],[4.663,.09,1.19,1.496,.228],[4.844,.06,1.233,1.447,.248]],silver,.38)
-    shell(2.741,[[3.766,.143,.913,1.295,.131],[3.945,.146,.964,1.377,.157]],ochre)
-    shell(2.96,[[4.129,.133,.612,1.02,-.051],[4.735,.093,.432,.963,.024],[4.941,.054,.426,.704,.051]],black)
+    // Raked cooling vanes flank the drive. Chamfered leading edges frame a
+    // recessed graphite field, with the navigation beacon at the trailing tip.
+    shell(2.781,[[2.369,.068,.368,.727],[3.697,.137,.324,1.363,.105],[4.539,.111,.142,1.474,.173],[4.978,.062,.383,1.396,.206]],enamel,.3)
+    shell(2.808,[[2.397,.073,.637,.756],[3.689,.154,.911,1.395,.097],[4.576,.125,1.068,1.483,.163],[4.911,.096,1.194,1.436,.177]],chalk,.29)
+    shell(2.867,[[3.228,.156,.701,1.194],[3.546,.178,.782,1.359,.026]],ochre,.3)
+    shell(2.874,[[3.599,.177,.796,1.374,.023],[3.677,.178,.811,1.401,.026]],band,.31)
+    shell(3.063,[[3.779,.027,.67,.862,-.044],[4.289,.076,.436,1.088],[4.908,.037,.447,.972,.029]],band,.38)
     for(let j=0;j<4;j++){
-      box(3.039,.738,4.208+j*.122,.11,.281-j*.035,.066,j===2?ochre:titanium)
-      box(2.91,.853+j*.074,3.471+j*.137,.134,.037,.097,iron)
+      shell(3.114,[[4.09+j*.169,.044,.463,.95],[4.179+j*.169,.039,.539,.962]],j===3?ochre:titanium,.44)
     }
     box(2.974,1.453,4.818,.184,.081,.247,black)
     box(2.974,1.442,4.68,.196,.111,.056,titanium)
     b.lamp(s*2.974,1.52,4.818,.139,0xff6909)
     box(2.133,1.007,2.135,.695,.067,.535,trim)
     for(let j=0;j<6;j++)box(2.134,1.047,1.944+j*.078,.556,.051,.035,j===0?ice:steel)
-    for(let j=0;j<4;j++){
-      box(2.457,.874+j*.029,1.097+j*.189,.16,.065,.105,gunmetal)
-      box(1.812,.882+j*.025,1.122+j*.191,.117,.075,.101,j===2?ochre:steel)
-    }
     for(const sign of [-1,1]){
       box(2.132+sign*.399,.988,2.097,.071,.102,.761,titanium)
       box(2.132+sign*.402,1.044,2.361,.059,.037,.143,ochre)
       for(let j=0;j<4;j++)box(2.132+sign*.397,1.047,1.856+j*.1,.038,.02,.061,black)
     }
-    for(let j=0;j<5;j++){
-      box(2.879,.018,1.034+j*.724,.18,.298,.633,trim)
-      box(2.981,.027,1.033+j*.724,.065,.173,.594,black)
-      for(let i=0;i<6;i++){
-        box(3.023,.074,.802+j*.724+i*.094,.032,.053,.068,j%3===1?lamp:i===2?glass:ice)
-        box(3.012,-.029,.802+j*.724+i*.094,.029,.034,.059,i%3?titanium:gold)
-      }
-      box(2.78,-.349,1.042+j*.724,.361,.368,.60,j===2?ochre:silver)
-      box(2.73,.562,1.25+j*.647,.327,.269,.393,steel)
-    }
+    gallery(3.017,1.31,3.054,2.937,8)
+    gallery(3.093,3.59,3.015,4.281,4)
+    shell(2.843,[[1.163,.112,-.478,-.216],[2.253,.218,-.616,-.16],[3.659,.246,-.654,-.126],[4.419,.121,-.461,-.176]],gunmetal)
+    shell(2.859,[[1.426,.171,-.395,-.182],[2.141,.227,-.512,-.168],[3.228,.249,-.509,-.246]],silver)
+    shell(2.875,[[2.309,.238,-.538,-.161],[2.574,.243,-.576,-.184]],ochre)
     shell(2.84,[[1.52,.056,.263,.594],[2.128,.12,.201,.802,.078],[4.097,.157,.234,.728,.172],[4.71,.103,.032,.336,.233]],trim)
     shell(2.84,[[2.05,.081,.684,.797,.08],[3.756,.115,.639,.793,.147],[4.066,.117,.467,.736,.17]],white)
     b.lamp(s*3.094,.328,4.617,.098,s===1?0x1beaff:0xff2b05)
-    for(let j=0;j<9;j++)box(1.271,.86,1.49+j*.274,.158,.194,.173,j===5?blue:trim)
+    shell(1.271,[[1.235,.049,.518,.844],[1.782,.104,.629,.922],[3.412,.083,.538,.875],[4.264,.061,.439,.715]],band)
+    shell(1.271,[[1.657,.045,.815,.922],[1.819,.058,.83,.951],[2.643,.056,.803,.928]],titanium)
+    shell(1.271,[[2.709,.059,.837,.928],[3.392,.042,.773,.902]],blue)
     // The smaller reactor pair is sunk below the dorsal spine.
     tube(.721,-.064,3.266,4.937,.672,.676,iron,20)
     for(let j=0;j<6;j++) tube(.721,-.064,3.87+j*.149,3.963+j*.149,.703,.714,j===4?ochre:steel,20)
@@ -558,22 +600,21 @@ function hostile(heavy,classId) {
     return b.finish()
   }
   const carmine=0x9f3540, bone=0xbfadb5
-  b.shell(0,[[-3,.44,-.32,.18],[-1.28,.96,-.64,.69],[1.7,1.04,-.68,.65],[2.23,.79,-.52,.41]],iron)
+  const core=[[-3,.44,-.32,.18,0],[-1.28,.96,-.64,.69,0],[1.7,1.04,-.68,.65,0],[2.23,.79,-.52,.41,0]]
+  const strips=[core]
+  b.shell(0,core,iron)
   b.shell(0,[[-2.9,.313,.152,.264],[-1.18,.501,.362,.79],[.9,.583,.437,.87]],carmine)
   b.shell(0,[[-2.14,.331,.423,.58],[-1.36,.438,.418,.86],[-1.015,.395,.627,.879]],black)
-  b.shell(0,[[-2.072,.198,.513,.581],[-1.412,.356,.524,.916],[-1.112,.311,.644,.936]],heavy?red:[0xfb4d39,2])
+  b.shell(0,[[-2.072,.198,.513,.581],[-1.412,.356,.524,.916],[-1.112,.311,.644,.936]],heavy?[0xb91739,2]:[0xfb4d39,2])
   b.shell(0,[[-2.034,.087,.573,.617],[-1.454,.116,.85,.954],[-1.092,.093,.861,.969]],gunmetal)
   b.shell(0,[[.285,.33,.701,.905],[1.447,.546,.248,heavy?1.14:.822],[2.217,.475,.117,.722]],gunmetal)
-  b.hub(0,.759,1.01,.338,.209,black,20)
-  b.hub(0,.947,1.01,.305,.058,titanium,20)
-  b.hub(0,.993,1.01,.206,.049,red,20)
-  b.hub(0,1.035,1.01,.107,.03,black,16)
   for(let i=0;i<6;i++)b.box(0,(heavy?1.121:.808)-i*(heavy?.062:.018),1.466+i*.116,.665,.079,.063,i===2?carmine:iron)
   for(const s of [-1,1]) {
     const arm=heavy ? [[-3.38,.46,-.418,.3],[-1.3,.65,-.677,.799],[2.55,.71,-.633,.617]] :
       [[-3.2,.089,-.131,.062,.46*s],[-.4,.375,-.33,.439],[1.53,.52,-.28,.401,-.613*s]]
     b.plate([[.48*s,-1.91],[2.4*s,-1.17],[2.53*s,.47],[1.06*s,1.936],[.44*s,1.878]],.15,.396,steel)
     b.shell(1.822*s,arm,heavy ? steel : carmine)
+    strips.push(arm.map(([z,w,lo,hi,x=0])=>[z,w,lo,hi,x+s*1.822]))
     b.shell(1.822*s,arm.map(([z,w,bt,t,x])=>[z+.083,w*.61,t*.84,t+.088,x]),heavy?carmine:bone)
     b.box(.857*s,.46,.31,.22,.315,1.658,black)
     b.box(.857*s,.623,.31,.148,.041,1.529,red)
@@ -583,7 +624,7 @@ function hostile(heavy,classId) {
       for(let j=0;j<5;j++) b.box(1.814*s,.89-j*.012,-.79+j*.518,.624,.111,.169,j===0 ? red : black)
       b.tube(s*1.83,0,-4,-2,.208,.262,iron)
     }
-    b.lamp((heavy ? 1.822:2.268)*s,.25,-3.195,.199,0xff3344)
+    b.lamp((heavy?1.822:2.268)*s,heavy?.431:.123,heavy?-3.195:-3.038,.116,0xff3344)
   }
   for(const s of [-1,1]){
     const box=(x,...args)=>b.box(x*s,...args)
@@ -648,6 +689,7 @@ function hostile(heavy,classId) {
       b.tube(s*.467,.054,-3.474,-3.368,.042,.047,red,8)
     }
   }
+  arenaDetails(b,heavy,strips,rcsLayout(heavy?'heavy':'scout'))
   propulsion(b,heavy?'heavy':'scout')
   return b.finish()
 }
@@ -678,7 +720,7 @@ function reserveModel(id,fine){
   else{
     const b=new Yard()
     projectHull(b,patrolProjects[id],fine)
-    entry=b.finish(fine?384:192)
+    entry=b.finish(fine?512:192)
     patrolGeometry.set(entry.geo,entry)
     entry.bytes=entry.depth.image.data.byteLength+geometryBytes(entry.geo)
     entry.pins=0
@@ -905,7 +947,7 @@ function makeMesh(model){
         const e=model.engines[i]
         return e?new T.Vector4(e.x,e.y,e.z,e.r):new T.Vector4()
       })},
-      pilotHull:{value:false},bore:{value:Array.from({length:9},()=>new T.Vector4())},
+      pilotHull:{value:false},chapterHull:{value:false},bore:{value:Array.from({length:9},()=>new T.Vector4())},
       pivots:{value:Array.from({length:9},()=>new T.Vector4())},pivotCount:{value:0},
       depth:{value:model.depth},metal:{value:surfaceMap()},...illumination,...rayState,hullStep:{value:model.grid?.userData.step??.056},hullGrid:{value:model.grid??null},scanHull:{value:!!model.grid}}, vertexShader, fragmentShader, side:T.DoubleSide
   })

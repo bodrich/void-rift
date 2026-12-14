@@ -3,9 +3,9 @@ import {compatible} from './modifications.js'
 // IDs identify stacks of identical equipment. Inventory totals include fitted
 // copies, so changing a slot never creates or destroys an item.
 export const SLOTS=[
-  {key:'port',name:'Турель · левая',type:'turret',size:'L',initial:'bullet-0'},
-  {key:'starboard',name:'Турель · правая',type:'turret',size:'L'},
-  {key:'aft',name:'Турель · корма',type:'turret',size:'L'},
+  {key:'port',name:'Левая турель',type:'turret',size:'L',initial:'bullet-0'},
+  {key:'starboard',name:'Правая турель',type:'turret',size:'L'},
+  {key:'aft',name:'Кормовая турель',type:'turret',size:'L'},
   {key:'gun',name:'Курсовое орудие',type:'gun',size:'L'},
   {key:'shield',name:'Генератор щита',type:'shield',size:'L'},
   {key:'engine',name:'Двигатель',type:'engine',size:'M',initial:'quad'},
@@ -15,9 +15,9 @@ export const LEVELS=['I','II','III','IV','V','VI','VII','VIII','IX','X']
 export const MODULE_MAX=3
 const colors=[0x49ddff,0xb18aff,0xffb552,0x68ffbe,0x70adff,0xef86ff,0xff7752,0xafff6f,0xff599a,0xffeb93]
 const turrets=[
-  ['laser','Лазерная',7,.23,41,'Высокая скорость импульсов. Снимает щиты и точно бьёт по открытым узлам.'],
-  ['bullet','Пулемётная',4,.12,30,'Частые очереди по броне. При стрельбе на дистанции башня берёт упреждение.'],
-  ['missile','Ракетная',36,1.45,10,'Ракета наследует скорость фрегата. Двигатель разгоняет её и корректирует курс.']
+  ['laser','Лазерная',7,.23,41,'Быстрые импульсы снимают щиты и точно бьют по открытым узлам.'],
+  ['bullet','Пулемётная',4,.12,30,'Бьёт по броне частыми очередями и сама берёт упреждение.'],
+  ['missile','Ракетная',36,1.45,10,'Ракета стартует со скоростью фрегата, затем разгоняется и корректирует курс.']
 ]
 const guns=[
   ['gatling','Автопушка','S',false,'Длинная очередь перегревает стволы. Стреляй с упреждением и делай паузы.'],
@@ -25,11 +25,11 @@ const guns=[
   ['rail','Рельсотрон','L',true,'После короткой зарядки пробивает корабли на одной линии. Доверни нос к цели.'],
   ['grenade','Гранатомёт','L',true,'Медленный снаряд с осколочным зарядом. Целься в центр группы кораблей.'],
   ['pulse','Импульсный лазер','S',false,'Быстрые сгустки энергии пробивают щит. На средней дистанции упреждение минимально.'],
-  ['beam','Лучевой лазер','M',false,'Удерживай луч на одной цели, чтобы усилить урон. Следи за запасом энергии.'],
+  ['beam','Лучевой лазер','M',false,'Чем дольше луч бьёт по одной цели, тем выше урон. Следи за энергией.'],
   ['plasma','Плазменная пушка','L',true,'Медленный сгусток плазмы прожигает щит и броню. Сократи дистанцию перед залпом.'],
-  ['emp','ЭМИ-пушка','M',true,'Гасит щиты, замедляет цель и временно отключает её системы. Слабо влияет на корпус.'],
+  ['emp','ЭМИ-пушка','M',true,'Гасит щиты, замедляет цель и ненадолго отключает системы. Почти не вредит корпусу.'],
   ['salvo','Блок НУРС','L',true,'Залп неуправляемых ракет по курсу. Зайди с борта, чтобы накрыть цель всей серией.'],
-  ['swarm','Микроракеты','M',true,'Удерживай клавишу и держи цель перед носом до захвата. Ракеты довернут за ней.'],
+  ['swarm','Микроракеты','M',true,'Зажми клавишу и держи цель перед носом до захвата. Ракеты сами пойдут за ней.'],
   ['cutter','Плазменный резак','S',false,'Плотный поток плазмы прямо перед носом. Подойди вплотную и удерживай огонь.']
 ]
 const models=[
@@ -196,8 +196,13 @@ function drop(fit,pool,random){
   return modelFor(id)
 }
 
+// A pilot can bring a second turret home before the first chapter clear.
+export const BOSS_LOOT={
+  10:{type:'turret',label:'Турель'},20:{type:'shield',label:'Щит'},
+  30:{type:'gun',label:'Курсовое орудие'},40:{type:'repair',label:'Авторемонт'}
+}
 export function bossLoot(fit,wave,random){
-  const type={10:'turret',30:'shield'}[wave]
+  const type=BOSS_LOOT[wave]?.type
   if(type)return drop(fit,models.filter(m=>m.type===type),random)
 }
 

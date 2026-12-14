@@ -83,7 +83,10 @@ export const photometry=`
           shafts+=smoothstep(220.,823.,s)*(.99-.63*t);
         }
         float local=smoothstep(12.,119.,z);
-        shafts=shafts*.046*exp(-r*5.7)*open*(.25+.75*local)*(1.-smoothstep(.49,.64,r));
+        // Weight the clear path twice. A nearby rock cuts a distinct wedge
+        // out of the scattered light, even before it actually eclipses the star.
+        float path=shafts*.046;
+        shafts=path*path*exp(-r*4.9)*open*(.13+.87*local)*(1.-smoothstep(.49,.64,r));
       }
     }
     gl_FragColor=vec4(ao,open*star.z,shafts*star.z,1.);
@@ -91,7 +94,7 @@ export const photometry=`
 
 export const lens=`
   uniform vec3 star;
-  uniform float warmth;
+  uniform float warmth,region;
   uniform vec2 solarDisc;
   uniform sampler2D transmission;
   uniform sampler2D incident;
@@ -114,8 +117,8 @@ export const lens=`
     vec2 axis=vec2(1.,0.);
     vec3 sum=center;
     float mass=1.;
-    for(int i=0;i<24;i++){
-      vec2 delta=axis*sqrt((float(i)+1.)/24.)*radius;
+    for(int i=0;i<12;i++){
+      vec2 delta=axis*sqrt((float(i)+1.)/12.)*radius;
       vec2 tap=uv+delta*vec2(pixel.x/pixel.y,1.);
       float weight=smoothstep(.51,.88,depthAt(tap)/z);
       sum+=texture2D(frame,tap).rgb*weight;
@@ -140,13 +143,21 @@ export const lens=`
     float mesh=pow(abs(cos(theta*3.+.56)),112.)+.29*pow(abs(cos(theta*6.-.42)),76.);
     float rays=mesh*(.35+.65*exp(-abs(r-.038)*26.));
     float scattering=.0084/(r+.0078)*exp(-r*5.6);
-    float bow=exp(-abs(q.y+.004*q.x)*366.-abs(q.x)*10.);
+    float bow=exp(-abs(q.y)*296.-abs(q.x)*7.8);
     vec3 hot=mix(vec3(1.,.778,.55),vec3(1.,.633,.243),warmth);
     vec3 veil=mix(vec3(.37,.473,.819),vec3(.96,.353,.084),warmth);
+    if(region<-.5){hot=vec3(.64,.91,1.);veil=vec3(.162,.817,1.);}
+    if(region>.5){hot=vec3(1.,.526,.248);veil=vec3(1.,.207,.083);}
     vec3 c=hot*scattering*(.78+rays*.67);
-    c+=veil*bow*.335;
+    // A narrow horizontal reflection inside the lens changes width and
+    // intensity with the visible area of the disc. Integrate its subpixel
+    // vertical profile so a moving highlight doesn't flicker.
+    float width=.00145+.0013*aperture.r;
+    float sigma=width+pixel.y*.58/scale;
+    float line=exp(-q.y*q.y/(sigma*sigma)-abs(q.x)*3.96)*width/sigma;
+    float fringe=exp(-abs(abs(q.y)-.007)*491.-abs(q.x)*6.);
+    c+=veil*(bow*.43+line*.345+fringe*.116);
     c+=hot*exp(-r*r*82.)*.182+veil*exp(-r*r*9.)*.092;
-    float axis=length(src);
     vec2 c1=screen+src*.543,c2=screen-src*.47;
     float r1=length(c1);
     float iris=pow(abs(cos(atan(c1.y,c1.x)*4.)),.65);
@@ -158,7 +169,7 @@ export const lens=`
     vec2 parallel=screen+src*1.24;
     c+=vec3(.49,.131,.072)*exp(-dot(parallel,parallel)*44.)*.083;
     c*=scatter.x*scale;
-    return c+hot*.152*scatter.y;
+    return c+hot*.248*scatter.y;
   }
   // Reproject static geometry between frames. Only blur the background.
   // A foreground depth check keeps the hull silhouette and instruments crisp.

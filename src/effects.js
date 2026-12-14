@@ -314,7 +314,7 @@ export class Effects {
       c.restore()
     }
     if(!game.sector&&Math.hypot(p.x,p.z)>RADIUS-6){
-      c.fillStyle='#ffbc67';c.font='500 12px "VR Shift"';c.textAlign='center'
+      c.fillStyle='#ffbc67';c.font='650 13px "Golos Text Variable", sans-serif';c.textAlign='center'
       c.fillText('ГРАНИЦА СЕКТОРА',w*.5,h*.13)
     }
     const aim=this.view.pick||this.view.aim(cursor,p)
@@ -340,7 +340,7 @@ export class Effects {
       if(part){
         const label={turret:'ТУРЕЛЬ',engine:'ДВИГАТЕЛЬ',rcs:'МАНЕВРОВЫЙ'}[part.type]
         const ratio=part.hp/part.max
-        c.font='500 11px "VR Shift"';c.textAlign='left'
+        c.font='650 12px "Golos Text Variable", sans-serif';c.textAlign='left'
         const text=label+' '+Math.ceil(ratio*100)+'%'
         const width=c.measureText(text).width
         const left=x+width+38<w?x+24:x-width-24

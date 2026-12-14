@@ -52,7 +52,7 @@ export function mountCarousel(root,selected,onSelect){
     skipClick=false
     const button=e.target.closest('button')
     if(button&&!button.matches('.planet,.idship'))return
-    // The 1920px menu scales down on phones. Keep a swipe longer than a tap.
+    // Keep a swipe longer than a tap on small screens.
     const pitch=Math.max(112,track.getBoundingClientRect().width/3)
     drag={id:e.pointerId,x:e.clientX,y:e.clientY,pitch}
     const target=button??root
@@ -88,6 +88,7 @@ export function mountCarousel(root,selected,onSelect){
   },{capture:true,signal})
   root.querySelector('.campaign.summary').addEventListener('wheel',e=>{
     if(e.ctrlKey||e.metaKey)return
+    if(root.classList.contains('compact')&&root.scrollHeight>root.clientHeight&&Math.abs(e.deltaY)>=Math.abs(e.deltaX))return
     const amount=Math.abs(e.deltaX)>Math.abs(e.deltaY)?e.deltaX:e.deltaY
     if(!amount)return
     // Allow sustained scrolling while filtering tiny trackpad movements.

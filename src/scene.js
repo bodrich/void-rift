@@ -5,8 +5,8 @@ import {titleDocks} from './yard.js'
 import * as T from 'three'
 import {Resolution} from './resolution.js'
 import {belt} from './belt.js'
+import {motes} from './motes.js'
 import {ship,syncMounts,syncDamage,poseMount} from './hulls.js'
-import {companionDrone,flyDrone} from './drone.js'
 import {Optics} from './optics.js'
 import {rayState} from './rays.js'
 import {exhaust,driveOrigin} from './drive.js'
@@ -103,18 +103,6 @@ function jets(hull,power,t,fade=1,glow=power) {
     }
   }
 }
-function stars(){
-  const coords=[],col=[]
-  for(let i=0;i<1800;i++){
-    coords.push(Math.random()*130-65,Math.random()*38-23,Math.random()*110-55)
-    const b=(Math.random()**4)*.8+.14
-    col.push(.6*b,.78*b,b)
-  }
-  const geo=new T.BufferGeometry()
-  geo.setAttribute('position',new T.Float32BufferAttribute(coords,3))
-  geo.setAttribute('color',new T.Float32BufferAttribute(col,3))
-  return new T.Points(geo,new T.PointsMaterial({size:1.44,vertexColors:true,blending:T.AdditiveBlending,transparent:true,opacity:.48,depthWrite:false}))
-}
 export class View {
   motionPreference=matchMedia('(prefers-reduced-motion: reduce)')
   reducedMotion=this.motionPreference.matches
@@ -136,15 +124,13 @@ export class View {
   bubble=shield(true,this.optics)
   hero=ship('player')
   trails=new Plumes(this.hero.userData.engines)
-  dust=stars()
+  dust=motes(Math.random,1800)
   pointer={x:0,y:0}
   enemies=new Map()
   ring=berthRing()
 
   pool={scout:[],heavy:[]}
   glow=glowTexture()
-  drone=companionDrone(this.glow)
-  droneTime=0
   backdrop=titleDocks(this.glow)
   fire=new Ordnance(this.glow)
   bg=document.querySelector('#space')
@@ -161,7 +147,7 @@ export class View {
     this.renderer.domElement.id='flight'
     this.renderer.setClearColor(0x000000,0)
     document.querySelector('#universe').append(this.renderer.domElement)
-    this.scene.add(this.ring,this.backdrop,this.hero,this.drone,this.dust,this.bubble,this.fire,this.trails)
+    this.scene.add(this.ring,this.backdrop,this.hero,this.dust,this.bubble,this.fire,this.trails)
     this.fire.useDepth(this.optics)
     lights(this.hero,this.glow)
     this.fire.rockFor=(id,rock)=>this.orbit?.rocks.find(m=>m.position.x===rock?.x&&m.position.z===rock?.z)
@@ -317,6 +303,7 @@ export class View {
     this.center.set(p.x+shake.x,this.towHeight||0,p.z+shake.z).add(this.lead)
     const warp=gate&&!this.reducedMotion?this.warp.frame(gate,p,this.center):null
     this.optics.warp.value=warp?.flash??0
+    this.optics.aperture.value=warp?(1-warp.scale)*.55:0
     const radius=this.range*this.hullScale*Math.max(1,1/c.aspect)*(warp?.scale??1)
     const a=(this.inclination+(warp?.tilt??0))*rad,arm=radius*Math.cos(a)
     const bearing=this.cameraBearing=this.bearing+(warp?.bearing??0)
@@ -406,20 +393,23 @@ export class View {
       return null
     }
     const c=this.camera.clone(),p=game.player
-    const start=this.droneTime
     const target=this.center.clone()
     const finalHeight=2*this.range*this.hullScale*Math.tan(22*rad)
     // Match the orthographic title composition with a long lens, then
     // widen to the combat focal length as the camera cranes above the deck.
     return phase=>{
       const k=phase*phase*(3-2*phase),thrust=Math.sin(phase*Math.PI)
-      const size=T.MathUtils.lerp(h*p.scale/px,finalHeight*Math.max(1,this.h/this.w),k)
+      // Linger alongside the hull as the drives light, then pull back.
+      // The arc, bank and focus pull all settle before control returns.
+      const sweep=thrust*thrust
+      const size=T.MathUtils.lerp(h*p.scale/px,finalHeight*Math.max(1,this.h/this.w),k-.143*sweep)
       c.fov=T.MathUtils.lerp(10,44,k)
       const radius=size/(2*Math.tan(c.fov*rad*.5))
-      const az=T.MathUtils.lerp(elevation,this.inclination,k)*rad
-      const bearing=this.bearing*k
+      const az=(T.MathUtils.lerp(elevation,this.inclination,k)-6.3*sweep)*rad
+      const bearing=this.bearing*k-.24*sweep
       c.position.set(Math.sin(bearing)*Math.cos(az)*radius,Math.sin(az)*radius,Math.cos(bearing)*Math.cos(az)*radius).add(target)
       c.lookAt(target)
+      c.rotateZ(.045*sweep)
       c.setViewOffset(this.w,this.h,-oldPos.x*px*(1-k)*this.w/w,
         -oldPos.z*px*Math.sin(elevation*rad)*(1-k)*this.h/h,this.w,this.h)
       c.updateMatrixWorld()
@@ -428,12 +418,11 @@ export class View {
       hero.rotation.set(oldRot.x*(1-k),oldRot.y+k*delta+this.bearing*(k-1)*k,oldRot.z*(1-k)+delta*thrust*.32,'YXZ')
       hero.scale.setScalar(p.scale)
       jets(hero,1.77*thrust+.72*(1-k)+.14*k,phase)
-      this.droneTime=start+phase
-      flyDrone(this.drone,hero,this.droneTime,p,k)
-      this.bg.style.opacity=1-T.MathUtils.smoothstep(k,0,.38)
-      this.optics.arrival.value=T.MathUtils.smoothstep(k,.13,.798)
+      this.bg.style.opacity=1-T.MathUtils.smoothstep(k,.54,.84)
+      this.optics.arrival.value=T.MathUtils.smoothstep(k,.055,.68)
       rayState.takeoff.value=T.MathUtils.smoothstep(k,.04,.891)
       this.optics.focus.value=radius
+      this.optics.aperture.value=.48*sweep
       this.optics.render(this.scene,c)
     }
   }
@@ -521,7 +510,7 @@ export class View {
     this.drawShip(game,this.hero,p,this.bubble,p,null,submerged?0:1)
     driveOrigin(this.hero,rayState.driveSource.value,rayState.exhaustAxis.value)
     this.updateTraffic(game)
-    this.trails.update(this.hero,p,t)
+    this.trails.update(this.hero,p,t,this.reducedMotion)
     rayState.inSector.value=true
     rayState.takeoff.value=1
     this.fire.reducedMotion=this.reducedMotion
@@ -529,8 +518,6 @@ export class View {
     this.fire.update(game)
     this.passingLight.update(this,game,rayState)
     this.warp.update(game,this,rayState)
-    if(!this.reducedMotion)this.droneTime+=dt
-    flyDrone(this.drone,this.hero,this.droneTime,p)
     this.optics.update(this,p,game.time+game.resultTime)
     this.optics.render(this.scene,this.camera,!game.free&&!document.body.classList.contains('cinematic'))
   }
@@ -549,7 +536,7 @@ export class View {
       if(sky.dataset.system==='cinnabar')light.y=weight
     })
   }
-  menu(t,cursor,loadout,hangar,position=0){
+  menu(t,cursor,loadout,hangar,position=0,compact=null){
     this.previewSky(position)
     this.equip(loadout)
     this.inspect()
@@ -557,7 +544,7 @@ export class View {
     const p=this.pointer
     p.x+=(cursor.x/w-.5-p.x)*.045
     p.y+=(cursor.y/h-.5-p.y)*.045
-    const frame=Math.min(w,h*16/9)
+    const frame=compact?compact.scale*(hangar?1250:960):Math.min(w,h*16/9)
     const px=frame*(hangar?.zoom??1)*(hangar?.size??.0435)
     const elevation=hangar?40:23+p.y*2
     this.setup(px,elevation)
@@ -566,20 +553,19 @@ export class View {
     const [a,b]=this.backdrop.children
     a.position.set(.35*w/px,-.035*h/px,-36)
     b.position.set(-.39*w/px,-.321*h/px,-28)
-    const axis=hangar?0:-.161
-    hero.position.set(axis*frame/px,0,((hangar?-.105:-.077)*frame*9/16/px+.065*Math.sin(t*.81))/this.foreshorten)
+    const axis=hangar||compact?0:-.161
+    const offset=compact?compact.y-h/2:(hangar?-.105:-.077)*frame*9/16
+    hero.position.set(axis*frame/px,0,(offset/px+.065*Math.sin(t*.81))/this.foreshorten)
     hero.scale.setScalar(1)
     hero.rotation.set(.123,hangar?hangar.rotation-1.05:-.863+Math.sin(t*.27)*.021+p.x*.042,.021+.009*Math.cos(t),'YXZ')
     jets(hero,hangar?.28:.72,t)
-    this.droneTime=t
-    if(hangar)this.drone.visible=false
-    else flyDrone(this.drone,hero,t)
     engineLights(hero,this.glow)
     this.ring.visible=!!hangar
     this.ring.rotation.x=-elevation*rad
-    this.ring.position.set(axis*frame/px,-.086*frame*9/16/px-9*this.foreshorten,-9*Math.cos(elevation*rad))
+    this.ring.position.set(axis*frame/px,(compact?offset:-.086*frame*9/16)/px-9*this.foreshorten,-9*Math.cos(elevation*rad))
     this.ring.scale.setScalar((hangar?.195:.234)*frame/px)
-    this.dust.position.set(-p.x*1.85-t%80*.033,0,p.y+t%80*.013)
+    this.dust.material.uniforms.clock.value=t
+    this.dust.position.set(-p.x*1.85,0,p.y)
     this.bg.style.transform='translate('+(-p.x*12)+'px,'+(-p.y*12)+'px) scale(1.022)'
     this.optics.render(this.scene,this.menuCamera)
   }

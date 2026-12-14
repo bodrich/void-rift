@@ -33,7 +33,7 @@ export function flight({controls,audio,cursor,opts,onEnd,onResult,onJump}){
     if(!view.worldGroup)view.prepareWorld()
     game=training?new Battle(event,false,equipment(training),training.count):new ChapterBattle(profile,event,arriving)
     settled=false
-    $('#sector-name').textContent=training?'Тренировка':`Глава ${game.run.chapter+1}　/　Волна ${game.room} из ${ROOMS}`
+    $('#sector-name').textContent=training?'Тренировка':`Глава ${game.run.chapter+1} · ${game.map.name}`
     if(game.flagship){
       const boss=$('#commander')
       boss.classList.toggle('super',game.flagship.superboss)
@@ -43,7 +43,7 @@ export function flight({controls,audio,cursor,opts,onEnd,onResult,onJump}){
     }
     $('#experience').hidden=training
     if(!training)drawExperience()
-    $('.objective span').textContent=training?'Полигон':game.map.name
+    $('#counter').hidden=!!game.free
     $('#combat').hidden=false
     phase=transition?0:1
     departure=view.depart(game,keepCamera)
@@ -61,8 +61,8 @@ export function flight({controls,audio,cursor,opts,onEnd,onResult,onJump}){
       audio.play('gate')
     }else if(arriving)audio.play('emerge')
     else if(training||game.room===1){
-      const aim=turrets.length===1?'ЛКМ · '+turrets[0].name:'ЛКМ · Турели'
-      notice(aim+(armed?'　 Пробел · Курсовое орудие':''),'W / S · Тяга　 A / D · Поворот　 Q / E · Манёвр')
+      notice(armed?'ЛКМ — турели, пробел — курсовое орудие':'Наведи прицел и удерживай ЛКМ',
+        'W / S · Тяга　 A / D · Поворот　 Q / E · Боковая тяга')
     }
   }
 
@@ -79,7 +79,7 @@ export function flight({controls,audio,cursor,opts,onEnd,onResult,onJump}){
     $('#instruments').hidden=$('#effects').hidden=$('#combat').hidden=game.gate?.phase==='exit'
   }
 
-  function notice(title,tip){
+  function notice(title,tip=''){
     const n=$('#notice')
     const small=document.createElement('small')
     small.textContent=tip
@@ -90,9 +90,9 @@ export function flight({controls,audio,cursor,opts,onEnd,onResult,onJump}){
   function event(name,object){
     if(!game)return
     if(name==='clear')notice('Волна отражена',`Следующая волна ${game.wave+1} / ${game.waveCount}`)
-    if(name==='support')notice('Подкрепление','Прибыли корабли сопровождения')
-    if(name==='barrier')notice('Барьер восстановлен',`«${game.leaderName}» снова под щитом`)
-    if(name==='surge')notice('Смена тактики',`«${game.leaderName}» готовит новый залп`)
+    if(name==='support')notice('К противнику прибыло подкрепление')
+    if(name==='barrier')notice(`«${game.leaderName}» снова под щитом`)
+    if(name==='surge')notice(`«${game.leaderName}» готовит новый залп`)
     const combined=name==='explosion'&&view.fire.explode(object)
     if(name==='blast'&&object.surface!=='ship'){
       const scale=Math.min(1,(object.blast??4)/4)

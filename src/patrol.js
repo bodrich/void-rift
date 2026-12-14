@@ -22,11 +22,11 @@ export const roleNames={recon:'Разведчик',courier:'Курьер',guard:
   hauler:'Транспорт',collector:'Сборщик',observer:'Наблюдатель',interceptor:'Перехватчик',
   flank:'Дозорный',flagship:'Флагман'}
 const hardware={gatling:'автопушка',pulse:'импульс',cutter:'резак',flak:'флэк',beam:'луч',
-  plasma:'плазма',laser:'лазер',bullet:'пули',missile:'ракеты'}
+  plasma:'плазма',laser:'лазер',bullet:'пулемёт',missile:'ракеты'}
 export function equipmentText(e){
   const count={}
   for(const key of [...e.guns,...e.turrets.filter(t=>t.hp>0).map(t=>t.model)])count[key]=(count[key]||0)+1
-  return Object.entries(count).map(([key,n])=>(n>1?n+'×':'')+hardware[key]).join(' · ')
+  return Object.entries(count).map(([key,n])=>hardware[key]+(n>1?' ×'+n:'')).join(' · ')
 }
 
 // Direction in the chart is measured clockwise from south (+Z).

@@ -133,6 +133,9 @@ const composite=`
       float z=depthAt(uv);
       float height=flightPlane.x+z*(flightPlane.y+flightPlane.z*(uv.y-.5));
       float backdrop=max(smoothstep(3.,14.,-height),smoothstep(130.,220.,z));
+      // Preserve a white stellar core through the combat backdrop grade.
+      float disc=length((coord-star.xy)*size)/max(.0001,solarDisc.x);
+      backdrop*=1.-(1.-smoothstep(1.,4.,disc))*light.g*smoothstep(820.,920.,z);
       vec3 distant=mix(c,vec3(dot(c,vec3(.23,.66,.11))),.17);
       c=mix(c,distant*vec3(.68,.70,.78)+vec3(.009,.008,.022),backdrop);
     }
@@ -143,7 +146,7 @@ const composite=`
     if(arrival<1.){
       float background=smoothstep(3.2,4.7,abs(depthAt(uv)-focus));
       float alpha=mix(1.,arrival,background);
-      c=c*alpha+glow*(1.-alpha)*.55;
+      c=c*alpha+glow*(1.-alpha)*.18;
       opacity*=alpha;
     }
     if(warp!=0.){
@@ -256,6 +259,7 @@ export class Optics {
   }
   reset(){
     this.warp.value=0
+    this.aperture.value=0
     this.lastCamera=null
     this.refractShield.value=false
     this.elapsed=this.timer=this.pulse.w=this.wake.w=this.contact.w=this.speed.value=0
@@ -278,7 +282,7 @@ export class Optics {
       refraction:{value:this.refraction.texture},refractShield:this.refractShield,
       diffused:this.diffusion.irradiance,iris:this.diffusion.exposure,
       solarDisc:{value:this.solarDisc},transmission:{value:this.pupil.texture},
-      warmth:lighting.warmth,
+      warmth:lighting.warmth,region:lighting.region,
       zBuffer:{value:this.frame.depthTexture},clipRange:{value:this.clipRange},
       perspectiveView:this.perspective,scale:this.scale,star:{value:this.star},
       incident:{value:this.incident.texture},previousClip:{value:this.previousClip},

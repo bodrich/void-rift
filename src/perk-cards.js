@@ -31,5 +31,5 @@ export function pickedPerks(run){
     const {name,description,tier}=PERKS[key],count=level(run,key)
     return `<div data-tier="${tier}"><b>${name}${count>1?' ×'+count:''}</b> ${description}</div>`
   })
-  return `<details class="picked"><summary>Навыки рейса · ${run.picks.length}</summary>${rows.join('')}</details>`
+  return `<details class="picked"><summary>Выбранные навыки (${run.picks.length})</summary>${rows.join('')}</details>`
 }

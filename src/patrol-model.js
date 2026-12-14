@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {rcsLayout} from './systems.js'
+import {fitFleetShield} from './shield.js'
 import {patrolProfile,patrolProjects} from './patrol-profiles.js'
 import {projectRole} from './patrol-project-yard.js'
 import {releasePatrol,patrolHull,patrolPart,poseMount,syncMounts} from './hulls.js'
@@ -31,6 +32,27 @@ function beacon(mesh){
 }
 const gunPart=kind=>patrolPart('bow/'+kind,bowBarrel,kind)
 const cargo=()=>patrolPart('crates',transportCrates)
+
+// Keep the pierced lights in the metalwork. Only the halo is a sprite.
+// Each position is relative to the ship, including in the rotating viewer.
+function runningLights(mesh,pool,model){
+  const sample=pool.lamps[0]
+  if(!sample)return
+  for(const [i,{x,y,z,size,color}] of model.lamps.entries()){
+    const key='navigation/'+i
+    if(!pool.parts.has(key)){
+      const flare=new T.Sprite(sample.material.clone())
+      flare.material.opacity=.72
+      pool.parts.set(key,flare)
+    }
+    const flare=pool.parts.get(key)
+    flare.material.color.setHex(color)
+    flare.position.set(x,y+size*.27,z)
+    flare.scale.setScalar(size*7)
+    pool.extra.push(flare)
+    mesh.userData.running.push(flare)
+  }
+}
 function insignia(b,key){
   const white=[0xd6f4ff,1],gold=[0xffb250,1],steel=[0x617585,3]
   if(key==='brace'){
@@ -61,6 +83,7 @@ export function freePatrolModel(mesh){
   Object.assign(mesh.userData,pool.legacy)
   const u=mesh.material.uniforms
   u.hullGrid.value=pool.legacy.grid
+  u.chapterHull.value=false
   u.depth.value=pool.legacy.depth
   mesh.onBeforeRender=()=>{}
 }
@@ -69,6 +92,8 @@ export function fitPatrolModel(mesh,body,fine=true){
   const data=mesh.userData
   freePatrolModel(mesh)
   const pool=data.patrol??={legacy:patrolHull(body.kind),original:data.mounts,parts:new Map(),extra:[],beacons:data.beacons}
+  pool.running??=data.running
+  data.running=body.classId?[]:pool.running
   pool.lamps??=mesh.children.filter(o=>o.isSprite&&!data.rcs?.some(r=>r.jet===o))
   for(const lamp of pool.lamps){
     if(body.classId)mesh.remove(lamp)
@@ -84,6 +109,7 @@ export function fitPatrolModel(mesh,body,fine=true){
   data.beacons=pool.beacons
   const profile=patrolProfile(body)
   const model=patrolHull(body.kind,body.classId,false,body.projectId,fine,false)
+  if(profile?.yard)fitFleetShield(profile,model.geo)
   if(body.projectId){
     pool.entry=model
     model.pins++
@@ -92,34 +118,42 @@ export function fitPatrolModel(mesh,body,fine=true){
   pool.projectId=body.projectId
   mesh.geometry=model.geo
   Object.assign(data,model)
+  if(profile?.yard)runningLights(mesh,pool,model)
   const u=mesh.material.uniforms
   u.depth.value=model.depth
+  u.chapterHull.value=!!profile?.yard
   u.hullGrid.value=model.grid??null
   u.hullStep.value=model.grid?.userData.step??.056
   u.engineCount.value=model.engines.length
-  model.engines.forEach(({x,y,z,r},i)=>{
+  const tint=model.engines[0].color
+  u.exhaustTint.value.setHex(tint)
+  model.engines.forEach(({x,y,z,r,color},i)=>{
     u.nozzles.value[i].set(x,y,z,r)
     const jet=data.jets?.[i]
     if(!jet)return
     jet.position.set(x,y,z+.054*r)
     jet.material.uniforms.radius.value=r
+    jet.material.uniforms.tint.value.setHex(color).convertLinearToSRGB()
   })
   const valves=profile?.rcs??rcsLayout(body.kind)
   data.rcs?.forEach(({jet,plume},i)=>{
     const [x,y,z,r]=valves[i]
     jet.position.set(x,y,z)
+    jet.material.color.setHex(tint)
     if(!plume)return
     plume.position.set(x,y,z)
     plume.rotation.y=Math.sign(x)*Math.PI/2
     plume.material.uniforms.radius.value=r*1.06
+    plume.material.uniforms.tint.value.setHex(tint).convertLinearToSRGB()
   })
   // Keep the full voxel pass in close-ups. At normal combat distance the
   // baked deck, moving mount shadows and reflection probes are sufficient.
   const closeRange=body.classId?(body.scale*11)**2:Infinity
   mesh.onBeforeRender=(_renderer,_scene,camera)=>{
-    const distance=camera.position.distanceToSquared(mesh.position)
+    // The intel camera stays 30 units away regardless of the preview size.
+    const distance=camera.isOrthographicCamera?0:camera.position.distanceToSquared(mesh.position)
     // After an eviction, restore the compact map only on approach.
-    if(fine&&body.projectId&&!model.grid&&distance<closeRange*1.3){
+    if(fine&&body.projectId&&u.tracing.value&&!model.grid&&distance<closeRange*1.3){
       patrolHull(body.kind,body.classId,false,body.projectId)
     }
     u.hullGrid.value=model.grid??null

@@ -28,14 +28,16 @@ export function engineLights(hero,map){
   if(!hero.userData.halo){
     const halo=hero.userData.halo=new T.Group()
     hero.add(halo)
-    const layers=[[.12,2.41,2.25,0x22cdff,.95],[.27,2.95,.122,0x34eeff,.68],
-      [.55,4.11,3.49,0x005bff,.47],[1.05,3.2,1.36,0x1472ff,.34]]
-    for(const [dz,w,h,color,opacity] of layers){
+    // Keep the bloom centred on the exit pupil, including on the eight
+    // smaller nozzles. The blue, amber and violet drives share this rig.
+    const color=hero.material.uniforms.exhaustTint.value
+    const layers=[[.16,3.4,3.1,.49],[.22,6.74,.14,.63],[.83,5.34,4.2,.24]]
+    for(const [dz,w,h,opacity] of layers){
       const mat=new T.SpriteMaterial({map,color,opacity,transparent:true,depthWrite:false,blending:T.AdditiveBlending})
       for(const e of hero.userData.engines){
         const s=new T.Sprite(mat)
-        s.scale.set(w,h,1)
-        s.position.set(e.x,e.y,e.z+dz)
+        s.scale.set(w*e.r,h*e.r,1)
+        s.position.set(e.x,e.y,e.z+dz*e.r)
         halo.add(s)
       }
     }

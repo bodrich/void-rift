@@ -2,6 +2,8 @@ import './menu.css'
 import './hud.css'
 import './panels.css'
 import './offer.css'
+import './chapter-intel.css'
+import {inspectFleet} from './chapter-intel.js'
 import {flight} from './combat.js'
 import {Sound} from './sound.js'
 import {Controls} from './bindings.js'
@@ -13,7 +15,7 @@ import {SAVE_KEY,stateFrom,serializeState,startChapter,upgrade} from './profile.
 import {SLOTS,install,remove,merge,mergePlan,chapterLoot,trainingFit,tune} from './equipment.js'
 import {shipPower} from './power.js'
 import {mountCarousel} from './carousel.js'
-import {home,missionInfo,panelContent,stat,frame,primary,button,runLabel,cr,unlockedCount,lootList,mergeScreen,chapterAction,updateEnergy,trainingHint} from './ui.js'
+import {home,missionInfo,panelContent,stat,frame,primary,button,runLabel,runSummary,cr,unlockedCount,lootList,mergeScreen,chapterAction,updateEnergy,trainingHint} from './ui.js'
 
 const $=s=>document.querySelector(s)
 const dialog=$('#panel'),banner=$('#warning')
@@ -39,25 +41,39 @@ function save(data=state){
 const audio=new Sound(opts),controls=new Controls()
 const cursor={x:innerWidth/2,y:innerHeight/2}
 const pose={zoom:1,rotation:0}
-let mode='campaign',slot=SLOTS[0].key,drag=null,loadout,combat,carousel,previews,training
+let mode='campaign',slot=SLOTS[0].key,drag=null,loadout,combat,carousel,previews,intel,training
 
 function renderHome(previousPower){
   carousel?.destroy()
+  const desk=$('#desk'),active=desk.querySelector('button:focus-visible')
+  const focusGroup=active?.closest('[role="group"]')?.getAttribute('aria-label')
+  const sameSlot=desk.querySelector('.rack .selected')?.dataset.action==='slot:'+slot
+  const scroll=sameSlot&&desk.querySelector('.stock')?.scrollTop
   // The simulator survives retries and pauses, but never enters the save.
   if(mode==='arena')training??={fit:trainingFit(profile().fit),count:null}
   else training=null
   pose.size=training ? .0265 : .029
   loadout=equipment(training??profile())
   document.body.classList.toggle('dock',mode!=='campaign')
-  $('#desk').innerHTML=home(state,mode,slot,previousPower,training)
+  desk.innerHTML=home(state,mode,slot,previousPower,training)
+  const stock=desk.querySelector('.stock')
+  if(stock&&scroll)stock.scrollTop=scroll
+  if(active){
+    const group=focusGroup&&desk.querySelector(`[role="group"][aria-label="${focusGroup}"]`)
+    const replacement=(group||desk).querySelector(`[data-action="${active.dataset.action}"]:enabled`)
+    const target=replacement??desk.querySelector('.rack .selected,.mode[aria-pressed=true]')
+    target?.focus({preventScroll:true})
+  }
   carousel=mode==='campaign'?mountCarousel($('#frame'),profile().chapter,(chapter,direction)=>{
     const p=profile()
     p.chapter=chapter
     if(navigator.userActivation?.isActive)audio.start()
     audio.play('glide',direction)
     const info=$('.mission-info')
+    const focused=info.querySelector('button:focus-visible')?.dataset.action
     info.style.setProperty('--direction',direction)
     info.innerHTML=missionInfo(p)
+    if(focused)info.querySelector(`[data-action="${focused}"]:enabled`)?.focus({preventScroll:true})
     save()
   }):null
 }
@@ -65,8 +81,10 @@ function close(){
   controls.clear()
   drag=null
   previews=null
+  intel?.release()
+  intel=null
   if(dialog.open)dialog.close()
-  if(dialog.dataset.page==='offer')dialog.replaceChildren()
+  if(['offer','intel'].includes(dialog.dataset.page))dialog.replaceChildren()
   dialog.dataset.page=''
 }
 function menu(next='campaign'){
@@ -76,15 +94,15 @@ function menu(next='campaign'){
   document.body.className='v2'
   $('#frame').hidden=false
   mode=next
+  $('#frame').scrollTop=0
   renderHome()
 }
 function pauseScreen(game){
-  const progress=game.run?stat('Уровень рейса',`${runLevel(game.run)} / ${MAX_LEVEL}`)+
-    '<p>Чем опаснее корабль, тем больше опыта он даёт. Выбирай навык за каждый уровень и после победы над боссами на волнах 10, 20, 30 и 40.</p>':''
-  return frame('Пауза',primary('resume','Продолжить')+progress+pickedPerks(game.run)+
-    button('controls','Управление','plain')+button('settings','Настройки','plain')+
-    button('home',game.run?'Выйти без сохранения':'Выйти в меню','plain')+
-    (game.run?'<p>После выхода начнёшь с первой волны без навыков. Кредиты, добыча и рекорд останутся.</p>':''),
+  const progress=game.run?runSummary(game.run):''
+  return frame('Пауза',progress+pickedPerks(game.run)+primary('resume','Продолжить')+
+    '<div class="result-actions">'+button('controls','Управление','plain')+button('settings','Настройки','plain')+'</div>'+
+    button('home',game.run?'Завершить вылет':'Выйти в меню','plain')+
+    (game.run?'<p>Кредиты, добыча и рекорд сохранятся. Новый вылет начнётся с первой волны, без навыков.</p>':''),
     game.run?runLabel(game.run):'Тренировка','resume')
 }
 function results(game){
@@ -92,16 +110,18 @@ function results(game){
   const title=run?(won?'Глава пройдена':'Корабль потерян'):(won?'Победа':'Поражение')
   const next=run&&won&&run.chapter<CHAPTERS.length-1
   const reward=next?`<p>Открыта глава «${CHAPTERS[run.chapter+1].name}».</p>`:
-    won&&run?'<p>Все три главы пройдены. Маршрут открыт для повторных вылетов.</p>':''
+    won&&run?'<p>Ты прошёл все главы. Теперь можно повторить любую из них.</p>':
+    run?.loot.length?'<p>Добыча уже в трюме. Установить её можно в ангаре.</p>':
+    run?'<p>За победу на 10-й волне ты получишь турель.</p>':''
   return frame(title,stat('Сбито кораблей',run?run.kills:game.kills)+
-    (run?stat('Уровень рейса',`${runLevel(run)} / ${MAX_LEVEL}`)+
+    (run?stat('Уровень',`${runLevel(run)} / ${MAX_LEVEL}`)+
       stat('Пройдено волн',`${game.room-Number(!won)} / ${ROOMS}`)+stat('Получено',cr(run.earned)):'')+
     reward+(run?.loot.length?lootList(run.loot):'')+
     (run?chapterAction(profile(),next?'next':'retry',next?'Следующая глава':'Ещё раз'):primary('retry','Ещё раз'))+
-    (run?.loot.length?button('bay','В ангар','plain'):'')+button('home','Главное меню','plain'),
+    '<footer class="result-actions">'+(run?button('bay','В ангар','plain'):'')+button('home','Главное меню','plain')+'</footer>',
     run?game.map.name:'Тренировка','home')
 }
-function show(key,content){
+function show(key,content,bossIndex){
   controls.clear()
   drag=null
   if(key==='radio'){
@@ -114,7 +134,8 @@ function show(key,content){
   previews=key==='offer'?perkPreviews(dialog,combat.view.skies[profile().run.chapter]):null
   if(!dialog.open)dialog.showModal()
   dialog.scrollTop=0
-  dialog.querySelector('.primary,.perk,.selected')?.focus({preventScroll:true})
+  if(key==='intel')intel=inspectFleet(dialog,combat.view,profile().chapter,bossIndex)
+  else dialog.querySelector('.primary,.perk,.selected')?.focus({preventScroll:true})
 }
 function back(){
   const key=dialog.dataset.page
@@ -159,13 +180,23 @@ function changeAction(action,source){
   const fit=training?.fit??p.fit
   const before=['fit','remove','merge','upgrade','copyFit','tune'].includes(key)?shipPower(fit).total:undefined
   switch(key){
-    case 'campaign':case 'bay':case 'arena':return menu(key)
+    case 'bay':{
+      const loot=combat.game?.run?.loot
+      if(loot?.length){
+        const empty=SLOTS.find(s=>!fit.installed[s.key]&&loot.some(m=>m.type===s.type))
+        if(empty)slot=empty.key
+      }
+      return menu(key)
+    }
+    case 'campaign':case 'arena':return menu(key)
     case 'home':return menu(mode)
     case 'back':return back()
     case 'pause':if(combat.game&&!combat.game.end)show('pause');return
     case 'resume':return close()
     case 'slide':return carousel?.move(i)
     case 'preview':return carousel?.select(i)
+    case 'boss':return show('intel',null,i)
+    case 'inspect':return intel?.select(i)
     case 'switch':state.index=i;mode='campaign';break
     case 'stock':{
       const slots=SLOTS.filter(s=>s.type===arg)
@@ -253,6 +284,7 @@ function setupInput(){
     const el=e.target,key=el.dataset.option
     if(!Object.hasOwn(opts,key))return
     opts[key]=el.type==='checkbox'?el.checked:el.valueAsNumber
+    if(el.type==='range')el.nextElementSibling.textContent=el.value+'%'
     audio.volume()
     rayState.tracing.value=opts.tracing
     save()
@@ -266,6 +298,9 @@ function setupInput(){
       if(!e.repeat&&dialog.dataset.page==='offer'&&/^Digit[123]$/.test(code)){
         const pick=offer(profile().run)[Number(code.at(-1))-1]
         changeAction('take:'+pick)
+      }else if(intel&&offerStep[code]){
+        e.preventDefault()
+        intel.move(offerStep[code])
       }else if(dialog.dataset.page==='offer'&&offerStep[code]){
         const cards=[...dialog.querySelectorAll('.perk')]
         const i=cards.indexOf(document.activeElement)
@@ -335,8 +370,13 @@ function setupInput(){
     else if(audio.ctx)audio.start()
   })
 }
+const menuFrame=$('#frame')
+let compactScale=0
 function resize(){
-  document.documentElement.style.setProperty('--scale',Math.min(innerWidth/1920,innerHeight/1080))
+  compactScale=innerWidth/innerHeight<=1.2?Math.min(innerWidth/680,Math.max(.64,innerHeight/1460),1):0
+  if(!compactScale)menuFrame.scrollTop=0
+  menuFrame.classList.toggle('compact',!!compactScale)
+  menuFrame.style.setProperty('--scale',compactScale||Math.min(innerWidth/1920,innerHeight/1080))
   combat.resize()
 }
 let last=performance.now(),nextEnergyUpdate=0
@@ -352,8 +392,10 @@ function tick(t){
     if(!dialog.open){
       view.adapt(elapsed)
       if(game)combat.step(Math.max(0,Math.min(.085,elapsed)))
-      else view.menu(view.reducedMotion?2.2:t/1000,cursor,loadout,mode==='campaign'?null:pose,carousel?.position??0)
+      else view.menu(view.reducedMotion?2.2:t/1000,cursor,loadout,mode==='campaign'?null:pose,carousel?.position??0,
+        compactScale?{scale:compactScale,y:335*compactScale-menuFrame.scrollTop}:null)
     }else if(previews)previews(t/1000,view.reducedMotion)
+    else if(intel)intel.draw()
     audio.tick(!!game&&!dialog.open,game?.player,game,view.cameraBearing??view.bearing)
   }
   requestAnimationFrame(tick)

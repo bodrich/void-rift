@@ -1,4 +1,5 @@
 import {patrolProfiles} from './patrol-profiles.js'
+import {plateFlanks} from './patrol-plating.js'
 // Cast over the same modular propulsion block as the old arena ships.
 // Long red apertures in dark ceramic armour form the fleet insignia.
 const carbon=0x161929,metal=[0x51596a,3],panel=[0x34364c,3],steel=0x8994a8
@@ -17,7 +18,70 @@ function hinges(b,s){
   b.hub(s*1.49,1.01,-.94,.489,.062,carbon,16)
 }
 const glass=[0xc30f38,2],ceramic=0xcbcbd2
+const armour={frame:panel,trim:garnet,glass,window:[0xd83954,1]}
 const mirror=(rows,s)=>rows.map(([z,w,l,h,x=0])=>[z,w,l,h,x*s])
+
+// The two simulator hulls use a common inspection cupola but have different
+// wing roots. Keep the control jets on their original exposed outriggers.
+export function arenaDetails(b,heavy,strips,ports){
+  plateFlanks(b,{strips,plateCount:strips.length},armour)
+  const h=heavy?1.112:.915
+  b.weld(()=>{
+    const ring=(r,y)=>Array.from({length:24},(_,i)=>{
+      const a=i*Math.PI/12
+      return [Math.cos(a)*r,h+y,1.01+Math.sin(a)*r]
+    })
+    let prev=ring(.376,-.19)
+    for(const [r,y,m] of [[.391,.005,panel],[.363,.041,metal],[.316,.041,steel],[.303,.02,carbon],
+      [.238,.067,i=>i%3?garnet:ivory],[.189,.031,carbon],[.16,.092,glass],[.087,.119,ruby]]){
+      const next=ring(r,y)
+      b.connect(prev,next,m)
+      prev=next
+    }
+    b.surface(prev,carbon)
+    for(let n=0;n<8;n++){
+      const a=n*Math.PI/4
+      b.hub(.336*Math.cos(a),h+.038,1.01+.336*Math.sin(a),.024,.021,n%2?carbon:ruby,6)
+    }
+  })
+  for(const [x,y,z,r] of ports)b.weld(()=>{
+    const s=Math.sign(x),top=y+1.08*r
+    const reach=Math.abs(x)-.51
+    b.box(s*(.51+reach*.5),top-.014,z,reach,.054,.263,panel)
+    b.box(s*(.51+reach*.5),top+.023,z,reach-.058,.032,.093,metal)
+    b.box(x-s*r*1.32,y,z,r*.863,r*2.578,r*2.881,garnet,.31)
+    b.box(x-s*r*1.32,top+.039,z,r*.458,.064,r*1.769,steel)
+    for(let j=1;j<6;j++){
+      const u=s*(.51+(reach-.26)*j/6)
+      b.box(u,top+.034,z,.156,.091,.45,j===4?ivory:metal)
+      b.box(u,top+.081,z,.077,.02,.224,j===3?ruby:carbon)
+    }
+  })
+  for(const s of side)b.weld(()=>{
+    // Split glazing with a sloped mullion and a pair of prow intakes.
+    b.shell(0,mirror([[-2.055,.024,.424,.609,.146],[-1.403,.046,.488,.935,.294],
+      [-1.108,.035,.704,.956,.276]],s),metal)
+    b.shell(0,mirror([[-1.664,.063,.661,.819,.197],[-1.62,.077,.691,.849,.201]],s),ruby)
+    b.shell(0,mirror([[-2.911,.059,.103,.231,.212],[-2.493,.142,.241,.466,.229],
+      [-2.168,.119,.391,.548,.249]],s),ivory)
+    for(let j=0;j<4;j++)b.box(s*.225,.414+j*.029,-2.58+.09*j,.183,.042,.049,j===0?ruby:panel)
+    if(heavy){
+      b.shell(s*.357,[[-.847,.047,.744,.873],[-.379,.142,.781,1.078],[.461,.089,.682,.987]],panel)
+      b.tube(s*.358,1.013,-.48,.332,.049,.049,steel,8)
+      for(let i=0;i<4;i++)b.box(s*.348,1.054-i*.017,-.404+i*.208,.289,.098,.117,i===1?ivory:garnet)
+      b.shell(s*.094,[[-.92,.069,.763,.839],[-.341,.087,.817,.986],[.451,.063,.823,.925]],metal)
+      for(let j=0;j<4;j++)b.box(s*1.831,.496+j*.029,-3.05+j*.106,.48,.041,.068,j===2?ruby:panel)
+      b.box(s*1.827,.862,2.044,.372,.104,.438,panel)
+      for(let j=0;j<3;j++)b.box(s*1.827,.926,1.917+j*.128,.287,.046,.074,j===2?warm:metal)
+    }else{
+      b.shell(0,mirror([[-2.92,.061,.039,.163,2.22],[-2.12,.136,.152,.353,2.123],
+        [-1.299,.118,.183,.409,1.968]],s),garnet)
+      for(let j=0;j<5;j++)b.box(s*(2.141-.033*j),.349+.019*j,-2.204+j*.146,.211,.059,.075,j===2?steel:panel)
+      b.box(s*1.227,.492,1.336,.474,.12,.468,metal)
+      for(let j=0;j<3;j++)b.box(s*1.227,.562,1.187+j*.123,.331,.039,.062,j===2?ruby:carbon)
+    }
+  })
+}
 
 // A face plate leaves the darker pressure cell below its upper edge.
 function armor(b,p,s,paint,start=0,end=p.length){

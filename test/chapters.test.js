@@ -102,8 +102,8 @@ function checkBossPhases(b,spec){
   assert.equal(b.phases.length,0)
 }
 
-const levelWaves=[1,3,6,9,12,15,19,22,26,29,32,36,39,43,46,49]
-const bossDrops=[[10,'turret'],[30,'shield']]
+const levelWaves=[1,4,8,14,18,24,28,35,44,49]
+const bossDrops=[[10,'turret'],[20,'shield'],[30,'gun'],[40,'repair']]
 
 for(const escorts of [true,false]){
   test('50 waves, four bonus choices and one payment per battle '+(escorts?'with all boss phases':'with instant boss kills'),()=>{

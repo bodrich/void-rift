@@ -27,7 +27,7 @@ export default defineConfig({
             : '<style>' + file.source + '</style>')
           delete bundle[path]
         }
-        const credits=['three','@fontsource/unbounded','@fontsource/ibm-plex-mono']
+        const credits=['three','@fontsource-variable/golos-text','@fontsource/ibm-plex-mono']
           .map(name=>name+'\n'+readFileSync('node_modules/'+name+'/LICENSE','utf8')).join('\n')
         return html.replace('</body>',()=>'<script type="text/plain" id="licenses">'+credits+'</script></body>')
       }

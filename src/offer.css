@@ -19,8 +19,8 @@
 .offer-source,.sector-route,.rarity{text-transform:uppercase;font-size:.78em;font-weight:700;line-height:1.3;letter-spacing:.12em}
 .offer-source{color:var(--cyan);font-size:.94em}
 #panel .offer h2{
-  font-size:2.65em;line-height:1.03;margin:.32em 0 .4em;letter-spacing:.03em;max-width:8em;
-  color:#faf8f0;text-shadow:-.045em .02em #008bb5aa,.035em -.018em #c4206755,0 4px 22px #04081c
+  font-size:2.65em;line-height:1.03;margin:.32em 0 .4em;letter-spacing:-.026em;max-width:8em;
+  color:#faf8f0;text-shadow:0 4px 22px #04081c
 }
 .sector-clear,.reward,.sector-route,.rarity,.offer footer,.leave{display:flex;align-items:center}
 .sector-clear{gap:.4em 1em;color:#e3e6f2;flex-wrap:wrap}
@@ -48,14 +48,14 @@
   clip-path:polygon(var(--slant) 0,100% 0,var(--key) 100%,0 100%);background:#ffffff09
 }
 .perk kbd{
-  font:500 1.38em/1 var(--tech);border:0;padding:0;transform:skewX(-10deg);color:#a4adbf
+  font:500 1.38em/1 var(--mono);border:0;padding:0;color:#a4adbf
 }
 .perk-copy{display:block;padding:1em 0}
 .perk canvas{display:block;width:100%;height:auto;aspect-ratio:23/15}
 .rarity{color:var(--tier);gap:.3em .58em;flex-wrap:wrap;font-size:max(12px,.74em)}
 .rarity svg{width:1.26em;height:1.26em}
 .repeat{font-size:1.04em;text-transform:none;letter-spacing:0;color:#b9c3d5;font-weight:400}
-.perk b{display:block;font:500 1.44em/1.16 var(--tech);letter-spacing:.025em;text-transform:uppercase;margin:.34em 0 .36em}
+.perk b{display:block;font:630 1.44em/1.16 var(--sans);letter-spacing:-.015em;margin:.3em 0 .33em}
 .perk-effect{display:block;line-height:1.42;color:#c5cddd;text-wrap:pretty}
 .perk-effect strong{color:var(--paper);font-weight:700;white-space:nowrap}
 .perk:hover{color:var(--paper);filter:none}

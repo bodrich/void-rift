@@ -104,6 +104,7 @@ void main() {
 export const fragmentShader=`
 uniform float coverage;
 uniform bool pilotHull;
+uniform bool chapterHull;
 uniform vec3 warpPlane;
 #ifdef CUSTOM_FINISH
 uniform vec3 finishMain,finishAccent;
@@ -227,7 +228,7 @@ void main(){
   float crossing=dot(warpPlane,vec3(world.xz,1.));
   if(crossing<0.)discard;
   if(coverage<1.&&fract(52.982*fract(dot(floor(gl_FragCoord.xy),vec2(.06711,.00584))))>=coverage)discard;
-  vec3 eye=normalize((viewMatrix*vec4(cameraPosition-world,0.)).xyz);
+  vec3 eye=isOrthographic?vec3(0.,0.,1.):normalize((viewMatrix*vec4(cameraPosition-world,0.)).xyz);
   vec3 n=normalize(N);
   if(dot(n,eye)<0.) n=-n;
   vec3 axis=abs(localN);
@@ -251,11 +252,25 @@ void main(){
   vec3 tangent=normalize(dx*dv.y-dy*du.y+vec3(.00000001))*flip;
   vec3 bitangent=normalize(dy*du.x-dx*dv.x+vec3(.00000001))*flip;
   float lod=1.-smoothstep(.002,.013,length(fwidth(uv)));
-  n=normalize(n-(tangent*grad.x+bitangent*grad.y)*1.46*lod);
-  vec3 starDir=normalize(mix(normalize(vec3(-.43,.65,-.98)),fromStar(world),takeoff));
+  // Roll the normals along the actual four edges of each large panel. The
+  // gradients point inwards in screen space, even on mirrored assemblies.
+  vec2 sides=min(edgeDistances.xy,edgeDistances.zw);
+  float gap=min(sides.x,sides.y);
+  float pixelSize=length(fwidth(point));
+  float edgeWidth=.014+.013*tex.b+.005*stain;
+  float bevel=(1.-smoothstep(.0,edgeWidth+pixelSize*.39,gap))*min(1.,edgeWidth/max(.001,pixelSize*.42));
+  vec2 slope=vec2(dFdx(gap),dFdy(gap));
+  vec3 inward=vec3(slope,0.);
+  inward-=n*dot(n,inward);
+  n=normalize(n-inward*inversesqrt(dot(inward,inward)+1.e-7)*bevel*.53);
+  n=normalize(n-(tangent*grad.x+bitangent*grad.y)*1.36*lod);
+  vec3 starDir=normalize(mix(normalize(vec3(-.53,.74,-.98)),fromStar(world),takeoff));
   vec3 sun=mat3(viewMatrix)*starDir;
-  // Broad bounce from the planet and the illuminated orbital debris.
-  vec3 fill=normalize(mat3(viewMatrix)*vec3(.78,.89,-.43));
+  // Backlight from the planet and a broad return from the orbital belt.
+  // The deck faces away from the sun in flight, including at sector start.
+  vec3 planetDir=normalize(planetCenter-world);
+  vec3 fillDir=mix(vec3(.91,.64,.21),vec3(planetDir.x,1.,planetDir.z*.61),takeoff);
+  vec3 fill=normalize(mat3(viewMatrix)*fillDir);
   vec3 top=mat3(viewMatrix)*vec3(0.,1.,0.);
   vec3 r=reflect(-eye,n);
   float fresnel=pow(1.-clamp(dot(n,eye),0.,1.),3.);
@@ -263,9 +278,12 @@ void main(){
   float sky=max(0.,dot(n,top));
   float side=max(0.,dot(n,fill));
   float bare=step(2.5,coat.a);
-  float smoothness=clamp(tex.r+.32*tex.b+.51*(stain-.5),.12,1.);
-  float shine=pow(max(0.,dot(r,sun)),14.+smoothness*48.);
-  float sheen=pow(max(0.,dot(r,fill)),16.);
+  float smoothness=clamp(.5+1.42*(tex.r-.64)+.33*tex.b+.76*(stain-.5)+.19*bare,.12,1.);
+  // A polished exposed edge takes a tight reflection. On enamel most light
+  // is diffuse, with only a broad low-energy lobe under the clear coat.
+  float mirror=max(0.,dot(r,sun));
+  float shine=pow(mirror,21.+smoothness*114.);
+  float sheen=pow(max(0.,dot(r,fill)),9.+smoothness*21.);
   float ao=occlusion(point);
   vec3 reflected=vec3(0.);
   if(tracing){
@@ -317,12 +335,7 @@ void main(){
     enamel+=base*.085*smoothstep(.15,.41,l);
   }
 #endif
-  vec3 paint=pigment*max(.11,.91+(tex.r-.68)*1.52+.31*(stain-.5))+tex.b*.19;
-  vec2 sides=min(edgeDistances.xy,edgeDistances.zw);
-  float gap=min(sides.x,sides.y);
-  float pixelSize=length(fwidth(point));
-  float edgeWidth=(.007+.015*tex.b+.004*stain);
-  float bevel=(1.-smoothstep(.0,edgeWidth+pixelSize*.39,gap))*min(1.,edgeWidth/max(.001,pixelSize*.42));
+  vec3 paint=pigment*max(.11,.92+(tex.r-.68)*1.67+.34*(stain-.5))+tex.b*.19;
   float grime=(1.-smoothstep(.01,.098,gap))*(1.-stain)*(.12+ao*.27);
   paint*=vec3(1.)-grime*vec3(.91,.98,1.);
   float aa=max(.002,length(fwidth(point.xz))*.37);
@@ -343,15 +356,19 @@ void main(){
   vec3 warm=directSun();
   float grazing=pow(1.-clamp(dot(n,eye),0.,1.),1.57);
   vec3 edgeLight=mix(cold,warm*.91,smoothstep(-.37,.46,dot(n,sun)));
-  vec3 ambient=voidLight()*.83+mix(vec3(.116,.145,.211),vec3(.19,.112,.098),warmth)*sky;
-  vec3 indirect=mix(vec3(.342,.522,.756),vec3(.799,.432,.245),warmth);
-  vec3 c=paint*(ambient+key*warm+side*indirect*.62);
-  c+=warm*shine*(.63+.71*smoothness)+indirect*sheen*(.22+bare*.24);
-  c+=bare*vec3(.613,.736,.889)*(.21*sheen+shine*shine*.84+sky*.029);
-  c+=edgeLight*grazing*(.108+.372*key+.28*side);
-  c+=cold*.021*sky;
-  c*=mix(vec3(1.),vec3(.29,.38,.48),ao);
-  if(tracing)c+=reflected*(.078+fresnel*.62+.122*smoothness+bare*.23);
+  vec3 skylight=mix(vec3(.42,.56,.83),vec3(.92,.63,.46),warmth);
+  vec3 indirect=mix(skylight,cold,.51);
+  vec3 ambient=voidLight()*.66+skylight*sky*.17;
+  vec3 c=paint*(ambient+key*warm*.78+side*indirect*(.47+.27*takeoff));
+  c+=warm*shine*(.23+smoothness*(.34+.77*bare)+fresnel*.45);
+  c+=indirect*sheen*(.11+.34*bare);
+  c+=edgeLight*grazing*(.084+.29*key+.24*side);
+  c*=mix(vec3(1.),vec3(.28,.34,.46),ao);
+  // Preserve the light/dark livery at tactical zoom against moving scenery.
+  float backlight=takeoff*(1.-.78*ao)*(1.-.89*key);
+  float fillPower=pilotHull?.41:(chapterHull?.22:.14);
+  c+=paint*vec3(.99,.98,.95)*(.062+fillPower*sky)*backlight;
+  if(tracing)c+=reflected*(.052+fresnel*.55+.086*smoothness+bare*.19)*(1.-.53*ao);
 #ifdef ESCORT
   bevel*=.13;
   c=c*.59+paint*vec3(.215,.231,.292)*(1.-.54*ao);
@@ -364,8 +381,15 @@ void main(){
     c*=1.-.38*seam*(1.-smoothstep(.006,.027,aa));
   }
 #endif
-  c+=edgeLight*bevel*(.036+sky*.092+key*.372+side*.124+fresnel*.23);
-  if(coat.a==2.)c=coat.rgb*(.31+.42*sky)+reflected*(.44+fresnel)+vec3(.48,.85,1.)*(shine+bevel*.25);
+  c+=edgeLight*bevel*(.03+sky*.082+key*.27+side*.122+fresnel*.21);
+  if(coat.a==2.){
+    // A thin dichroic coating picks up the planet just above the horizon.
+    vec3 reflectedDir=transpose(mat3(viewMatrix))*r;
+    float horizon=exp(-abs(reflectedDir.y+.17)*13.);
+    float glint=pow(max(0.,dot(r,sun)),126.);
+    c=coat.rgb*(.29+.45*sky+.21*grazing)+reflected*(.22+.68*fresnel);
+    c+=cold*(horizon*.81+bevel*.48+grazing*.27)+warm*glint*1.92;
+  }
   if(inSector)c+=localRadiance(transpose(mat3(viewMatrix))*n,transpose(mat3(viewMatrix))*r,clamp(smoothness+bevel*.31,0.,1.));
   if(inSector&&!pilotHull)c+=blueSpill(world,transpose(mat3(viewMatrix))*n);
   if(pilotHull&&point.z>3.7){
@@ -394,7 +418,8 @@ void main(){
     vec3 toJet=valveLight.xyz-point;
     c+=exhaustTint*valveLight.w*exp(-dot(toJet,toJet)*5.7)*(.18+bevel*1.36);
   }
-  if(engineCount>0&&point.z>1.1)c=driveLight(c,r,pixelSize);
+  // On split hulls a recessed side engine can end ahead of the stern.
+  if(engineCount>0&&(point.z>1.1||coat.a==4.))c=driveLight(c,r,pixelSize);
   vec3 d=flashPoint-world;
   c+=heat*vec3(1.,.42,.12)*(.24+.86*max(dot(n,mat3(viewMatrix)*normalize(d)),0.))/(1.+dot(d,d)*.093);
   c+=hit*vec3(.33,.49,.7)*(.32+fresnel);

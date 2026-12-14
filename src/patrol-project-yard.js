@@ -1,7 +1,11 @@
+import {chapterHull} from './chapter-yard.js'
+import {driveCasing,plateFlanks,sternClearance} from './patrol-plating.js'
+
 // The same pressure frames are built at both distances. Retain all
 // apertures, sockets and emitters when stripping out close-up details.
 const dark=0x131926,metal=[0x607086,3],graphite=[0x30394b,3],ceramic=0xb7b7bc
 const wine=[0x831638,3],ruby=[0xff1042,1],amber=[0xffb14b,1],glass=[0x5e1537,2]
+const patrolPaint={frame:graphite,trim:wine,glass,window:[0xb22a51,1],drive:0xff1333}
 const sides=[-1,1]
 
 function canopy(b,p){
@@ -42,33 +46,13 @@ function plating(b,p,fine){
   })
 }
 
-function galleries(b,p){
-  if(p.classId==='scout')return
-  const cruiser=p.classId==='cruiser'
-  for(const side of sides){
-    const rows=p.strips.slice(0,p.plateCount)
-    const score=r=>r.at(-1)[0]-r[0][0]+(p.classId==='frigate'?0:side*r[0][4]*2)
-    const path=rows.reduce((a,b)=>score(a)>score(b)?a:b)
-    const n=cruiser?18:p.classId==='frigate'?11:8
-    b.weld(()=>{
-      for(let j=0;j<n;j++){
-        const z=path[0][0]+(path.at(-1)[0]-path[0][0])*(.15+.72*j/n)
-        const i=path.findIndex(a=>a[0]>=z)
-        const a=path[i-1],c=path[i],f=(z-a[0])/(c[0]-a[0])
-        const mix=k=>a[k]+(c[k]-a[k])*f
-        const x=mix(4)+side*mix(1)
-        for(let deck=0;deck<=(cruiser?1:0);deck++){
-          const y=mix(2)+(mix(3)-mix(2))*(deck?.61:.42)
-          b.box(x,y,z,.06,.055,.118,j%6===2?dark:j%7?ruby:amber)
-        }
-      }
-    })
-  }
-}
-
 // Hot copper and ceramic rings surround a recessed throat. The detachable
 // ranges follow the combat part order: three main bells then four side jets.
-function nozzle(b,x,y,z,r,sign,fine){
+function nozzle(b,x,y,z,r,sign,fine,tint){
+  if(fine&&!sign){
+    b.piece(()=>b.engine(x,y,z,r,tint))
+    return
+  }
   const n=fine?16:8
   const ring=(d,u)=>Array.from({length:n},(_,i)=>{
     const t=i*2*Math.PI/n,c=r*u*Math.cos(t),a=r*u*Math.sin(t)
@@ -86,28 +70,39 @@ function nozzle(b,x,y,z,r,sign,fine){
       band(-.5,1.2,0x996047)
       band(-.43,1.12,0x66334b)
       band(-.23,1.07,graphite)
+      band(-.16,1.16,metal)
+      band(-.095,1.14,dark)
+      band(-.04,1.09,ceramic)
     }
     band(.068,1.01,i=>i%3?metal:graphite)
     band(.068,.84,dark)
-    band(.044,.77,ruby)
+    band(.044,.77,[tint,1])
     band(-.24,.59,graphite)
-    b.surface(end,[0xff3a2b,4])
+    b.surface(end,sign?dark:[tint,4])
   })
 }
 export function projectHull(b,p,fine){
-  plating(b,p,fine)
+  p=sternClearance(p)
+  const paint=p.yard?chapterHull(b,p,fine):patrolPaint
+  const tint=paint.drive
+  if(!p.yard){
+    plating(b,p,fine)
+    if(fine){
+      b.weld(()=>details(b,p))
+    }
+  }
   if(fine){
-    galleries(b,p)
-    b.weld(()=>details(b,p))
+    plateFlanks(b,p,paint)
+    for(const point of p.drives)driveCasing(b,point,paint)
   }
   for(const [x,y,z,r] of p.drives){
-    nozzle(b,x,y,z,r,0,fine)
-    b.engines.push({x,y,z,r,color:0xff1333})
+    nozzle(b,x,y,z,r,0,fine,tint)
+    if(!fine)b.engines.push({x,y,z,r,color:tint})
   }
   for(const [x,y,z,r] of p.rcs){
     const s=Math.sign(x)
     b.box(x-s*r*1.45,y,z,r*1.9,r*2.56,r*2.6,metal)
-    nozzle(b,x,y,z,r,s,fine)
+    nozzle(b,x,y,z,r,s,fine,tint)
   }
 }
 

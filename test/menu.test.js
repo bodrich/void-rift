@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {home,panelContent} from '../src/ui.js'
+import {home,panelContent,runSummary} from '../src/ui.js'
 import {perkCard} from '../src/perk-cards.js'
 import {stateFrom} from '../src/profile.js'
 import {CHAPTERS,MAX_LEVEL,PERKS,ROOMS,newRun,offer} from '../src/chapters.js'
@@ -29,8 +29,8 @@ test('level and boss offers explain the reward and show the next wave',()=>{
   assert.match(guard,/Бонус за босса «Отбойник»/)
   assert.match(guard,/Волна 11/)
   assert.match(guard,/В трюм · Пулемётная турель II/)
-  assert.match(home(state,'campaign','port'),/50 волн · 5 боссов · Без сохранений/)
-  assert.doesNotMatch(home(state,'arena','port'),/Уровень/)
+  assert.match(home(state,'campaign','port'),/50 волн за один вылет/)
+  assert.doesNotMatch(home(state,'arena','port'),/Уровень \d|Выбери навык/)
 })
 
 test('the skill offer names an upcoming boss or superboss before its wave',()=>{
@@ -43,6 +43,18 @@ test('the skill offer names an upcoming boss or superboss before its wave',()=>{
     p.run.room=ROOMS-1
     assert.ok(panelContent('offer',state).includes(`Супербосс «${chapter.boss}»`))
   }
+})
+
+test('pause shows the next unclaimed bounty even when the pilot is still at a gate',()=>{
+  const run=newRun(0)
+  assert.match(runSummary(run),/Босс на 10-й волне.*Отбойник.*Награда.*Турель/)
+  run.room=10
+  assert.match(runSummary(run),/Босс на 10-й волне.*Отбойник/)
+  Object.assign(run,{room:11,gate:{},loot:[{type:'turret'}],earned:333})
+  assert.match(runSummary(run),/333 CR.*Предметов собрано.*<b>1<\/b>/)
+  assert.match(runSummary(run),/Босс на 20-й волне.*Клепальщик.*Награда.*Щит/)
+  run.room=50
+  assert.match(runSummary(run),/Босс на 50-й волне.*Привратник.*Награда.*3–7 предметов/)
 })
 
 test('all upgrade cards preserve their wording and only repeatable bonuses show a count',()=>{
@@ -81,6 +93,26 @@ test('a locked planet can be previewed without changing or starting a run',()=>{
     assert.doesNotMatch(html,/Продолжить|Заново/)
   }
   assert.deepEqual(p.run,newRun(0,13))
+})
+
+test('the route links to each chapter boss and highlights the first wave beyond the record',()=>{
+  const state=stateFrom(),p=state.profiles[0]
+  for(const [i,chapter] of CHAPTERS.entries()){
+    p.chapter=i
+    for(const best of [0,9,10,24,49,ROOMS]){
+      p.best[i]=best
+      const html=home(state,'campaign','port')
+      const stops=[...html.matchAll(/data-action="boss:(\d+)" class="stop([^"]*)" aria-label="([^"]+)"/g)]
+      assert.equal(stops.length,chapter.bosses.length)
+      assert.equal(stops.filter(m=>m[2].includes('next')).length,1)
+      for(const [,id,css,text] of stops){
+        const wave=(Number(id)+1)*10
+        assert.ok(text.includes('Волна '+wave+'. '+chapter.bosses[id].name))
+        assert.equal(css.includes('passed'),wave<=best)
+        assert.equal(css.includes('next'),Number(id)===Math.min(4,Math.floor(best/10)))
+      }
+    }
+  }
 })
 
 test('settings open with the secret cargo button hidden and leave the profile untouched',()=>{

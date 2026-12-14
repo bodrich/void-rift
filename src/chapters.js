@@ -7,7 +7,7 @@ import {bossLoot,chapterLoot,resolveLoadout} from './equipment.js'
 import {applyPerks,offer,FIELD_RADIUS} from './perks.js'
 import {onHit,updateStatus} from './perk-effects.js'
 import {departureGate,arrivalGate,stepGate} from './warp.js'
-import {CHAPTERS,ROOMS,bossAt,isBoss,isGuard} from './chapter-fleets.js'
+import {CHAPTERS,ROOMS,GUARD_INTERVAL,bossAt,isBoss,isGuard} from './chapter-fleets.js'
 import {flyEnemy,updateBoss} from './chapter-tactics.js'
 export {CHAPTERS,ROOMS,GUARD_INTERVAL,isGuard,isBoss,bossAt} from './chapter-fleets.js'
 export {PERKS,level,offer} from './perks.js'
@@ -40,6 +40,17 @@ export function levelProgress(run,liveXP=0){
   if(level===MAX_LEVEL)return {level,current:0,needed:0}
   const base=thresholds[level-1]??0,needed=thresholds[level]-base
   return {level,current:Math.min(needed,run.xp+liveXP-base),needed}
+}
+
+// The reconnaissance screen and the live wave use the very same loadout.
+export function chapterShip(spec,room){
+  const frame=frames[spec.classId]
+  const e=configureRaider(hull(frame.kind,0,0,0),spec)
+  const boss=!!spec.phases
+  e.hp=e.max=boss?spec.hp:Math.round(spec.hp*(1+.009*(room-1)))
+  e.shield=e.shieldMax=spec.shield
+  return Object.assign(e,{boss,superboss:boss&&room===ROOMS,
+    name:spec.name,xp:spec.xp,maneuver:spec.maneuver,range:spec.range})
 }
 
 export function choose(run,key){
@@ -116,6 +127,7 @@ export class ChapterBattle extends Battle{
     this.wave=this.room
     this.waveCount=ROOMS
     this.map=CHAPTERS[run.chapter]
+    this.incomingDamage=this.map.incomingDamage[Math.floor((this.room-1)/GUARD_INTERVAL)]
     this.system=this.map.system
     this.rocks=rocksFor(run.chapter,this.room)
     this.random=encounterRandom(run.seed,'arena/'+run.room)
@@ -162,15 +174,11 @@ export class ChapterBattle extends Battle{
     const spread=Math.min(5.1,1.45+this.room*.084+chapter*.42)
     for(const [i,code] of [...formation].entries()){
       const boss=code==='B',spec=boss?bossAt(this.map,this.room):this.map.fleet[code]
-      const frame=frames[spec.classId]
-      const e=configureRaider(hull(frame.kind,0,0,0),spec)
+      const e=chapterShip(spec,this.room)
       const id=++this.serial
       Object.assign(e,{id:'R'+this.room+'-'+id,group:'Волна '+this.room,spin:id%2?1:-1,
-        phase:this.random()*Math.PI*2,gun:1.65+i*.72,boss,superboss:boss&&this.room===ROOMS,
-        name:spec.name,xp:spec.xp,maneuver:spec.maneuver,range:spec.range})
+        phase:this.random()*Math.PI*2,gun:1.65+i*.72})
       this.place(e,Math.PI+(i-(formation.length-1)/2)*spread/formation.length)
-      e.hp=e.max=boss?spec.hp:Math.round(spec.hp*(1+.009*(this.room-1)))
-      e.shield=e.shieldMax=spec.shield
       if(boss){
         this.flagship=e
         this.leaderName=spec.name
@@ -207,7 +215,7 @@ export class ChapterBattle extends Battle{
   }
   damage(e,shot,direct=true){
     if(!e.hp)return
-    if(e===this.player)shot={...shot,damage:shot.damage*this.map.incomingDamage}
+    if(e===this.player)shot={...shot,damage:shot.damage*this.incomingDamage}
     const {hp,shield}=e
     super.damage(e,shot,direct)
     if(e===this.player)return

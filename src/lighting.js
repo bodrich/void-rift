@@ -2,7 +2,7 @@ import * as T from 'three'
 
 // The astronomical shell is compressed. Positions, the apparent disc, light
 // vectors and depth tests still use a single frame of reference in world space.
-export const sunlight=new T.Vector3(-346,-620,-809)
+export const sunlight=new T.Vector3(-398,-620,-809)
 export const globe=new T.Vector3(312,-311,-431)
 export const moonCenter=new T.Vector3(-81,-372,-462)
 export const sunRadius=10.8

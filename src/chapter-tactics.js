@@ -51,18 +51,33 @@ export function flyEnemy(game,e,dt){
       strafe=spin*.16
       break
   }
-  if(game.blocked(e,aim)){
-    strafe=spin
-    power=.51
-  }
+  // Pick a side of the nearest blocker and stay on that side until the
+  // wings are clear. Flipping the turn at the centre pins a ship to a rock.
+  let blocker,nearest=aim.distance
+  const dx=Math.sin(course),dz=Math.cos(course)
   for(const rock of game.rocks){
-    if(distance(e,rock)>rock.r+e.extent+2.5)continue
-    const side=turn(bearing,heading(e,rock))
-    if(Math.abs(side)>1.14)continue
-    bearing-=Math.sign(side||spin)*1.18
-    power=.5
-    break
+    const x=rock.x-e.x,z=rock.z-e.z,along=x*dx+z*dz
+    if(along<0||along>=nearest||Math.abs(x*dz-z*dx)>rock.r+e.r*.78)continue
+    nearest=along
+    blocker=rock
   }
+  if(blocker){
+    const toward=heading(e,blocker)
+    if(e.detour!==blocker){
+      e.avoid=Math.sign(turn(course,toward))||spin
+      e.detourFrom=toward
+    }else if(Math.abs(turn(e.detourFrom,toward))>Math.PI*.75){
+      // A strafing pilot can circle the same rock at our angular speed.
+      // After three eighths of a lap, turn back to meet them head-on.
+      e.avoid*=-1
+      e.detourFrom=toward
+    }
+    const reach=blocker.r+e.r+.8
+    bearing=toward-e.avoid*(Math.asin(Math.min(1,reach/distance(e,blocker)))+.24)
+    strafe=e.avoid*.42
+    power=.85
+  }
+  e.detour=blocker
   if(Math.hypot(e.x,e.z)>RADIUS-4){
     bearing=Math.atan2(-e.x,-e.z)
     power=.85

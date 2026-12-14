@@ -8,8 +8,36 @@ const broadCorvette=new T.Vector3(4.06,2.44,5.29)
 const longFrigate=new T.Vector3(3.6,2.4,5.57)
 const longCruiser=new T.Vector3(3.83,2.71,7.68)
 const patrolShields={scout:sweptScout,frigate:longFrigate,corvette:broadCorvette,cruiser:longCruiser}
-const sizeFor=v=>v.kind==='player'?playerSize:patrolShields[v.classId]??hostileSize
 const playerSize=new T.Vector3(4.89,3.21,8.04)
+const fields=new Map(),origin=new T.Vector3()
+const sizeFor=v=>v.kind==='player'?playerSize:fields.get(v.projectId)?.size??patrolShields[v.classId]??hostileSize
+
+// A twin bow and an offset cargo deck do not fit the class ellipsoid.
+// Fit once to the actual deck. The bubble and its impacts must share both
+// the radii and the offset from the ship's rotation pivot.
+export function fitFleetShield(profile,geometry){
+  if(fields.has(profile.id))return fields.get(profile.id)
+  if(!geometry.boundingBox)geometry.computeBoundingBox()
+  const center=geometry.boundingBox.getCenter(new T.Vector3())
+  const size=geometry.boundingBox.getSize(new T.Vector3()).multiplyScalar(.5)
+  center.y=0
+  size.y=patrolShields[profile.classId].y
+  let factor=1
+  function cover(px,py,pz){
+    const x=(px-center.x)/size.x,z=(pz-center.z)/size.z,y=py/size.y
+    factor=Math.max(factor,(x*x+z*z)/Math.max(.1,1-y*y))
+  }
+  const pos=geometry.attributes.position
+  for(let i=0;i<pos.count;i++)cover(pos.getX(i),pos.getY(i),pos.getZ(i))
+  // The rotating upper assemblies are separate from the static deck.
+  for(const [x,y,z] of profile.mounts)cover(x,y+.79,z)
+  const pad=Math.sqrt(factor)*1.05
+  size.x*=pad
+  size.z*=pad
+  const field={size,center}
+  fields.set(profile.id,field)
+  return field
+}
 
 // Contacts live in the ship's frame, even if it banks through the shock front.
 export const attitude=v=>new T.Quaternion().setFromEuler(new T.Euler(v.pitch,v.angle+Math.PI,v.bank,'YXZ'))
@@ -20,6 +48,7 @@ export function toWorld(v,local){
 
 export function ripple(v,when,broken,shot){
   const size=sizeFor(v)
+  const center=fields.get(v.projectId)?.center??origin
   const inv=attitude(v).invert()
   let dir
   if(shot?.scatter)dir=new T.Vector3().copy(shot.scatter).normalize()
@@ -27,7 +56,7 @@ export function ripple(v,when,broken,shot){
     // Trace the last part of the shot back out to the ellipsoid. The planar
     // collision volumes sit inside it, so the near root is usually negative.
     const p=new T.Vector3(shot.x-v.x,shot.height??.4,shot.z-v.z)
-      .applyQuaternion(inv).divideScalar(v.scale).divide(size)
+      .applyQuaternion(inv).divideScalar(v.scale).sub(center).divide(size)
     const ray=new T.Vector3(shot.vx,0,shot.vz).applyQuaternion(inv).divide(size).normalize()
     const along=p.dot(ray)
     const disc=1-p.lengthSq()+along*along
@@ -44,7 +73,7 @@ export function ripple(v,when,broken,shot){
     if(hits.length>2)hits.pop()
     history.set(v,hits)
   }
-  return dir.clone().multiply(size)
+  return dir.clone().multiply(size).add(center)
 }
 const vertexShader=`
   varying vec3 n,viewN,toEye;
@@ -216,7 +245,8 @@ export function shield(friend,optics){
       u.grade.value=field.level
       u.pattern.value=field.kind==='flux'?1:field.kind==='prism'?2:0
     }
-    mesh.position.copy(ship.position)
+    const center=fields.get(data.projectId)?.center??origin
+    mesh.position.copy(center).multiplyScalar(data.scale).applyQuaternion(ship.quaternion).add(ship.position)
     mesh.quaternion.copy(ship.quaternion)
     mesh.scale.copy(sizeFor(data)).multiplyScalar(data.scale)
   }

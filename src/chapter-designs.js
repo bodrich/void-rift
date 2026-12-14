@@ -3,7 +3,7 @@
 // Negative space between pieces stays open for shots and ship collisions.
 const pair=rows=>[rows.map(([z,l,r,...h])=>[z,-r,-l,...h]),rows]
 const drives=(x,z,r,centre=40,main=.43)=>[[0,centre,main],[-x,z,r],[x,z,r]]
-const mounts=(x,z,aft)=>[[-x,z],[x,z],...aft===undefined?[]:[[0,aft]]]
+const mounts=(x,z,aft)=>[[-x,z],[x,z],...(aft===undefined?[]:[[0,aft]])]
 const capital=(x,z,aft,s,t)=>[...mounts(x,z,aft),[-s,t],[s,t]]
 
 // Atlas dock fleet. Short load paths, box girders, visible lifting forks.
@@ -186,10 +186,10 @@ const solveig={
     ]
   },
   LS40:{
-    name:'Полярис',bridge:[0,-26],bows:[[0,-40],[0,-36]],mounts:capital(21,-9,24,22,16),
+    name:'Полярис',bridge:[0,-26],bows:[[-2,-40],[2,-40]],mounts:capital(21,-9,24,22,16),
     drives:drives(14,39,.43,40,.54),
     strips:[
-      [[-40,-1,1,.14],[-31,-7,7,.43],[-11,-10,10,.83],[9,-9,9,.76],[36,-8,8,.33]],
+      [[-40,-3,3,.18],[-31,-7,7,.43],[-11,-10,10,.83],[9,-9,9,.76],[36,-8,8,.33]],
       ...pair([[-28,4,8,.27],[-19,7,19,.51],[-8,7,31,.82],[-3,11,34,.75],[1,12,24,.51],[4,9,16,.35]]),
       ...pair([[1,6,9,.34],[9,8,22,.54],[15,9,31,.72],[22,8,28,.61],[35,6,18,.4]]),
       ...pair([[-34,29,30,.43,.19],[-27,28,33,.51,.22],[-15,25,32,.56,.11],[-4,25,33,.48,.09]])

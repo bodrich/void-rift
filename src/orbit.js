@@ -225,6 +225,7 @@ export class Orbit extends T.Group{
   }
   animate(time,camera,p){
     this.dust.userData.velocity.set(p?.vx||0,0,p?.vz||0)
+    this.dust.material.uniforms.clock.value=p?time:0
     this.sky.position.copy(camera.position)
     const {x,z}=BY_ID.P6,eye=camera.position
     const d=Math.hypot(x-eye.x,z-eye.z,eye.y+2.6)
