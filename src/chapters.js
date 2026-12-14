@@ -27,7 +27,9 @@ export const newRun=(chapter,seed=Math.floor(Math.random()*2**31))=>({
 })
 // The pilot stays in the cleared arena until crossing the gate.
 export const currentRoom=run=>run.gate&&!run.pending?run.room-1:run.room
-export const reward=(index,room)=>Math.round((24+index*9+room*.64)*(room===ROOMS?6:isGuard(room)?2.5:1))
+// Keep the credit budget of a full chapter across the shorter route.
+export const reward=(index,room)=>room===ROOMS?CHAPTERS[index].finalReward:
+  (60+index*22+room*4)*(isGuard(room)?2.5:1)
 export function runLevel({chapter,xp}){
   const thresholds=CHAPTERS[chapter].levels
   let level=0
@@ -47,7 +49,7 @@ export function chapterShip(spec,room){
   const frame=frames[spec.classId]
   const e=configureRaider(hull(frame.kind,0,0,0),spec)
   const boss=!!spec.phases
-  e.hp=e.max=boss?spec.hp:Math.round(spec.hp*(1+.009*(room-1)))
+  e.hp=e.max=boss?spec.hp*2:Math.round(spec.hp*3*(1+.009*(room-1)))
   e.shield=e.shieldMax=spec.shield
   return Object.assign(e,{boss,superboss:boss&&room===ROOMS,
     name:spec.name,xp:spec.xp,maneuver:spec.maneuver,range:spec.range})

@@ -6,12 +6,22 @@ import {stateFrom,serializeState} from '../src/profile.js'
 import {panelContent} from '../src/ui.js'
 import {Optics} from '../src/optics.js'
 
-test('old saves keep the original lens and reject invalid effect percentages',()=>{
+test('first launch selects Cinema with camera shake and ray tracing enabled',()=>{
+  const {options}=stateFrom()
+  assert.deepEqual(presets.cinema.values,{grain:34,blur:24,motionBlur:72,bloom:70,vignette:54,aberration:18,scanlines:9})
+  assert.equal(matchingPreset(options),'cinema')
+  assert.equal(options.shake,true)
+  assert.equal(options.tracing,true)
+  const {optics}=rendererSpy()
+  for(const key of Object.keys(effects))assert.equal(optics.mix.uniforms[key].value,options[key]/100)
+})
+
+test('missing and invalid effect percentages fall back to Cinema',()=>{
   const old={enabled:false,shake:true,tracing:false,music:0,sfx:88,ambient:30}
-  const standard={grain:0,blur:0,motionBlur:50,bloom:50,vignette:0,aberration:0,scanlines:0}
-  assert.deepEqual(stateFrom({options:old}).options,{...old,...standard})
+  const expected={...old,...presets.cinema.values}
+  assert.deepEqual(stateFrom({options:old}).options,expected)
   const invalid={grain:-1,blur:101,motionBlur:false,bloom:'17',vignette:18.6,aberration:null,scanlines:Infinity}
-  assert.deepEqual(stateFrom({options:{...old,...invalid}}).options,{...old,...standard})
+  assert.deepEqual(stateFrom({options:{...old,...invalid}}).options,expected)
 })
 
 test('presets change only post-processing and custom values survive a reload',()=>{
@@ -60,7 +70,7 @@ test('the last pass updates in place and system motion preferences never overwri
   optics.present()
   optics.present(false)
   assert.equal(uniforms.grainFrame.value,0)
-  assert.equal(uniforms.grain.value,.28)
+  assert.equal(uniforms.grain.value,options.grain/100)
   assert.equal(uniforms.motionBlur.value,0)
   assert.equal(draws.length,1)
   assert.equal(draws[0],optics.mix)

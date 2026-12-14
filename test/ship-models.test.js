@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {MathUtils,Raycaster,Sprite,SpriteMaterial,Texture,Vector3} from 'three'
-import {CHAPTERS,chapterShip} from '../src/chapters.js'
+import {CHAPTERS,ROOMS,chapterShip} from '../src/chapters.js'
 import {patrolMemory,poseMount,ship} from '../src/hulls.js'
 import {fitPatrolModel,freePatrolModel} from '../src/patrol-model.js'
 import {patrolProjects} from '../src/patrol-profiles.js'
@@ -9,9 +9,9 @@ import {dock} from '../src/station.js'
 
 const designs=CHAPTERS.flatMap(ch=>[...Object.values(ch.fleet),...ch.bosses])
 
-test('the stern plating leaves all three detachable engine faces open at both detail levels',()=>{
+test('fore and aft plating leaves the sockets and detachable engine faces open at both detail levels',()=>{
   const pool={scout:ship('scout'),heavy:ship('heavy')}
-  const ray=new Raycaster(),forward=new Vector3(0,0,-1)
+  const ray=new Raycaster(),forward=new Vector3(0,0,-1),aft=new Vector3(0,0,1)
   for(const spec of designs){
     const body=chapterShip(spec,10),mesh=pool[body.kind]
     const project=patrolProjects[body.projectId]
@@ -29,6 +29,16 @@ test('the stern plating leaves all three detachable engine faces open at both de
           assert.equal(paint.getW(hit.face.a),4,id)
         }
       }
+      // Socket lenses occupy the first .024 units behind the bow. Test
+      // only the pressure hull, excluding the attached fittings.
+      ray.far=.124
+      for(const [x,y,z] of project.bows){
+        for(const dx of [0,-.08,.08]){
+          ray.set(new Vector3(x+dx,y,z-.1),aft)
+          assert.equal(ray.intersectObject(mesh,false).length,0,project.id+' bow at '+x)
+        }
+      }
+      ray.far=Infinity
     }
     freePatrolModel(mesh)
   }
@@ -63,7 +73,7 @@ test('moving fittings clear the raised bridges, cooling stacks and receivers ove
 })
 
 test('one set of navigation halos follows a pooled hull back into training',()=>{
-  const body=chapterShip(CHAPTERS[0].bosses.at(-1),50)
+  const body=chapterShip(CHAPTERS[0].bosses.at(-1),ROOMS)
   const mesh=ship(body.kind),lamp=new Sprite(new SpriteMaterial({map:new Texture()}))
   mesh.add(lamp)
   mesh.userData.running=[lamp]

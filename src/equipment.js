@@ -12,7 +12,7 @@ export const SLOTS=[
   {key:'repair',name:'Авторемонт',type:'repair',size:'L'}
 ]
 export const LEVELS=['I','II','III','IV','V','VI','VII','VIII','IX','X']
-export const MODULE_MAX=3
+export const MODULE_MAX=100
 const colors=[0x49ddff,0xb18aff,0xffb552,0x68ffbe,0x70adff,0xef86ff,0xff7752,0xafff6f,0xff599a,0xffeb93]
 const turrets=[
   ['laser','Лазерная',7,.23,41,'Быстрые импульсы снимают щиты и точно бьют по открытым узлам.'],
@@ -198,8 +198,8 @@ function drop(fit,pool,random){
 
 // A pilot can bring a second turret home before the first chapter clear.
 export const BOSS_LOOT={
-  10:{type:'turret',label:'Турель'},20:{type:'shield',label:'Щит'},
-  30:{type:'gun',label:'Курсовое орудие'},40:{type:'repair',label:'Авторемонт'}
+  3:{type:'turret',label:'Турель'},6:{type:'shield',label:'Щит'},
+  9:{type:'gun',label:'Курсовое орудие'},12:{type:'repair',label:'Авторемонт'}
 }
 export function bossLoot(fit,wave,random){
   const type=BOSS_LOOT[wave]?.type
@@ -240,19 +240,28 @@ export function merge(fit,id,slot){
 }
 
 const round=n=>Math.round(n*1000)/1000
+// Keep the original first three levels. Eight later upgrades give the
+// same stat increase as one early upgrade, including on existing saves.
+const moduleSteps=level=>level<=3?level-1:2+(level-3)/8
+
 export function itemFor(fit,id){
   const item=modelFor(id)
   if(!item)return null
   const rank=item.level-1
   for(const key of tracks(item))item[key]=fit.upgrades[item.kind]?.[key]??1
-  const mod=(item.moduleLevel??1)-1
+  const mod=moduleSteps(item.moduleLevel??item.damageLevel)
   switch(item.type){
-    case 'turret':
-      item.damage=round(item.damage*(1+.16*rank)*(1+.12*(item.damageLevel-1)))
-      item.interval=round(item.interval/(1+.06*rank)*(1-.1*(item.rateLevel-1)))
+    case 'turret':{
+      item.damage=round(item.damage*(1+.16*rank)*(1+.12*mod))
+      // After level 3 increase shots per second. Rounding the final interval
+      // to milliseconds would make consecutive upgrades identical.
+      const rate=moduleSteps(item.rateLevel)
+      const interval=round(item.interval/(1+.06*rank)*(1-.1*Math.min(rate,2)))
+      item.interval=interval/(1+.1*Math.max(0,rate-2))
       break
+    }
     case 'gun':
-      item.damageFactor=round((1+.16*rank)*(1+.12*(item.damageLevel-1)))
+      item.damageFactor=round((1+.16*rank)*(1+.12*mod))
       break
     case 'shield':
       item.capacity=Math.round(item.capacity*(1+.12*rank)*(1+.12*mod))

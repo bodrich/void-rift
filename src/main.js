@@ -10,7 +10,7 @@ import {Controls} from './bindings.js'
 import {pickedPerks} from './perk-cards.js'
 import {perkPreviews} from './perk-preview.js'
 import {effects,presets} from './graphics.js'
-import {CHAPTERS,ROOMS,MAX_LEVEL,runLevel,choose,offer,settle,equipment} from './chapters.js'
+import {CHAPTERS,ROOMS,GUARD_INTERVAL,MAX_LEVEL,runLevel,choose,offer,settle,equipment} from './chapters.js'
 import {SAVE_KEY,stateFrom,serializeState,startChapter,upgrade} from './profile.js'
 import {SLOTS,install,remove,merge,mergePlan,chapterLoot,trainingFit,tune} from './equipment.js'
 import {shipPower} from './power.js'
@@ -113,7 +113,7 @@ function results(game){
   const reward=next?`<p>Открыта глава «${CHAPTERS[run.chapter+1].name}».</p>`:
     won&&run?'<p>Ты прошёл все главы. Теперь можно повторить любую из них.</p>':
     run?.loot.length?'<p>Добыча уже в трюме. Установить её можно в ангаре.</p>':
-    run?'<p>За победу на 10-й волне ты получишь турель.</p>':''
+    run?`<p>За победу на ${GUARD_INTERVAL}-й волне ты получишь турель.</p>`:''
   return frame(title,stat('Сбито кораблей',run?run.kills:game.kills)+
     (run?stat('Уровень',`${runLevel(run)} / ${MAX_LEVEL}`)+
       stat('Пройдено волн',`${game.room-Number(!won)} / ${ROOMS}`)+stat('Получено',cr(run.earned)):'')+
@@ -283,6 +283,14 @@ function setupInput(){
   const offerStep={ArrowUp:-1,ArrowDown:1,ArrowLeft:-1,ArrowRight:1}
   $('#desk').addEventListener('input',e=>{
     if(e.target.id==='enemies')updateEnemies(e.target)
+    if(e.target.dataset.track)updateSlider(e.target)
+  })
+  // Rebuild the ship only on release, so a drag keeps its original slider.
+  $('#desk').addEventListener('change',e=>{
+    const track=e.target.dataset.track
+    if(!track||!training)return
+    changeAction(`tune:${track}:${e.target.value}`)
+    $(`[data-track="${track}"]`).focus({preventScroll:true})
   })
   document.addEventListener('click',e=>{
     const b=e.target.closest('[data-action]')
@@ -347,7 +355,7 @@ function setupInput(){
       e.preventDefault()
       carousel.move(code==='ArrowLeft'?-1:1)
     }
-    if(code==='Enter'&&mode!=='bay'&&!e.target.closest('button')){
+    if(code==='Enter'&&mode!=='bay'&&!e.target.closest('button,[data-track]')){
       e.preventDefault()
       audio.start()
       start()

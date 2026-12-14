@@ -2,6 +2,7 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
 import {fullLoadout} from './loadout.js'
+import {MODULE_MAX} from '../src/equipment.js'
 import {ship,poseMount,syncMounts} from '../src/hulls.js'
 import {systems} from '../src/systems.js'
 import {fitTurrets,muzzle} from '../src/traverse.js'
@@ -30,7 +31,7 @@ test('the swept 3D barrel vertices clear the actual deck, including the full rec
       const fit=kind==='player'?fullLoadout():undefined
       if(fit){
         fit.shield.level=fit.repair.level=fit.engine.level=3
-        fit.turrets.forEach((item,i)=>Object.assign(item,{kind:mounts[(i+cycle)%3],damageLevel:3,rateLevel:3}))
+        fit.turrets.forEach((item,i)=>Object.assign(item,{kind:mounts[(i+cycle)%3],damageLevel:MODULE_MAX,rateLevel:MODULE_MAX}))
       }
       const hull=ship(kind,fit)
       const body=fitTurrets({kind,angle:0,...systems(kind,1,0,fit)},fit)

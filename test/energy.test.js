@@ -21,7 +21,7 @@ test('another start keeps partial charge, offline time refills to the cap withou
   const p=restoreProfile()
   startChapter(p,now)
   const old=p.run
-  Object.assign(old,{room:25,pending:true,picks:['speed'],xp:450})
+  Object.assign(old,{room:2,pending:true,picks:['speed'],xp:13})
   assert.equal(startChapter(p,now+step/2),'started')
   assert.notEqual(p.run,old)
   assert.deepEqual(p.run,newRun(0,p.run.seed))

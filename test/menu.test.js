@@ -24,21 +24,21 @@ test('level and boss offers explain the reward and show the next wave',()=>{
   const state=stateFrom(),p=state.profiles[0]
   p.run={...newRun(0,96),pending:true,kills:2,xp:6}
   assert.ok(panelContent('offer',state).includes(`Уровень 1 / ${MAX_LEVEL}<`))
-  Object.assign(p.run,{room:10,xp:125,loot:[{name:'Пулемётная турель II',wave:10}],picks:['hull','speed','charge']})
+  Object.assign(p.run,{room:3,xp:CHAPTERS[0].levels[1]+16,loot:[{name:'Пулемётная турель II',wave:3}],picks:['hull','speed']})
   const guard=panelContent('offer',state)
   assert.match(guard,/Бонус за босса «Отбойник»/)
-  assert.match(guard,/Волна 11/)
+  assert.match(guard,/Волна 4 из 15/)
   assert.match(guard,/В трюм · Пулемётная турель II/)
-  assert.match(home(state,'campaign','port'),/50 волн за один вылет/)
+  assert.match(home(state,'campaign','port'),/15 волн за один вылет/)
   assert.doesNotMatch(home(state,'arena','port'),/Уровень \d|Выбери навык/)
 })
 
 test('the skill offer names an upcoming boss or superboss before its wave',()=>{
   const state=stateFrom(),p=state.profiles[0]
   for(const [i,chapter] of CHAPTERS.entries()){
-    p.run={...newRun(i,96),pending:true,room:9}
+    p.run={...newRun(i,96),pending:true,room:2}
     assert.ok(panelContent('offer',state).includes('Босс «'+chapter.bosses[0].name+'»'))
-    p.run.room=10
+    p.run.room=3
     assert.ok(panelContent('offer',state).includes(chapter.name))
     p.run.room=ROOMS-1
     assert.ok(panelContent('offer',state).includes(`Супербосс «${chapter.boss}»`))
@@ -47,14 +47,14 @@ test('the skill offer names an upcoming boss or superboss before its wave',()=>{
 
 test('pause shows the next unclaimed bounty even when the pilot is still at a gate',()=>{
   const run=newRun(0)
-  assert.match(runSummary(run),/Босс на 10-й волне.*Отбойник.*Награда.*Турель/)
-  run.room=10
-  assert.match(runSummary(run),/Босс на 10-й волне.*Отбойник/)
-  Object.assign(run,{room:11,gate:{},loot:[{type:'turret'}],earned:333})
+  assert.match(runSummary(run),/Босс на 3-й волне.*Отбойник.*Награда.*Турель/)
+  run.room=3
+  assert.match(runSummary(run),/Босс на 3-й волне.*Отбойник/)
+  Object.assign(run,{room:4,gate:{},loot:[{type:'turret'}],earned:333})
   assert.match(runSummary(run),/333 CR.*Предметов собрано.*<b>1<\/b>/)
-  assert.match(runSummary(run),/Босс на 20-й волне.*Клепальщик.*Награда.*Щит/)
-  run.room=50
-  assert.match(runSummary(run),/Босс на 50-й волне.*Привратник.*Награда.*3–7 предметов/)
+  assert.match(runSummary(run),/Босс на 6-й волне.*Клепальщик.*Награда.*Щит/)
+  run.room=15
+  assert.match(runSummary(run),/Босс на 15-й волне.*Привратник.*Награда.*3–7 предметов/)
 })
 
 test('all upgrade cards preserve their wording and only repeatable bonuses show a count',()=>{
@@ -99,17 +99,17 @@ test('the route links to each chapter boss and highlights the first wave beyond 
   const state=stateFrom(),p=state.profiles[0]
   for(const [i,chapter] of CHAPTERS.entries()){
     p.chapter=i
-    for(const best of [0,9,10,24,49,ROOMS]){
+    for(let best=0;best<=ROOMS;best++){
       p.best[i]=best
       const html=home(state,'campaign','port')
       const stops=[...html.matchAll(/data-action="boss:(\d+)" class="stop([^"]*)" aria-label="([^"]+)"/g)]
       assert.equal(stops.length,chapter.bosses.length)
       assert.equal(stops.filter(m=>m[2].includes('next')).length,1)
       for(const [,id,css,text] of stops){
-        const wave=(Number(id)+1)*10
+        const wave=(Number(id)+1)*3
         assert.ok(text.includes('Волна '+wave+'. '+chapter.bosses[id].name))
         assert.equal(css.includes('passed'),wave<=best)
-        assert.equal(css.includes('next'),Number(id)===Math.min(4,Math.floor(best/10)))
+        assert.equal(css.includes('next'),Number(id)===Math.min(4,Math.floor(best/3)))
       }
     }
   }

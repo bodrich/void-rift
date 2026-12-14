@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import {fullFit} from './loadout.js'
 import {Controls} from '../src/bindings.js'
 import {Battle} from '../src/battle.js'
-import {CHAPTERS,ROOMS,MAX_LEVEL,ChapterBattle,choose,equipment,levelProgress,newRun,offer,reward,runLevel,settle} from '../src/chapters.js'
-import {available,restoreProfile,stateFrom,serializeState,upgrade} from '../src/profile.js'
+import {CHAPTERS,ROOMS,GUARD_INTERVAL,MAX_LEVEL,ChapterBattle,choose,equipment,levelProgress,newRun,offer,reward,runLevel,settle} from '../src/chapters.js'
+import {SAVE_KEY,available,restoreProfile,stateFrom,serializeState,upgrade} from '../src/profile.js'
 
 const dt=1/120
 const fresh=()=>{
@@ -12,7 +12,7 @@ const fresh=()=>{
   p.run=newRun(0,443)
   return p
 }
-const shot=(game,e)=>game.damage(e,{kind:'pulse',x:e.x,z:e.z,damage:5000,friend:true})
+const shot=(game,e)=>game.damage(e,{kind:'pulse',x:e.x,z:e.z,damage:2*(e.max+e.shield),friend:true})
 const finish=game=>{
   for(const e of game.enemies)shot(game,e)
   game.step(dt)
@@ -102,14 +102,15 @@ function checkBossPhases(b,spec){
   assert.equal(b.phases.length,0)
 }
 
-const levelWaves=[1,4,8,14,18,24,28,35,44,49]
-const bossDrops=[[10,'turret'],[20,'shield'],[30,'gun'],[40,'repair']]
+const levelWaves=[1,2,4,5,7,8,10,11,13,14]
+const bossDrops=[[3,'turret'],[6,'shield'],[9,'gun'],[12,'repair']]
 
 for(const escorts of [true,false]){
-  test('50 waves, four bonus choices and one payment per battle '+(escorts?'with all boss phases':'with instant boss kills'),()=>{
+  test('15 waves, four bonus choices and one payment per battle '+(escorts?'with all boss phases':'with instant boss kills'),()=>{
     const p=restoreProfile()
     assert.equal(MAX_LEVEL,levelWaves.length)
-    assert.equal(ROOMS,50)
+    assert.equal(ROOMS,15)
+    assert.equal(GUARD_INTERVAL,3)
     for(const [chapter,map] of CHAPTERS.entries()){
       assert.equal(p.chapter,chapter)
       assert.ok(available(p,chapter))
@@ -124,10 +125,10 @@ for(const escorts of [true,false]){
         assert.equal(b.wave,i)
         assert.equal(b.waveCount,ROOMS)
         assert.equal(b.system,map.system)
-        assert.equal(!!b.flagship,i%10===0)
+        assert.equal(!!b.flagship,i%GUARD_INTERVAL===0)
         assert.ok(b.enemies.length>0)
         if(b.flagship){
-          const spec=map.bosses[i/10-1]
+          const spec=map.bosses[i/GUARD_INTERVAL-1]
           assert.equal(b.flagship.superboss,i===ROOMS)
           assert.equal(b.flagship.projectId,spec.projectId)
           if(escorts)checkBossPhases(b,spec)
@@ -170,15 +171,15 @@ for(const escorts of [true,false]){
         }
         assert.equal(choose(r,offer(r)[0]),false)
         assert.equal(r.room,i+1)
-        assert.equal(r.picks.length,level+Math.floor(i/10))
+        assert.equal(r.picks.length,level+Math.floor(i/GUARD_INTERVAL))
         assert.equal(restoreProfile(p).run,null)
         crossGate(p)
       }
       assert.deepEqual(levels,levelWaves)
-      assert.deepEqual(bonuses,[10,20,30,40])
+      assert.deepEqual(bonuses,[3,6,9,12])
       assert.equal(r.earned,[2536,3087,3634][chapter])
     }
-    assert.deepEqual(p.best,[50,50,50])
+    assert.deepEqual(p.best,[15,15,15])
     assert.equal(p.chapter,2)
   })
 }
@@ -223,16 +224,16 @@ test('old and new saves discard the live run in every slot, even on a card or at
   }
 })
 
-test('a record of 15 in the new campaign grants no unlock, earned legacy access survives reloading',()=>{
-  const p=restoreProfile({best:[15,0,0],cleared:0})
+test('the shorter campaign starts in a separate save and only full chapters unlock the next one',()=>{
+  assert.notEqual(SAVE_KEY,'void-rift-runs-v1')
+  const p=restoreProfile({best:[14,15,15],cleared:3})
+  assert.deepEqual(p.best,[14,0,0])
   assert.equal(available(p,1),false)
-  const old=restoreProfile({best:[15,15,3]})
-  assert.equal(old.cleared,2)
-  assert.ok(available(old,2))
-  old.best[0]=27
-  assert.deepEqual(restoreProfile(old),old)
-  assert.equal(restoreProfile({best:[14,15,15]}).cleared,0)
-  assert.equal(restoreProfile({best:[50,49,50]}).cleared,1)
+  const done=restoreProfile({best:[15,15,3]})
+  assert.equal(done.cleared,2)
+  assert.ok(available(done,2))
+  assert.deepEqual(restoreProfile(done),done)
+  assert.deepEqual(restoreProfile({best:[16,15,15]}).best,[0,0,0])
 })
 
 test('loss drops temporary perks only, training cannot settle a campaign run',()=>{

@@ -1,9 +1,9 @@
 import {CHAPTERS,ROOMS,newRun} from './chapters.js'
 import {createFit,itemFor,tune,tracks,MODULE_MAX} from './equipment.js'
-import {presets} from './graphics.js'
+import {defaultEffects} from './graphics.js'
 
-export const SAVE_KEY='void-rift-runs-v1'
-export const defaults={enabled:true,shake:true,tracing:true,music:32,sfx:65,ambient:50,...presets.standard.values}
+export const SAVE_KEY='void-rift-runs-v2'
+export const defaults={enabled:true,shake:true,tracing:true,music:32,sfx:65,ambient:50,...defaultEffects}
 const integer=(n,max=1e9)=>Number.isSafeInteger(n)&&n>=0&&n<=max
 const number=(n,max,otherwise=0)=>integer(n,max)?n:otherwise
 export const available=(p,i)=>i>=0&&i<CHAPTERS.length&&(i<=p.cleared||p.best[i-1]===ROOMS)
@@ -29,12 +29,8 @@ export function startChapter(p,now=Date.now()){
 
 export function restoreProfile(raw={}){
   const best=CHAPTERS.map((_,i)=>number(raw?.best?.[i],ROOMS))
-  // Retain access earned in the old 15-wave campaign without manufacturing
-  // a record of 50. Only legacy profiles lack a separate completion count.
-  const legacy=raw?.cleared===undefined&&best.every(score=>score<=15)
-  const previous=legacy?CHAPTERS.length:number(raw?.cleared,CHAPTERS.length)
   let cleared=0
-  while(cleared<best.length&&best[cleared]>=(cleared<previous?15:ROOMS))cleared++
+  while(best[cleared]===ROOMS)cleared++
   for(let i=cleared+1;i<best.length;i++)best[i]=0
   return {credits:number(raw?.credits,1e9,300),kills:number(raw?.kills),best,cleared,
     energyFullAt:number(raw?.energyFullAt,Date.now()+MAX_ENERGY*ENERGY_INTERVAL),

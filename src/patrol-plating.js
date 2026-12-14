@@ -42,6 +42,25 @@ export function sternClearance(p){
   return {...p,strips}
 }
 
+// Several front panels used to end exactly on the luminous face of a
+// socket, producing alternating black and bright pixels on a fly-by.
+// Recess the sheet behind the socket without moving the attachment.
+export function bowClearance(p){
+  const strips=p.strips.map((rows,i)=>{
+    if(i>=p.plateCount)return rows
+    const [z,w,lo,h,x]=rows[0]
+    // The sail has a pointed centre with a socket on each sloping cheek.
+    if(p.id==='CS6'&&i===0){
+      const seat=p.bows[0][2]+.027
+      return [rows[0],[seat,.33,-.225,.31,x],...rows.slice(1)]
+    }
+    const socket=p.bows.find(([u,,v])=>v>=z&&v-z<.2&&Math.abs(u-x)<w+.24)
+    if(!socket)return rows
+    return [[socket[2]+.079,w,lo,h,x],...rows.slice(1)]
+  })
+  return {...p,strips}
+}
+
 // Apply a cut-out plate to a sloped surface. The local normal direction is
 // given by the last coordinate of 'at'. No polygons share a coplanar cap.
 export function inlay(b,at,path,level,material){
@@ -58,6 +77,48 @@ export function panel(b,at,path,lo,hi,material,bevel=.08){
   b.surface(top,material)
 }
 export const rect=(x1,y1,x2,y2)=>[[x1,y1],[x2,y1],[x2,y2],[x1,y2]]
+
+// Divide a pressure frame into independent panels around the openings.
+// Wide transverse beams carry more than one grille, each with its own lip.
+function fascia(b,p,rows,style){
+  const [z,w,lo,hi,x]=rows[0]
+  if(w<.16||hi-lo<.215)return
+  let bays=[[x-w*.883,x+w*.883]]
+  for(const [u,,v] of p.bows){
+    if(Math.abs(z-v)>.41)continue
+    bays=bays.flatMap(([l,r])=>[[l,Math.min(r,u-.223)],[Math.max(l,u+.223),r]])
+      .filter(([l,r])=>r-l>.139)
+  }
+  const ice=style.yard==='solveig',hot=style.yard==='cinnabar'
+  for(const [l,r] of bays){
+    const n=Math.ceil((r-l)/1.37)
+    for(let j=0;j<n;j++){
+      const width=(r-l)/n
+      const at=(u,v,d)=>[l+(u+j)*width,mix(lo,hi,v),z-d]
+      const shield=ice?[[.015,.537],[.306,.347],[.683,.347],[.985,.537],[.672,.761],[.317,.761]]:
+        [[.017,.38],[.103,.149],[.91,.149],[.983,.35],[.934,.823],[.098,.823]]
+      panel(b,at,shield,-.021,.049,ice?jade:hot?wine:nickel)
+      if(width<.28){
+        inlay(b,at,rect(.27,.441,.73,.57),.053,style.window)
+        continue
+      }
+      if(ice){
+        inlay(b,at,[[.18,.541],[.47,.406],[.82,.541],[.47,.598]],.054,style.lamp)
+        continue
+      }
+      panel(b,at,rect(.108,.291,.905,.725),.035,.063,ink)
+      const count=Math.max(2,Math.round(width/.141))
+      for(let k=0;k<count;k++){
+        const a=.159+.689*k/count
+        if(hot)inlay(b,at,rect(a,.368,a+.57/count,.64),.066,k%3?copper:style.window)
+        else panel(b,at,rect(a,.319,a+.368/count,.688),.056,.082,k===0?style.trim:iron)
+      }
+      if(width>.5){
+        for(const a of [.132,.71])inlay(b,at,rect(a,.202,a+.151,.28),.054,hot?copper:style.window)
+      }
+    }
+  }
+}
 
 // Exposed flanks get a dark continuous gallery, glazing, then a stepped
 // rubbing strake. Every point follows the local keel, beam and sheer.
@@ -113,6 +174,7 @@ function keel(b,at,style,phase,length){
 // in metres instead of station count keeps capital ships at the same scale.
 export function plateFlanks(b,p,style){
   for(const [i,rows] of p.strips.slice(0,p.plateCount).entries()){
+    if(p.yard)b.weld(()=>fascia(b,p,rows,style))
     for(let j=1;j<rows.length;j++){
       const a=rows[j-1],c=rows[j]
       const length=c[0]-a[0],span=Math.hypot(length,c[4]-a[4])

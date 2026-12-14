@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
-import {ChapterBattle,CHAPTERS,ROOMS,newRun,choose,offer,settle} from '../src/chapters.js'
+import {ChapterBattle,CHAPTERS,ROOMS,GUARD_INTERVAL,newRun,chapterShip,choose,offer,settle} from '../src/chapters.js'
 import {flyEnemy,updateBoss} from '../src/chapter-tactics.js'
 import {restoreProfile,serializeState,stateFrom,startChapter} from '../src/profile.js'
 import {install} from '../src/equipment.js'
@@ -28,7 +28,7 @@ test('each chapter has six local ship designs and five different bosses, with ma
     const intel=intelScreen(map)
     assert.equal(intel.match(/data-action="inspect:/g).length,11)
     assert.equal(map.bosses.length,5)
-    assert.deepEqual(map.rooms.flatMap((s,i)=>s.includes('B')?[i+1]:[]),[10,20,30,40,50])
+    assert.deepEqual(map.rooms.flatMap((s,i)=>s.includes('B')?[i+1]:[]),[3,6,9,12,15])
     assert.deepEqual([...new Set(map.rooms.join('').replaceAll('B',''))].sort(),Object.keys(map.fleet))
     for(const spec of [...regular,...map.bosses]){
       const {projectId:id,classId}=spec,p=patrolProjects[id]
@@ -87,9 +87,31 @@ test('every wave spawns inside the arena, clear of obstacles and other ships',()
   }
 })
 
+test('campaign hulls match reconnaissance, and the damage tier changes after each boss',()=>{
+  const damage=[
+    [.72,.98,1.24,1.48,1.72],
+    [1.4,1.56,1.72,1.88,2],
+    [1.38,1.46,1.52,1.58,1.66]
+  ]
+  for(const [chapter,map] of CHAPTERS.entries()){
+    for(const [i,formation] of map.rooms.entries()){
+      const b=arena(chapter,i+1),p=b.player
+      for(const [j,code] of [...formation].entries()){
+        const spec=code==='B'?map.bosses[(i+1)/GUARD_INTERVAL-1]:map.fleet[code]
+        const enemy=b.enemies[j]
+        assert.equal(enemy.hp,chapterShip(spec,i+1).max)
+        assert.equal(enemy.max,code==='B'?spec.hp*2:Math.round(spec.hp*3*(1+.009*i)))
+        assert.equal(enemy.shield,spec.shield)
+      }
+      b.damage(p,{kind:'pulse',x:p.x,z:p.z,damage:10,friend:false})
+      assert.ok(Math.abs(p.max-p.hp-10*damage[chapter][Math.floor(i/GUARD_INTERVAL)])<1e-8)
+    }
+  }
+})
+
 test('the open loading frame, fork and twin hulls have physical gaps',()=>{
   // The slag carrier has a wider port hull, shifting its gap to starboard.
-  for(const [chapter,room,gap,station] of [[0,40,0,0],[0,50,0,-25],[2,40,6,0]]){
+  for(const [chapter,room,gap,station] of [[0,12,0,0],[0,15,0,-25],[2,12,6,0]]){
     const boss=arena(chapter,room).flagship
     const p=patrolProjects[boss.projectId],z=p.zAt(station)
     assert.equal(covers(boss,fromLocal(boss,{x:gap*p.sx,z})),false,p.id)
@@ -97,7 +119,7 @@ test('the open loading frame, fork and twin hulls have physical gaps',()=>{
     assert.ok(covers(boss,fromLocal(boss,{x,z:bridgeZ})),p.id)
   }
   // A pulse can travel between the two prongs before it reaches the deck.
-  const boss=arena(0,50).flagship,p=patrolProjects[boss.projectId]
+  const boss=arena(0,ROOMS).flagship,p=patrolProjects[boss.projectId]
   const nose=fromLocal(boss,{x:0,z:p.zAt(-45)})
   const dx=-Math.sin(boss.angle),dz=-Math.cos(boss.angle),unit=p.sz*boss.scale
   assert.equal(intercept(nose,dx,dz,boss,.07,33*unit),Infinity)
@@ -106,7 +128,7 @@ test('the open loading frame, fork and twin hulls have physical gaps',()=>{
 
 test('each phase advertises fixed, asteroid-clipped paths before firing',()=>{
   const patterns=new Set()
-  for(const chapter of CHAPTERS.keys())for(const room of [10,20,30,40,50]){
+  for(const chapter of CHAPTERS.keys())for(const room of [3,6,9,12,15]){
     const events=[]
     const b=arena(chapter,room,33,name=>events.push(name)),e=b.flagship
     for(const phase of [null,...b.phases]){
@@ -145,7 +167,7 @@ test('each phase advertises fixed, asteroid-clipped paths before firing',()=>{
 })
 
 test('EMP interrupts a charging boss and prevents an invisible delayed volley',()=>{
-  const b=arena(2,50),e=b.flagship
+  const b=arena(2,ROOMS),e=b.flagship
   e.nextVolley=0
   updateBoss(b,e,dt)
   assert.ok(e.volley)
@@ -162,14 +184,14 @@ test('the first boss improves the next expedition even after a loss, but its bon
   const state=stateFrom(),p=state.profiles[0]
   startChapter(p)
   const run=p.run
-  Object.assign(run,{room:10,xp:88,picks:['hull','charge','speed']})
+  Object.assign(run,{room:3,xp:CHAPTERS[0].levels[1],picks:['hull','charge']})
   const b=new ChapterBattle(p)
   b.damage(b.flagship,{kind:'pulse',x:0,z:0,damage:5000,friend:true})
   b.step(dt)
   settle(p,b)
   const [item]=run.loot
   assert.equal(item.type,'turret')
-  assert.equal(item.wave,10)
+  assert.equal(item.wave,3)
   const pending=stateFrom(JSON.parse(serializeState(state))).profiles[0]
   assert.equal(pending.run,null)
   assert.deepEqual(pending.fit,p.fit)
@@ -183,7 +205,7 @@ test('the first boss improves the next expedition even after a loss, but its bon
   settle(p,next)
   const saved=stateFrom(JSON.parse(serializeState(state))).profiles[0]
   assert.equal(saved.run,null)
-  assert.equal(saved.best[0],10)
+  assert.equal(saved.best[0],3)
   assert.equal(saved.credits,p.credits)
   assert.deepEqual(saved.fit,pending.fit)
   assert.ok(install(saved.fit,'starboard',item.id))

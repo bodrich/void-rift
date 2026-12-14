@@ -1,5 +1,5 @@
 import {chapterHull} from './chapter-yard.js'
-import {driveCasing,plateFlanks,sternClearance} from './patrol-plating.js'
+import {driveCasing,plateFlanks,sternClearance,bowClearance} from './patrol-plating.js'
 
 // The same pressure frames are built at both distances. Retain all
 // apertures, sockets and emitters when stripping out close-up details.
@@ -82,7 +82,7 @@ function nozzle(b,x,y,z,r,sign,fine,tint){
   })
 }
 export function projectHull(b,p,fine){
-  p=sternClearance(p)
+  if(p.yard)p=bowClearance(sternClearance(p))
   const paint=p.yard?chapterHull(b,p,fine):patrolPaint
   const tint=paint.drive
   if(!p.yard){

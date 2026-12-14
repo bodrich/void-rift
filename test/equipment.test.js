@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {SLOTS,LEVELS,defaultLoadout,createFit,fits,cargo,itemFor,install,remove,resolveLoadout,tune,
+import {SLOTS,LEVELS,MODULE_MAX,defaultLoadout,createFit,fits,cargo,itemFor,install,remove,resolveLoadout,tune,tracks,
   chapterLoot,merge,mergePlan} from '../src/equipment.js'
 import {PRIMARY} from '../src/arsenal.js'
 import {Battle} from '../src/battle.js'
@@ -188,18 +188,41 @@ test('module ranks are shared across sockets, levels, future drops and saves onl
   assert.equal(quote(p,'starboard','damageLevel').price,300)
   assert.ok(upgrade(p,'starboard','damageLevel'))
   assert.ok(upgrade(p,'aft','rateLevel'))
-  assert.equal(upgrade(p,'aft','damageLevel'),false)
-  assert.equal(p.credits,600)
+  assert.ok(upgrade(p,'aft','damageLevel'))
+  assert.equal(p.credits,150)
   assert.ok(merge(fit,'laser-0','starboard'))
   const restored=reload(fit),gear=resolveLoadout(restored)
   assert.deepEqual(gear.turrets[0],base.turrets[0])
   for(const laser of [...gear.turrets.slice(1),itemFor(restored,'laser-9'),...cargo(restored)]){
-    assert.equal(laser.damageLevel,3)
+    assert.equal(laser.damageLevel,4)
     assert.equal(laser.rateLevel,2)
     assert.ok(laser.damage>base.turrets[1].damage)
     assert.ok(laser.interval<base.turrets[1].interval)
   }
   assert.equal(itemFor(createFit(),'laser-1').damageLevel,1)
+})
+
+test('all upgrade tracks can reach 100, survive a reload and stop charging at the cap',()=>{
+  assert.equal(MODULE_MAX,100)
+  const p=restoreProfile()
+  p.fit=fullFit()
+  for(const slot of ['port','gun','engine','repair','shield']){
+    const id=p.fit.installed[slot]
+    for(const key of tracks(itemFor(p.fit,id))){
+      assert.ok(tune(p.fit,id,key,99))
+      assert.deepEqual(quote(p,slot,key),{id,price:14850,rank:100})
+      p.credits=14849
+      assert.equal(upgrade(p,slot,key),false)
+      assert.equal(p.credits,14849)
+      p.credits=30000
+      assert.ok(upgrade(p,slot,key))
+      const saved=restoreProfile(JSON.parse(JSON.stringify(p)))
+      assert.equal(itemFor(saved.fit,id)[key],100)
+      assert.equal(quote(saved,slot,key),undefined)
+      assert.equal(upgrade(saved,slot,key),false)
+      assert.equal(saved.credits,15150)
+    }
+  }
 })
 
 test('a merged course weapon stacks its module and run bonuses in combat',()=>{
@@ -249,11 +272,11 @@ test('invalid saves cannot inject stats, duplicate mounts or bypass level limits
   fit.installed.starboard=fit.installed.port
   fit.installed.shield='rail'
   Object.assign(fit.inventory,{'laser-10':1,'laser-01':1,unknown:5,rail:-1,prism:1.5,flux:'1',twin:0})
-  fit.upgrades.quad={moduleLevel:99,speed:Infinity,name:'<injected>'}
+  fit.upgrades.quad={moduleLevel:101,speed:Infinity,name:'<injected>'}
   fit.upgrades.bullet={damageLevel:-2,rateLevel:2.5}
   assert.deepEqual(createFit(fit),createFit())
   assert.deepEqual(createFit({installed:{gun:'beam'}}),createFit())
-  for(const value of [0,4,-1,2.4,'2',null,NaN])assert.equal(tune(fit,'quad','moduleLevel',value),false)
+  for(const value of [0,101,-1,2.4,'2',null,NaN])assert.equal(tune(fit,'quad','moduleLevel',value),false)
   assert.equal(tune(fit,'bullet-0','level',3),false)
   assert.equal(tune(fit,'missing','damageLevel',3),false)
   const loaded=fullFit()

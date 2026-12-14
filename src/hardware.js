@@ -22,11 +22,13 @@ const profiles={
   hostile:{trunnion:.29,muzzle:1.21,ports:ports(.178,0,-1.21),
     barrels:[...pair(.178,.31,.74,.137,.15),...pair(.178,.74,1.21,.092,.092)]}
 }
+// The model and its clearance profile have room for three physical banks.
+const bankCount=level=>Math.min(3,level??1)
 const variants=new Map()
 export function turretProfile(kind,item){
   const style=kind==='player'?item.kind:'hostile'
   if(style==='empty')return profiles.empty
-  const power=item?.damageLevel||1,rate=item?.rateLevel||1
+  const power=bankCount(item?.damageLevel),rate=bankCount(item?.rateLevel)
   const key=style+'-'+power+'-'+rate
   if(!variants.has(key)){
     const base=profiles[style],barrels=[...base.barrels]
@@ -49,7 +51,8 @@ export function addTurret(b,item){
     }
     return
   }
-  const {kind,damageLevel:power,rateLevel:rate,color}=item
+  const {kind,color}=item
+  const power=bankCount(item.damageLevel),rate=bankCount(item.rateLevel)
   const lamp=[color,1]
   b.hub(0,-.08,0,.435,.192,black,32)
   b.hub(0,.039,0,.453,.07,titanium,32)
@@ -99,7 +102,8 @@ export function addBarrels(b,item){
     for(const s of [-1,1])b.box(s*.089,.1,0,.044,.012,.267,black)
     return
   }
-  const {kind,damageLevel:power,color}=item
+  const {kind,color}=item
+  const power=bankCount(item.damageLevel)
   const lamp=[color,1]
   for(const s of [-1,1]){
     if(kind==='missile'){
@@ -193,8 +197,7 @@ function addPrimary(b,{kind,color,heavy}){
   }
 }
 
-// The deck has room for three banks of fins, even on level X equipment.
-const banks=item=>Math.min(3,Math.max(item.level,item.moduleLevel??1))
+const banks=item=>bankCount(Math.max(item.level,item.moduleLevel??1))
 function generator(b,item,z){
   const {kind,color}=item,level=banks(item)
   const repair=z>-2

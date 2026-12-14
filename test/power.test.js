@@ -1,11 +1,10 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {install,itemFor,merge,remove,tracks,tune} from '../src/equipment.js'
+import {MODULE_MAX,install,itemFor,merge,remove,tracks,trainingFit,tune} from '../src/equipment.js'
 import {CHAPTERS,ROOMS,newRun} from '../src/chapters.js'
 import {stateFrom,startChapter,upgrade} from '../src/profile.js'
 import {itemPower,shipPower,previewPower} from '../src/power.js'
 import {home,missionInfo,mergeScreen,panelContent} from '../src/ui.js'
-import {fullFit} from './loadout.js'
 
 test('power comes from the fitted ship, independent of loot, temporary bonuses and profile progress',()=>{
   const state=stateFrom(),p=state.profiles[0]
@@ -31,21 +30,35 @@ test('power comes from the fitted ship, independent of loot, temporary bonuses a
   assert.deepEqual(shipPower(p.fit),starter)
 })
 
-test('upgrading each module track increases the contribution of its equipment',()=>{
-  const fit=fullFit()
-  for(const id of new Set(Object.values(fit.installed))){
-    const base=itemFor(fit,id)
-    for(const key of tracks(base)){
-      let score=itemPower(itemFor(fit,id))
-      for(const rank of [2,3]){
+test('every upgrade increases power at every equipment tier, including the fastest turret',()=>{
+  const fit=trainingFit(stateFrom().profiles[0].fit)
+  for(const id of Object.keys(fit.inventory)){
+    for(const key of tracks(itemFor(fit,id))){
+      let gear=itemFor(fit,id)
+      for(let rank=2;rank<=MODULE_MAX;rank++){
         assert.ok(tune(fit,id,key,rank))
-        const next=itemPower(itemFor(fit,id))
-        assert.ok(next>score,id+' '+key)
-        score=next
+        const next=itemFor(fit,id)
+        if(key==='rateLevel')assert.ok(next.interval>0&&next.interval<gear.interval)
+        assert.ok(itemPower(next)>itemPower(gear),id+' '+key+' '+rank)
+        gear=next
       }
+      tune(fit,id,key,1)
     }
   }
   assert.equal(itemPower(null),0)
+})
+
+test('the hangar previews the last paid level and disables the finished track',()=>{
+  const state=stateFrom(),p=state.profiles[0]
+  p.credits=30000
+  tune(p.fit,'bullet-0','rateLevel',99)
+  const before=home(state,'bay','port')
+  assert.match(before,/99 → 100/)
+  assert.match(before,/14\s850 CR/)
+  assert.ok(upgrade(p,'port','rateLevel'))
+  const after=home(state,'bay','port')
+  assert.match(after,/data-action="upgrade:rateLevel"[^>]*disabled>.*<span>100<\/span>\s*<strong>Макс\.<\/strong>/)
+  assert.doesNotMatch(after,/undefined|NaN|Infinity/)
 })
 
 test('hangar previews count all affected turrets and never spend copies or credits',()=>{

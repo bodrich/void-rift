@@ -1,7 +1,7 @@
 import {patrolProjects} from './patrol-profiles.js'
 
-export const ROOMS=50
-export const GUARD_INTERVAL=10
+export const ROOMS=15
+export const GUARD_INTERVAL=3
 export const isBoss=wave=>wave>0&&wave<=ROOMS&&wave%GUARD_INTERVAL===0
 export const isGuard=wave=>isBoss(wave)&&wave<ROOMS
 export const bossAt=(map,wave)=>isBoss(wave)?map.bosses[wave/GUARD_INTERVAL-1]:undefined
@@ -17,15 +17,12 @@ function ship(projectId,hp,shield,xp,maneuver,range,guns,turrets=[]){
 const boss=(hull,scale,pattern,phases)=>({...hull,scale,pattern,phases})
 const phase=(at,pattern,changes={})=>({at,pattern,...changes})
 
-// Cumulative XP thresholds leave room for every possible reinforcement.
-// Even a one-hit boss kill or a full escort never consumes a bonus hand.
 export const CHAPTERS=[
   {
-    name:'Разлом Атласа',system:'atlas',tint:'#68edff',recommendedPower:1700,
-    incomingDamage:[.36,.49,.62,.74,.86],
+    name:'Разлом Атласа',system:'atlas',tint:'#68edff',recommendedPower:2700,finalReward:736,
+    incomingDamage:[.72,.98,1.24,1.48,1.72],
     message:'Из дока B2 пришёл сигнал бедствия. Освободи коридор от патрулей и пробейся через блокаду Привратника.',
     warning:'Привратник вызывает прикрытие и перекрывает проход параллельными залпами.',
-    levels:[6,30,75,160,225,345,420,575,815,965],
     fleet:{
       a:ship('SA1',68,6,3,'weave',8,['pulse']),
       b:ship('SA2',86,8,4,'pass',6,['gatling']),
@@ -48,19 +45,18 @@ export const CHAPTERS=[
         phase(.2,'wall',{maneuver:'press',range:6,haste:1.35})])
     ],
     rooms:[
-      'aa','aba','bb','aca','baa','abc','da','bca','dbb','B',
-      'caab','ea','dca','ebb','cdb','aadb','ed','bbbc','eaca','B',
-      'fab','cdc','ebbca','ddc','faa','bceb','faac','eda','fdb','B',
-      'dabbc','fca','eed','ddbb','feb','fabca','cded','ff','feca','B',
-      'dcbae','fdbb','eedc','ffab','dcbcd','fdea','efcc','dfdab','ffec','B'
+      'aa','ab','B',
+      'ca','db','B',
+      'ea','dcb','B',
+      'fa','eda','B',
+      'fdb','fecc','B'
     ]
   },
   {
-    name:'Кольца Сольвейга',system:'solveig',tint:'#85fff0',recommendedPower:3100,
-    incomingDamage:[.7,.78,.86,.94,1],
+    name:'Кольца Сольвейга',system:'solveig',tint:'#85fff0',recommendedPower:4400,finalReward:847,
+    incomingDamage:[1.4,1.56,1.72,1.88,2],
     message:'В ледяных кольцах исчезла эскадра связи. Пройди сквозь строй перехватчиков и отключи ретранслятор Белой тени.',
     warning:'Белая тень дважды восстанавливает барьер. Уходи в просветы между лучами.',
-    levels:[11,45,100,210,290,420,510,685,940,1095],
     fleet:{
       a:ship('SS1',83,16,3,'rush',2.2,['cutter']),
       b:ship('SS2',92,23,4,'weave',11,['pulse','pulse']),
@@ -83,19 +79,18 @@ export const CHAPTERS=[
         phase(.24,'eclipse',{shield:1,maneuver:'press',range:9,haste:1.3})])
     ],
     rooms:[
-      'bab','bcc','da','aaca','dbb','ccb','cad','baba','dcab','B',
-      'ebb','acdc','dde','eac','dabcb','edb','ccaab','adad','ebcb','B',
-      'fbc','eeda','dcdb','faa','bedc','ff','cabec','fdd','aefb','B',
-      'dedd','ceeb','faba','efc','bbdca','fcdd','eeab','cfec','dfdb','B',
-      'eddac','fef','fdbb','ddeaa','ffc','aebec','defa','ddff','feced','B'
+      'bab','cc','B',
+      'da','eb','B',
+      'ec','dab','B',
+      'fb','ed','B',
+      'fac','fed','B'
     ]
   },
   {
-    name:'Сердце Киновари',system:'cinnabar',tint:'#ffa065',recommendedPower:3700,
-    incomingDamage:[.69,.73,.76,.79,.83],
+    name:'Сердце Киновари',system:'cinnabar',tint:'#ffa065',recommendedPower:5800,finalReward:954,
+    incomingDamage:[1.38,1.46,1.52,1.58,1.66],
     message:'Крейсеры Киновари перекрыли последний переход. Выведи из строя Красного карлика и открой обратный путь.',
     warning:'Красный карлик выпускает две группы прикрытия. На последней фазе укрывайся за астероидами.',
-    levels:[13,50,125,250,335,490,600,810,1120,1335],
     fleet:{
       a:ship('SK1',116,12,3,'pass',4,['flak','flak']),
       b:ship('SK2',135,14,4,'press',8,['gatling','gatling']),
@@ -118,13 +113,23 @@ export const CHAPTERS=[
         phase(.21,'nova',{maneuver:'press',range:8,haste:1.4})])
     ],
     rooms:[
-      'acb','dbb','aaca','cd','babc','aadd','bcc','bdba','cdca','B',
-      'eba','caadc','edd','cbab','eac','ee','bdda','daec','edbb','B',
-      'fca','cdee','bdf','eabc','fdd','ccadb','fea','ebbde','fcd','B',
-      'dfbb','aeec','dedbc','fff','fed','cbdea','eecd','ffca','dfed','B',
-      'cebfd','deea','ffcb','efdd','efcea','feff','ccdfe','eeef','ffdec','B'
+      'acb','db','B',
+      'caa','eb','B',
+      'dc','eca','B',
+      'fba','edc','B',
+      'eec','fdbb','B'
     ]
   }
 ]
 
-for(const map of CHAPTERS)map.boss=map.bosses.at(-1).name
+for(const map of CHAPTERS){
+  map.boss=map.bosses.at(-1).name
+  // Each regular wave earns one level. Count guaranteed kills only, so
+  // skipping a boss phase never costs a level or its separate bonus pick.
+  map.levels=[]
+  let xp=0
+  for(const [i,formation] of map.rooms.entries()){
+    for(const code of formation)xp+=(code==='B'?bossAt(map,i+1):map.fleet[code]).xp
+    if(!isBoss(i+1))map.levels.push(xp)
+  }
+}

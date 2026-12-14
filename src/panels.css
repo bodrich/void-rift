@@ -55,19 +55,22 @@
 .training-gear h2{margin:10px 0 13px;font-size:28px}
 .training-gear h3{margin:12px 0 6px}
 .training-gear .unfit{font-size:19px}
-.training-models,.training-levels,.training-module{display:grid;gap:5px}
+.training-models,.training-levels{display:grid;gap:5px}
 .training-models:has(:nth-child(4)){grid-template-columns:1fr 1fr}
-.training-models button,.training-levels button,.training-module button,.classic,.enemy-count button{
+.training-models button,.training-levels button,.classic,.enemy-count button{
  background:#15294c;border:1px solid #5382b742;color:#d4e3ff}
 .training-models button{padding:12px 16px;text-align:left;font-size:21px}
 .training-models:has(:nth-child(4)) button{padding:6px 10px;font-size:18px}
 .training-models button[aria-pressed=true],.classic[aria-pressed=true]{
  color:white;background:linear-gradient(100deg,#116084,#103059);border-color:#55f5ff7c;box-shadow:inset 3px 0 var(--cyan)}
 .training-levels{grid-template-columns:repeat(10,1fr);gap:4px}
-.training-module{grid-template-columns:1fr repeat(3,68px);align-items:center;margin-top:5px}
-.training-levels button,.training-module button{font:500 18px/38px var(--mono)}
-.training-levels button[aria-pressed=true],.training-module button[aria-pressed=true]{color:var(--ink);background:var(--cyan)}
-.training-levels button{font-size:16px}
+.training-levels button{font:500 16px/38px var(--mono)}
+.training-levels button[aria-pressed=true]{color:var(--ink);background:var(--cyan)}
+.training-module.stat{gap:12px;border:0}
+.training-module.stat input[type=range]{flex:1}
+.training-module span:first-child{width:6em}
+.training-module .setting-value{width:5.5em;white-space:nowrap;color:var(--cyan)}
+.training-module input:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}
 .training-stats{margin-top:auto;padding-top:10px;border-top:1px solid var(--line)}
 .training-stats p{color:var(--cyan);font-size:19px}
 .training-stats small{display:block;margin-top:5px;line-height:1.2}
@@ -157,7 +160,9 @@ body.flying:has(#panel[open][data-page=settings]) #universe{translate:max(-23.5v
   padding:clamp(16px,3.5vh,34px) clamp(18px,2.5vw,38px);font-size:clamp(14px,min(1.52vw,2.09vh),18px);
   background:linear-gradient(128deg,#0f2140,#080f24 58%,#0a142d);border-color:#82bbe764;border-top-color:var(--cyan)
 }
-#panel[data-page=settings]::backdrop{backdrop-filter:none;background:linear-gradient(90deg,transparent 35%,#02071b55 58%,#02071b 94%)}
+#panel[data-page=settings]::backdrop{
+  backdrop-filter:none;background:linear-gradient(90deg,transparent 35%,#02071b55 58%,#02071b max(76%,100% - 282px))
+}
 #panel[data-page=settings] h2{margin:.17em 0 .52em}
 .settings-tabs,.presets{display:flex}
 .settings-tabs{border-bottom:1px solid var(--line)}
@@ -271,5 +276,5 @@ body.flying:has(#panel[open][data-page=settings]) #universe{translate:max(-23.5v
 .compact .locker{height:auto;min-height:270px;overflow:visible}
 .compact .locker .stock{min-height:0;max-height:270px}
 .compact .locker p,.compact .locker small,.compact .training-launch p{font-size:24px}
-.compact .training-models button,.compact .training-levels button,.compact .training-module button{font-size:22px;min-height:58px}
+.compact .training-models button,.compact .training-levels button,.compact .training-module{font-size:22px;min-height:58px}
 .compact .training-stats{margin-top:25px}

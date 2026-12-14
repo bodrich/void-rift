@@ -210,7 +210,24 @@ export function bowBarrel(b,kind){
   const emitter=kind==='pulse'||kind==='beam',size=kind==='plasma'||kind==='flak'?.24:.14
   b.tube(0,0,.04,.96,size,size*1.16,carbon,12)
   b.tube(0,0,.03,.16,size*1.08,size*1.09,steel,10)
-  b.tube(0,0,0,.031,size*.69,size*.72,emitter?ruby:warm,12)
+  // A recessed lens and a segmented ceramic rim replace the flat light
+  // disc. Keep the front plane at the original local origin.
+  b.weld(()=>{
+    const lamp=emitter?ruby:warm
+    const ring=(z,r)=>Array.from({length:16},(_,i)=>{
+      const a=(i+.5)*Math.PI/8
+      return [size*r*Math.cos(a),size*r*Math.sin(a),z]
+    })
+    let prev=ring(.037,1.02)
+    for(const [z,r,m] of [[.008,.937,metal],[0,.853,steel],[0,.734,carbon],
+      [.007,.679,i=>i%4===1?panel:lamp],[.008,.612,metal],[.024,.456,carbon],
+      [.019,.278,emitter?glass:metal]]){
+      const next=ring(z,r)
+      b.connect(prev,next,m)
+      prev=next
+    }
+    b.surface(prev,lamp)
+  })
   for(let i=0;i<3;i++)b.tube(0,0,.18+.096*i,.224+.096*i,size*1.05,size*1.17,emitter?ruby:metal,12)
   if(emitter)for(const s of side)b.box(s*size,size*.68,.44,.047,.045,.672,ruby)
 }

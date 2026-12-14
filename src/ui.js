@@ -176,7 +176,7 @@ function missionInfo(p,trial=false,count=null){
 }
 
 const quantity=stacks=>stacks.reduce((total,item)=>total+item.count,0)
-const decimal=n=>n.toLocaleString('ru-RU',{maximumFractionDigits:3})
+const decimal=n=>n.toLocaleString('ru-RU',{maximumFractionDigits:4})
 function stats(gear){
   switch(gear.type){
     case 'turret':return `${decimal(gear.damage)} урона каждые ${decimal(gear.interval)} с`
@@ -199,9 +199,8 @@ function installedGear(p,slot,gear){
   const names=moduleNames(gear)
   const upgrades=tracks(gear).map(k=>{
     const q=quote(p,slot,k)
-    const current=LEVELS[gear[k]-1]
     const delta=q?powerDelta(previewPower(p.fit,f=>tune(f,q.id,k,q.rank))):''
-    return button('upgrade:'+k,`<b>${names[k]}</b>${delta}<span>${current}${q?' → '+LEVELS[q.rank-1]:''}</span>
+    return button('upgrade:'+k,`<b>${names[k]}</b>${delta}<span>${gear[k]}${q?' → '+q.rank:''}</span>
       <strong>${q?cr(q.price):'Макс.'}</strong>`,'upgrade',!q||q.price>p.credits?'disabled':'')
   }).join('')
   return `<header><span class="stamp light">Установлено</span>
@@ -210,7 +209,7 @@ function installedGear(p,slot,gear){
     <div class="ranks" aria-label="Уровень ${gear.level} из 10">${LEVELS.map((_,i)=>`<i class="${i<gear.level?'lit':''}"></i>`).join('')}</div>
     <p>${stats(gear)}</p>${fusion}
     ${plan&&plan.count<3?'<small>Нужны три предмета одной модели и уровня.</small>':''}
-    <h3 class="stamp">Улучшения</h3>${upgrades}
+    <h3 class="stamp">Улучшения · до ${MODULE_MAX}-го уровня</h3>${upgrades}
     <small>Действуют на все экземпляры этой модели.</small>`
 }
 
@@ -272,9 +271,11 @@ function trainingLocker(fit,slot,gear){
   const models=catalog.map(m=>choice('fit:'+m.ids[(gear?.level??1)-1],m.name,m===selected)).join('')
   const levels=gear?LEVELS.map((label,i)=>choice('fit:'+selected.ids[i],label,gear.level===i+1)).join(''):''
   const modules=gear?tracks(gear).map(k=>{
-    const name=moduleNames(gear)[k]
-    const ranks=LEVELS.slice(0,MODULE_MAX).map((label,i)=>choice(`tune:${k}:${i+1}`,label,gear[k]===i+1)).join('')
-    return `<div class="training-module" role="group" aria-label="${name}"><span>${name}</span>${ranks}</div>`
+    const level=gear[k]
+    return `<label class="stat training-module"><span>${moduleNames(gear)[k]}</span>
+      <input type="range" min="1" max="${MODULE_MAX}" step="1" value="${level}" data-track="${k}"
+        style="--level:${sliderFill(level,1,MODULE_MAX)}">
+      <span class="setting-value" aria-hidden="true">${level} / ${MODULE_MAX}</span></label>`
   }).join(''):''
   return `<section class="locker training-gear">
     <header><span class="stamp light">Доступны все модели</span>
@@ -380,9 +381,10 @@ function settings(options){
   return frame('Настройки',tabs+graphics+sound+claim+'<div role="status"></div>',stamp)
 }
 
+const sliderFill=(value,min,max)=>100*(value-min)/(max-min)+'%'
 export function updateSlider(input){
-  const value=input.value+'%'
-  input.style.setProperty('--level',value)
+  const value=input.dataset.track?input.value+' / '+input.max:input.value+'%'
+  input.style.setProperty('--level',sliderFill(input.valueAsNumber,input.min,input.max))
   input.setAttribute('aria-valuetext',value)
   input.nextElementSibling.textContent=value
 }

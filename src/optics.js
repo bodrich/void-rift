@@ -5,7 +5,7 @@ import {driveLamp} from './rays.js'
 import {Diffusion} from './diffusion.js'
 import {photometry,lens,apertureMeter} from './photometry.js'
 import {lighting,projectSun} from './lighting.js'
-import {effects,presets} from './graphics.js'
+import {effects,defaultEffects} from './graphics.js'
 
 // The scene uses display-referred ship shaders. Isolate light before the
 // reduction chain so fine running lights can contribute to the wider glow.
@@ -331,7 +331,7 @@ export class Optics {
     this.exposure=pass(photometry)
     this.isolate=pass(isolate)
     this.mix=pass(composite)
-    this.setEffects(presets.standard.values)
+    this.setEffects(defaultEffects)
     this.quad=new T.Mesh(new T.PlaneGeometry(2,2),this.mix)
     this.quad.frustumCulled=false
   }

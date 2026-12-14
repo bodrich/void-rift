@@ -65,30 +65,40 @@ export function intelScreen(map){
       <div class="stamp">Боссы</div>${list(true)}
     </nav>
     <section>
-      <div class="scan"><canvas aria-label="Модель корабля"></canvas><span>Потяни мышью для вращения</span></div>
+      <div class="scan"><canvas aria-label="Модель корабля"></canvas><span>Тяни для поворота · Колесо для масштаба</span></div>
       <div class="readout" aria-live="polite"></div>
     </section>
   </div>`
 }
 
-// Reuse the combat model pool and its renderer. Capture just the square in
-// the middle on a model or angle change. The menu stays idle behind it.
+// Reuse the combat model pool and its renderer. Copy the largest crop
+// matching the preview panel, including its full width on a close-up.
 export function inspectFleet(dialog,view,chapter,bossIndex=0){
   const choices=roster(CHAPTERS[chapter])
   const buttons=[...dialog.querySelectorAll('.intel button')]
   const details=dialog.querySelector('.readout'),canvas=dialog.querySelector('canvas')
-  const target=canvas.getContext('2d')
+  const target=canvas.getContext('2d'),hint=canvas.nextElementSibling
+  const controls=hint.textContent
   const scene=new Scene(),pivot=new Group(),camera=view.menuCamera.clone()
   scene.add(pivot)
   let index,body,mesh,dirty,drag,yaw=-.59,tilt=1
-  function release(){
+  let zoom=1,centreX=0,centreY=0
+  function fit(){
+    zoom=1
+    centreX=centreY=0
+    hint.textContent=controls
+    dirty=true
+  }
+  const resize=new ResizeObserver(()=>{dirty=true})
+  resize.observe(canvas)
+  function discardShip(){
     if(!mesh)return
     pivot.remove(mesh)
     view.recycle(body,mesh)
   }
   function select(i){
     if(i===index)return
-    release()
+    discardShip()
     index=(i+choices.length)%choices.length
     const {spec,wave}=choices[index]
     body=chapterShip(spec,wave)
@@ -113,7 +123,7 @@ export function inspectFleet(dialog,view,chapter,bossIndex=0){
     view.drawShip({time:0},mesh,body,mesh.userData.bubble)
     if(!mesh.geometry.boundingSphere)mesh.geometry.computeBoundingSphere()
     mesh.position.copy(mesh.geometry.boundingSphere.center).negate()
-    dirty=true
+    fit()
   }
   function draw(){
     if(!dirty)return
@@ -121,17 +131,43 @@ export function inspectFleet(dialog,view,chapter,bossIndex=0){
     pivot.rotation.y=yaw
     camera.position.set(0,30*Math.sin(tilt),30*Math.cos(tilt))
     camera.lookAt(0,0,0)
-    const src=view.renderer.domElement,n=Math.min(src.width,src.height)
-    const units=mesh.geometry.boundingSphere.radius*1.17/n
-    camera.right=src.width*units
-    camera.left=-camera.right
-    camera.top=src.height*units
-    camera.bottom=-camera.top
+    const src=view.renderer.domElement,box=canvas.getBoundingClientRect()
+    if(!box.width||!box.height)return
+    const scale=Math.min(src.width/box.width,src.height/box.height)
+    const w=Math.round(box.width*scale),h=Math.round(box.height*scale),n=Math.min(w,h)
+    const radius=mesh.geometry.boundingSphere.radius*1.105
+    const units=radius/(n*zoom)
+    camera.right=centreX*radius+src.width*units
+    camera.left=centreX*radius-src.width*units
+    camera.top=centreY*radius+src.height*units
+    camera.bottom=centreY*radius-src.height*units
     camera.updateProjectionMatrix()
     view.optics.render(scene,camera)
-    canvas.width=canvas.height=n
-    target.drawImage(src,(src.width-n)/2,(src.height-n)/2,n,n,0,0,n,n)
+    if(canvas.width!==w)canvas.width=w
+    if(canvas.height!==h)canvas.height=h
+    target.globalCompositeOperation='copy'
+    target.drawImage(src,(src.width-w)/2,(src.height-h)/2,w,h,0,0,w,h)
   }
+  // Zoom the camera around the cursor, not the last rendered bitmap.
+  // Centre offsets use the shorter side of the preview as the unit.
+  canvas.addEventListener('wheel',e=>{
+    if(e.metaKey||e.ctrlKey||!e.deltaY)return
+    const box=canvas.getBoundingClientRect(),side=Math.min(box.width,box.height)
+    const dy=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?side:1)
+    const next=Math.min(2.5,Math.max(1,zoom*Math.exp(-dy*.0019)))
+    if(next===zoom)return
+    e.preventDefault()
+    if(next===1)return fit()
+    const delta=(1/zoom-1/next)/side
+    const bound=1-1/next
+    const clamp=x=>Math.max(-bound,Math.min(bound,x))
+    centreX=clamp(centreX+(2*e.clientX-box.left-box.right)*delta)
+    centreY=clamp(centreY+(box.top+box.bottom-2*e.clientY)*delta)
+    zoom=next
+    hint.textContent='Двойной щелчок — сброс масштаба'
+    dirty=true
+  },{passive:false})
+  canvas.ondblclick=fit
   canvas.onpointerdown=e=>{
     if(!e.isPrimary||e.button!==0)return
     canvas.setPointerCapture(e.pointerId)
@@ -145,5 +181,5 @@ export function inspectFleet(dialog,view,chapter,bossIndex=0){
   }
   canvas.onlostpointercapture=()=>{drag=null}
   select(choices.findIndex(c=>c.spec.phases)+bossIndex)
-  return {select,draw,release,move:step=>select(index+step)}
+  return {select,draw,release(){resize.disconnect();discardShip()},move:step=>select(index+step)}
 }
