@@ -341,12 +341,22 @@ export function lootList(loot){
 }
 
 function settings(options){
+  const hints={
+    grain:'Мелкий шум, как на киноплёнке.',
+    blur:'Смягчает дальний план и оставляет корабль в фокусе.',
+    motionBlur:'На скорости детали фона вытягиваются вдоль траектории полёта.',
+    bloom:'Светящиеся ореолы вокруг двигателей, огней и вспышек.',
+    vignette:'Затемняет края кадра.',
+    aberration:'Разделяет красный и синий контуры ближе к краям экрана.',
+    scanlines:'Горизонтальные полосы, как на старом мониторе.'
+  }
   const rows=fields=>Object.entries(fields).map(([key,name])=>{
     const value=options[key]
     const toggle=typeof value==='boolean'
     const input=toggle?`type="checkbox" ${value?'checked':''}`:
       `type="range" min="0" max="100" value="${value}" style="--level:${value}%" aria-valuetext="${value}%"`
-    return `<label class="stat"><span>${name}</span><input ${input} data-option="${key}">
+    const tip=hints[key]?` title="${hints[key]}"`:''
+    return `<label class="stat"${tip}><span>${name}</span><input ${input} data-option="${key}">
       ${toggle?'':'<span class="setting-value" aria-hidden="true">'+value+'%</span>'}</label>`
   }).join('')
   const current=matchingPreset(options)

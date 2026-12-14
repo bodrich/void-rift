@@ -397,7 +397,9 @@ export class Optics {
       const cut=this.lastCamera!==cam||this.lastRotation.angleTo(cam.quaternion)>.27||
         this.lastPosition.distanceTo(cam.position)>Math.max(2.4,this.focus.value*.23)
       if(cut){this.previousClip.identity();this.speed.value=0}
-      else this.previousClip.copy(this.viewProjection).invert().premultiply(this.lastView)
+      // A lighting change can redraw a paused scene. Preserve the last
+      // shutter path until the simulation actually moves the camera.
+      else if(this.step>0)this.previousClip.copy(this.viewProjection).invert().premultiply(this.lastView)
       this.lastPosition.copy(cam.position)
       this.lastRotation.copy(cam.quaternion)
       this.lastCamera=cam
