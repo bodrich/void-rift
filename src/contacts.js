@@ -113,7 +113,7 @@ export function drawContacts(c,view,game,cursor,aim,dial){
   const avoid=[box(cursor.x,cursor.y,48,48),box(dial.x,dial.y,dial.size*.9,dial.size*.9)]
   // The fixed gauges are already covered by the measured footer.
   if(game.enemies.length||game.sector){
-    for(const node of document.querySelectorAll('#guard-report,#route,#prompt,#objective-card,#hazard,#transmission,#signal-strip,#signal-pointer')){
+    for(const node of document.querySelectorAll('#progress,#commander,#combat button')){
       if(node.hidden)continue
       const r=node.getBoundingClientRect()
       if(r.width&&r.height)controls.push(box(r.x+r.width/2,r.y+r.height/2,r.width+14,r.height+12))
@@ -133,7 +133,6 @@ export function drawContacts(c,view,game,cursor,aim,dial){
   dial.occupied=[...controls,...(dial.occupied??[])]
   if(view.hero?.visible)dial.occupied.push(hullBounds(view.hero,view.camera,w,h))
   for(const e of game.enemies){
-    if(e.boss)continue
     const mesh=view.enemies.get(e)
     const pixels=view.traffic?.visibleShips.get(e)?.pixels
     const {x,y,behind}=view.project(e.x,e.z)
@@ -184,11 +183,13 @@ export function drawContacts(c,view,game,cursor,aim,dial){
     const action=watch?.offer&&watch.offer.id===e.id?'ПРОХОД':t?.aid?'ПОДДЕРЖКА':g?.state==='chase'&&t?.retreat?'ОТСТУПАЕТ':watch?.rally?'›‹ СБОР':''
     const reward=t?t.base+(leader?' + '+t.base/2:'')+' CR':''
     const order=leader?[leader.order,leader.hint,watch?.order?'Выполняется':watch?.ordered?'Использован':'Готов'].join(' · '):''
-    const details=focus&&e.classId?[e.group+' / '+roleNames[e.role],reward,order||equipmentText(e)].filter(Boolean).join(' · '):''
-    const label=e.disabled>0?'ЭМИ '+e.disabled.toFixed(1)+' С':[leader?'⌃⌃ '+leader.name:focus||heavy?type:'',action].filter(Boolean).join(' · ')
-    const text=(label?label+'  ':'')+Math.round(Math.hypot(p.x-e.x,p.z-e.z)*20)+' М'
+    const info=e.name?[type,'Опыт +'+e.xp,equipmentText(e)]:[e.group+' / '+roleNames[e.role],reward,order||equipmentText(e)]
+    const details=focus&&e.classId?info.filter(Boolean).join(' · '):''
+    if(e.boss&&!focus&&!locking&&!e.disabled)continue
+    const label=e.disabled>0?'ЭМИ '+e.disabled.toFixed(1)+' С':[leader?'⌃⌃ '+leader.name:focus||heavy?e.name?.toUpperCase()??type:'',action].filter(Boolean).join(' · ')
+    const labelHeight=label?font+6:0
     const detailSize=Math.max(10,Math.round(font*.78))
-    let width=Math.ceil(c.measureText(text).width)+16,height=font+15
+    let width=label?Math.ceil(c.measureText(label).width)+16:font*4,height=labelHeight+9
     if(details){
       c.save()
       c.font='500 '+detailSize+'px "IBM Plex Mono",monospace'
@@ -226,24 +227,27 @@ export function drawContacts(c,view,game,cursor,aim,dial){
     c.restore()
     occupied.push(tag)
     dial.occupied.push(tag)
-    c.fillStyle=focus?'#ffe998':'#080b20db'
-    c.beginPath();c.moveTo(left+4,top);c.lineTo(tag.right,top)
-    c.lineTo(tag.right-4,top+font+6);c.lineTo(left,top+font+6);c.fill()
-    c.fillStyle=focus?'#191020':'#fff2df'
-    c.fillText(text,Math.round(x),Math.round(top+font*.85+3))
+    const barTop=top+labelHeight
+    if(label){
+      c.fillStyle=focus?'#ffe998':'#080b20db'
+      c.beginPath();c.moveTo(left+4,top);c.lineTo(tag.right,top)
+      c.lineTo(tag.right-4,barTop);c.lineTo(left,barTop);c.fill()
+      c.fillStyle=focus?'#191020':'#fff2df'
+      c.fillText(label,Math.round(x),Math.round(top+font*.85+3))
+    }
     if(details){
       c.save()
       c.font='500 '+detailSize+'px "IBM Plex Mono",monospace'
       c.fillStyle='#0b0d21f5'
-      c.fillRect(left+3,top+font+12,width-6,detailSize+9)
+      c.fillRect(left+3,barTop+6,width-6,detailSize+9)
       c.fillStyle='#ffdcac'
-      c.fillText(details,Math.round(x),Math.round(top+font+detailSize+15),width-14)
+      c.fillText(details,Math.round(x),Math.round(barTop+detailSize+9),width-14)
       c.restore()
     }
     const length=width-8
-    c.fillStyle='#08091ce6';c.fillRect(left+3,top+font+6,length+2,7)
-    c.fillStyle=color;c.fillRect(left+4,top+font+7,length*e.hp/e.max,2.5)
-    c.fillStyle='#96ddff';c.fillRect(left+4,top+font+10.5,length*e.shield/e.shieldMax,1.5)
+    c.fillStyle='#08091ce6';c.fillRect(left+3,barTop,length+2,7)
+    c.fillStyle=color;c.fillRect(left+4,barTop+1,length*e.hp/e.max,2.5)
+    c.fillStyle='#96ddff';c.fillRect(left+4,barTop+4.5,length*e.shield/e.shieldMax,1.5)
   }
   c.restore()
   return {selected,visible}

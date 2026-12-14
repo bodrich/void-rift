@@ -233,10 +233,13 @@ export function track(body,t,dt,point,rate){
 }
 
 export function ready(body,t,spread=0,allowTracking=false){
-  if(!t.hp||t.blocked||t.tracking&&!allowTracking)return false
+  // Under manual fire, a stop limits traverse, not the trigger. Keep the
+  // current barrel direction and still check the deck and adjacent turrets.
+  const atStop=allowTracking&&t.blockReason==='arc'
+  if(!t.hp||(t.blocked&&!atStop)||(t.tracking&&!allowTracking))return false
   const line=sight(body,t,spread)
   t.extraLift=line.lift
-  status(t,line.reason)
+  if(!atStop||line.reason)status(t,line.reason)
   return !line.reason
 }
 

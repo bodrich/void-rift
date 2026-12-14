@@ -1,4 +1,5 @@
 import {designs} from './patrol-designs.js'
+import {chapterDesigns} from './chapter-designs.js'
 import {engineLayout} from './systems.js'
 
 // Shared sections for the near shell and the projected strips. Each row is
@@ -118,7 +119,7 @@ export const patrolProjects={}
 export const projectsByClass=Object.fromEntries(Object.keys(patrolProfiles).map(k=>[k,[]]))
 export function patrolProfile(body){return patrolProjects[body.projectId]??patrolProfiles[body.classId]}
 
-for(const [id,d] of Object.entries(designs)){
+for(const [id,d] of Object.entries({...designs,...chapterDesigns})){
   const prefix=id[0],classId=classes[prefix],base=patrolProfiles[classId]
   const {length}=base,sx=widths[prefix],sz=length/80
   // Broad or split noses carry their pivot further forward so the tips
@@ -144,7 +145,7 @@ for(const [id,d] of Object.entries(designs)){
     return [x,deckTop+.043,z]
   })
   let cargoSeat
-  if(prefix==='C'||prefix==='F'){
+  if(!d.yard&&(prefix==='C'||prefix==='F')){
     let best=-Infinity
     // Prefer a long, broad service deck, clear of all three turrets.
     for(let v=-29;v<=30;v++){
@@ -173,13 +174,13 @@ for(const [id,d] of Object.entries(designs)){
     const q=spans.reduce((a,b)=>outer(a)>outer(b)?a:b)
     return [s*(outer(q)+.044),(q[2]+q[3])/2,z,.138]
   }))
-  const radius=Math.max(...base.contact.map(([z,r,x=0])=>Math.hypot(z,x)+r))
+  const radius=d.yard?Infinity:Math.max(...base.contact.map(([z,r,x=0])=>Math.hypot(z,x)+r))
   const contact=contactShape(strips,radius)
   for(const [x,,z,r] of drives)contact.push([r*.65-z,r*1.24,x])
   for(const [x,,z] of rcs)contact.push([-z,.16,x])
   for(const [x,,z] of mounts)contact.push([-z,.49,x])
   const beam=2*Math.max(...contact.map(([,r,x])=>Math.abs(x)+r))
-  projectsByClass[classId].push(id)
-  patrolProjects[id]={id,name:d.name,classId,sx,sz,zAt,seat,strips,length,nose,stern,beam,plateCount,
+  if(!d.yard)projectsByClass[classId].push(id)
+  patrolProjects[id]={id,name:d.name,yard:d.yard,classId,sx,sz,zAt,seat,strips,length,nose,stern,beam,plateCount,
     contact,seams,drives,rcs,bridgeSeat,mounts,bows,cargoSeat}
 }

@@ -5,7 +5,7 @@ import {rayState} from './rays.js'
 import {Detonations} from './detonation.js'
 import {illumination} from './hulls.js'
 import {Wreckage} from './wreckage.js'
-import {toWorld} from './shield.js'
+import {attitude,toWorld} from './shield.js'
 import {Breakaway,partVector} from './breakaway.js'
 import {Streams} from './streams.js'
 import {muzzle} from './traverse.js'
@@ -190,16 +190,15 @@ const sparkVs=`
     }
     float t=phase;
     vec4 p=modelViewMatrix*vec4(launch.xyz,1.);
-    if(typeId>7.5){
-      p.xyz+=mat3(modelViewMatrix)*travel.xyz*dt;
-      p.xy+=coord*(.118+.46*t);
-    }else if(typeId>6.5){
+    if(typeId>6.5){
       vec3 v=mat3(modelViewMatrix)*travel.xyz;
       p.xyz+=v*dt;
       vec2 dir=normalize(v.xy+vec2(.0001));
-      float width=max(.028,-p.z*.0017);
-      // Twelve milliseconds of the actual path, with a point at low speed.
-      p.xy+=v.xy*min(.012,dt)*(.5*coord.x-.5);
+      float grain=fract(travel.z*12.72);
+      float width=max(.011+.013*grain,-p.z*.00148)*(1.-.42*t);
+      float exposure=.004+.018*fract(travel.x*7.31);
+      shade*=.63+.49*grain;
+      p.xy+=v.xy*min(exposure,dt)*(.5*coord.x-.5);
       p.xy+=width*(dir*coord.x+vec2(dir.y,-dir.x)*coord.y);
     }else if(typeId>4.5){
       vec3 v=mat3(modelViewMatrix)*travel.xyz;
@@ -254,14 +253,12 @@ const sparkFs=`
     if(gap<=0.)discard;
     float t=phase;
     vec3 color;
-    if(typeId>7.5){
-      float r=dot(coord,coord);
-      color=shade*exp(-r*5.)*(1.-t)*(1.-t)*smoothstep(.0,.22,gap);
-    }else if(typeId>6.5){
+    if(typeId>6.5){
       float u=coord.x*.5+.5;
-      float thread=exp(-abs(coord.y)*1.8/max(.14,u));
-      color=mix(shade,vec3(2.1,1.9,1.62),smoothstep(.63,.91,u));
-      color*=thread*u*(1.-t*t)*(1.-smoothstep(.93,1.,u));
+      float thread=exp(-coord.y*coord.y*9./(.16+u));
+      vec3 ember=mix(shade,vec3(1.28,.116,.009),smoothstep(.09,.88,t));
+      color=mix(ember,vec3(2.54,2.19,1.71),smoothstep(.54,.91,u)*(1.-t));
+      color*=(thread+.13*exp(-coord.y*coord.y*3.))*sqrt(u)*(1.-t*t)*(1.-smoothstep(.88,1.,u));
     }else if(typeId>4.5){
       float r2=dot(coord,coord);
       float beat=.8+.18*sin(27.*t+shade.b*4.3);
@@ -423,13 +420,15 @@ export class Ordnance extends T.Group {
     this.cloud=new T.InstancedMesh(block,new T.MeshStandardMaterial({color:0xffffff,roughness:.64}),320)
     this.cloud.frustumCulled=false
     this.cloud.count=0
-    this.add(this.cloud,this.blasts,this.wreckage,this.flares,this.impacts.flakes,this.impacts.cuts,this.streams,this.breakaway)
+    this.add(this.cloud,this.blasts,this.wreckage,this.flares,this.impacts.flakes,this.impacts.flashes,
+      this.impacts.rocks,this.streams,this.breakaway)
   }
   useDepth(optics){
     optics.particles=this
     const depth={sceneDepth:{value:optics.frame.depthTexture},invFrame:{value:optics.pixel},nearFar:{value:optics.clipRange}}
     this.blasts.depth=depth
     Object.assign(this.flares.material.uniforms,depth)
+    Object.assign(this.impacts.rocks.dust.material.uniforms,depth)
     this.flares.layers.set(PARTICLE_LAYER)
   }
   clear(){
@@ -471,11 +470,21 @@ export class Ordnance extends T.Group {
         f.put(2,t,p,ruby,.58,3.85)
         f.put(1,t,p,ruby,.49,3.25,2.63)
         break
-      case 'impact':
-        // Both pilots and patrols use the actual contact on the same tick.
-        if(p.target.hp<=0&&(p.shot.blast||p.shot.kind==='plasma'))this.blastKill.add(p.target)
-        this.impacts.strike(p,f)
+      case 'impact': {
+        const hit=this.impacts.strike(p,f)
+        if(p.shot.blast||p.shot.kind==='plasma'){
+          if(p.target.hp<=0)this.blastKill.add(p.target)
+          if(p.direct&&hit){
+            const {point,target,normal,glass}=hit
+            const jet=glass?point.clone().sub(new T.Vector3(target.x,0,target.z)).normalize():
+              normal.clone().applyQuaternion(attitude(target))
+            const scale=Math.sqrt(Math.min(1,(p.shot.blast??4)/4))
+            this.blasts.ignite({x:point.x,height:point.y,z:point.z,jet,vx:target.vx,vz:target.vz},
+              1.29*scale,.47*scale)
+          }
+        }
         break
+      }
       case 'module': {
         const {part,target}=p
         const source=this.shipFor?.(target)
@@ -500,7 +509,7 @@ export class Ordnance extends T.Group {
         break
       }
       case 'spark': {
-        if(p.surface==='rock')this.impacts.stone(p,this.rockFor?.(p.rockId,p.rock),f)
+        if(p.surface==='rock')this.impacts.stone(p,this.rockFor?.(p.rockId,p.rock))
         else if(p.surface==='signal'){
           f.put(2,t,p,ruby,.19,1.31)
           if(!p.blast)f.put(1,t,p,ice,.086,.79,.65)
@@ -515,7 +524,16 @@ export class Ordnance extends T.Group {
         f.spray(t,p,this.reducedMotion?3:14,orange,5.48,.28)
         break
       case 'blast': {
-        if(p.surface==='rock')this.impacts.stone(p,this.rockFor?.(p.rockId,p.rock),f)
+        // A direct hit resolves the actual shield or armour in 'impact'
+        // on this same tick. Only that contact should produce a fireball.
+        if(p.surface==='ship')break
+        const scale=Math.min(1,(p.blast??4)/4)
+        if(p.surface==='rock'){
+          const {point,normal}=this.impacts.stone(p,this.rockFor?.(p.rockId,p.rock))
+          this.blasts.ignite({x:point.x,height:point.y,z:point.z,jet:normal},1.36*scale,.57*Math.sqrt(scale))
+          break
+        }
+        this.blasts.ignite({x:p.x,z:p.z},1.69*scale,.75*Math.sqrt(scale))
         const size=p.blast||5.66
         f.put(2,t,p,[.74,.367,.106],.55,size*1.13)
         f.put(1,t,p,orange,.29,size*1.19,size*.288)
@@ -565,7 +583,6 @@ export class Ordnance extends T.Group {
       }
       for(const b of this.traces.beams.values())if(b.released!==undefined)beams.push(b)
     }
-    this.streams.update(beams,this.elapsed)
     this.breakaway.update(dt)
     this.flares.advance(this.elapsed)
     illumination.heat.value*=Math.exp(-dt*5.9)
@@ -591,6 +608,17 @@ export class Ordnance extends T.Group {
     for(const color of shades)color.setHex(0)
     this.tails.length=0
     let count=this.impacts.advance(this.elapsed,lamps,this.tails,shades,game.beams)
+    // Pin the rendered beam and its lamp to the same moving patch between
+    // damage ticks. Keep the simulation endpoint for range and cover tests.
+    for(const [i,b] of beams.entries()){
+      if(b.surface!=='ship'||!b.target)continue
+      const hit=this.impacts.active.find(h=>h.source===b.source&&h.target===b.target&&
+        h.kind===b.kind&&this.elapsed-h.start<.16)
+      if(!hit)continue
+      const {x,y,z}=hit.point
+      beams[i]={...b,endX:x,endHeight:y,endZ:z}
+    }
+    this.streams.update(beams,this.elapsed,this.impacts.rocks.marks)
     for(let i=this.ports.length-1;i>=0;i--){
       const p=this.ports[i],age=this.elapsed-p.time
       if(age>=.078){this.ports.splice(i,1);continue}
@@ -624,7 +652,7 @@ export class Ordnance extends T.Group {
       lamps[count++].set(b.x,b.height,b.z,.89*level)
       if(count>=lamps.length||b.surface==='free'||b.surface==='barrier'||b.surface==='rock')continue
       shades[count].setHex(b.color)
-      lamps[count++].set(b.endX,b.endHeight,b.endZ,.96*level)
+      lamps[count++].set(b.endX,b.endHeight,b.endZ,.34*level)
     }
     for(let i=count;i<lamps.length;i++){
       const v=lamps[i]
@@ -674,9 +702,10 @@ export class Ordnance extends T.Group {
       else u.tint.value.setRGB(...(special?[1,.28,.024]:b.friend?[.033,.209,1.81]:[1,.042,.084]))
       m.children[1].visible=special&&!b.contact&&level.head>0
       u.charge.value=special?1:heavy?.46:0
-      u.age.value=b.age+(b.fade||0)*.134
+      u.age.value=b.age+(b.elapsed??0)
       u.fade.value=b.fade||0
       u.width.value=solid?(b.kind==='grenade'?.99:.49):rocket?.73:special?1.98:b.kind==='emp'?1.55:heavy?1.09:b.friend?.96:.67
+      u.width.value*=b.widthFactor??1
       u.lift.value=b.lift??(b.lane==='deck'||b.lane==='far'?Math.min(.27,span*.042):0)
       u.span.value=u.velocity.value.length()
       if(u.span.value<.001)u.velocity.value.set(0,0,1)

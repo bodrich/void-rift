@@ -5,115 +5,74 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#050916">
   <link rel="icon" href="data:image/svg+xml,%3Csvg viewBox='0 0 40 40' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M3 4h10l7 19L30 4h10L22 36h-7Z' fill='%2336e4ff'/%3E%3C/svg%3E">
-  <title>VOID RIFT — Космический шутер</title>
+  <title>VOID RIFT — Синяя орбита</title>
 </head>
-<body>
-  <svg xmlns="http://www.w3.org/2000/svg" style="display:none">
-    <symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M5 2.5a1 1 0 0 1 1.5-.86l15 9.5a1 1 0 0 1 0 1.72l-15 9.5A1 1 0 0 1 5 21.5Z"/></symbol>
-    <symbol id="sound" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3ZM16 8.5a5 5 0 0 1 0 7M19 5a9.5 9.5 0 0 1 0 14"/></symbol>
-    <symbol id="muted" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3Zm13.5.5 5 5m0-5-5 5"/></symbol>
-    <symbol id="expand" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></symbol>
-    <symbol id="compress" viewBox="0 0 24 24"><path d="M3 9h6V3m6 0v6h6m0 6h-6v6m-6 0v-6H3"/></symbol>
-    <symbol id="cross" viewBox="0 0 24 24"><path d="m6 6 12 12m0-12L6 18"/></symbol>
-    <symbol id="arrow" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></symbol>
-    <symbol id="retry" viewBox="0 0 24 24"><path d="M4 11a8 8 0 1 1 2 6M4 4v7h7"/></symbol>
-    <symbol id="camera" viewBox="0 0 24 24"><path d="M2 6.5h5L9 4h6l2 2.5h5V20H2Z"/><circle cx="12" cy="13" r="4.2"/></symbol>
-    <symbol id="ico-credit" viewBox="0 0 24 24"><path d="m2 12 5-9h10l5 9-5 9H7Z M16 8h-6l-2 4 2 4h6"/></symbol>
-    <symbol id="ico-hold" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7ZM3 7l9 5 9-5m-9 5v10M7 5l9 5"/></symbol>
-    <symbol id="ico-market" viewBox="0 0 24 24"><path d="M3 10 5 4h14l2 6-3 2-3-2-3 2-3-2-3 2ZM5 12v8h14v-8M10 20v-5h4v5"/></symbol>
-    <symbol id="ico-services" viewBox="0 0 24 24"><path d="M3 19V8l9-6 9 6v11h-4V9H7v10ZM9 16l3 4 3-4m-3 4v-8"/></symbol>
-    <symbol id="ico-orders" viewBox="0 0 24 24"><path d="M8 5H4v16h16V5h-4M8 3h8v4H8zM8 14l3 3 5-6"/></symbol>
-    <symbol id="ico-routes" viewBox="0 0 24 24"><path d="M7 19h10a3.5 3.5 0 0 0 0-7H7a3.5 3.5 0 0 1 0-7h12m-4-3 4 3-4 3"/><circle cx="5" cy="19" r="2"/></symbol>
-    <symbol id="ico-industry" viewBox="0 0 24 24"><path d="M3 20V4h4l1 9 6-5v5l7-5v12ZM7 16h2m3 0h2m3 0h1"/></symbol>
-    <symbol id="ico-process" viewBox="0 0 24 24"><path d="M3 11a9 9 0 0 1 16-5l2 3m0-6v6h-6m6 4A9 9 0 0 1 5 18l-2-3m0 6v-6h6m3-6 3 3-3 3-3-3Z"/></symbol>
-    <symbol id="ico-drone" viewBox="0 0 24 24"><path d="M4 4h16l-4 6H8ZM7 9l-5 6 5 5M17 9l5 6-5 5M12 13l4 4-4 4-4-4Z"/></symbol>
-    <symbol id="ico-insurance" viewBox="0 0 24 24"><path d="m12 2 9 3v8l-4 6-5 3-5-3-4-6V5ZM8 12l3 3 5-6"/></symbol>
-    <symbol id="ico-finance" viewBox="0 0 24 24"><path d="M3 21h18M5 18v-5h2v5m4 0V8h2v10m4 0V3h2v15"/></symbol>
-  </svg>
-  <main id="universe"><div id="space"></div><div id="shade"></div></main>
-  <div id="home">
-    <section class="menu">
-      <h1 aria-label="Void Rift" class="logo">
+<body class="v2">
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute;overflow:hidden">
+<defs>
+<linearGradient id="metal" x2=".8" y2="1"><stop stop-color="#f4ffff"/><stop offset=".35" stop-color="#92cbf4"/><stop offset=".51" stop-color="#5e85ce"/><stop offset=".8" stop-color="#2b316f"/><stop offset="1" stop-color="#f0429f"/></linearGradient>
+<linearGradient id="visor" x2=".9" y2=".25"><stop stop-color="#111344"/><stop offset=".31" stop-color="#125991"/><stop offset=".78" stop-color="#25ddfe"/><stop offset="1" stop-color="#bcffff"/></linearGradient>
+<linearGradient id="avatar" x2="1" y2=".9"><stop stop-color="#097485"/><stop offset=".34" stop-color="#102548"/><stop offset=".8" stop-color="#311340"/><stop offset="1" stop-color="#ed086e"/></linearGradient>
+<symbol id="pilot" viewBox="0 0 80 80">
+<path fill="url(#avatar)" stroke="#65ebff" stroke-width="1.5" d="M2 15 15 2h63v63L65 78H2Z"/>
+<path fill="#060920" stroke="#326aa1" d="M6 77v-9l7-8 13-5h26l16 10 2 7-6 5Z"/>
+<path fill="url(#metal)" d="M18 57 9 66l18 6 5 5h13l8-11 9-2-6-7z"/>
+<path fill="#0b1332" d="M19 40v12l9 10 21 5 10-7 5-19-11-18H28z"/>
+<path fill="url(#metal)" stroke="#10183c" stroke-width="1.5" d="M16 28 27 15l11-4 13 1 10 7 4 11-1 13-5 11-7 6-22-5-14-12Z"/>
+<path fill="#050a24" d="m31 31 12-7 19-1 5 7-2 12-6 5-15 2-11-5Z"/>
+<path fill="url(#visor)" d="m35 34 9-7 17-1 4 5-3 10-9 3-14-2Z"/>
+<path fill="#dbffff" d="m39 33 7-6 12-1-7 3ZM54 33l5-7h2l-3 7Z"/>
+<path fill="#111942" d="m25 27 6-9 13-5-9 7-5 9 6 11-3 9-11-3-6-9Z"/>
+<path fill="#5394e0" stroke="#9decff" d="M20 33h7l5 6-3 9-8-1-4-5Z"/>
+<path fill="#0b1641" d="M21 34h5l3 5-2 6h-6l-2-5Z"/>
+<path fill="#70faff" d="m22 37 3-1 1 5-2 2Z"/>
+<path fill="#101534" d="m33 44 10 4 13 2 5-3-1 6-8 5-14-6Z"/>
+<path stroke="#ff438f" stroke-width="2.7" d="m47 53 7 1 4-3M58 63l8 5"/>
+<path stroke="#65fbff" stroke-width="2" d="m21 54 4 5 11 4M19 14l-2 17M9 69l15 5"/>
+</symbol>
+<symbol id="bay" viewBox="0 0 48 48"><path fill="currentColor" fill-opacity=".15" d="m3 35 12-6 9 5 10-5 11 6-21 11Z"/>
+<path d="m3 34 8-4m26 0 8 4-21 11L3 34m2-9V14L24 4l19 10v11"/>
+<path d="m24 12 4 9 7 6v4l-9-3-2 7-2-7-9 3v-4l7-6Z" fill="currentColor" fill-opacity=".56"/><path d="M10 18v5m28-5v5"/></symbol>
+<symbol id="fleet" viewBox="0 0 48 48"><path d="m24 4 9 23-9-5-9 5Z" fill="currentColor" fill-opacity=".35"/><path d="m11 20 7 18-7-4-8 4Zm26 0 8 18-8-4-7 4Z"/><path d="m24 28 4 3-4 9-4-9Z" fill="currentColor"/></symbol>
+<symbol id="hold" viewBox="0 0 48 48"><path d="M5 14 24 4l19 10v21L24 45 5 35Zm0 0 19 10 19-10M24 24v21M14 9l20 10v8" fill="currentColor" fill-opacity=".1"/><path d="m10 29 8 4m-8 1 5 2m18-25-5-3M6 14l18 10v20" opacity=".88"/></symbol>
+<symbol id="journal" viewBox="0 0 48 48"><path d="M11 5h27l4 4v29l-5 5H10V5ZM5 12h8M5 24h8M5 36h8"/><path d="M19 14h15m-15 6h11m-11 6h7m1 6 3.5 3.5L37 28" /><path fill="currentColor" opacity=".3" stroke="none" d="M11 6h4v36h-4Z"/></symbol>
+<symbol id="map" viewBox="0 0 48 48"><path d="m4 12 13-6 14 5 13-6v31l-13 6-14-5-13 6V12Zm13-6v8m0 16v7m14-26v7m0 9v15" fill="currentColor" fill-opacity=".1"/><path d="M10 30c5-18 13 8 23-10" stroke-dasharray="2.5 5"/><path d="m34 13 4 6-7 1Z" fill="currentColor"/></symbol>
+<symbol id="radio" viewBox="0 0 48 48"><circle cx="24" cy="19" r="4" fill="currentColor"/><path d="M15 10a13 13 0 0 0 0 18m18-18a13 13 0 0 1 0 18M9 4a21 21 0 0 0 0 30M39 4a21 21 0 0 1 0 30M24 22l-8 21 8-4 8 4-8-21Z"/></symbol>
+<symbol id="campaign" viewBox="0 0 48 48"><path fill="currentColor" fill-opacity=".3" d="m24 4 4 9-4 4-4-4Zm0 18 7 7-7 14-7-14Z"/><path d="m20 20-7-7H2l17 18M28 20l7-7h11L29 31M4 24l8 9m32-9-8 9"/><path d="m24 24 4 5-4 10-4-10Z" fill="currentColor"/></symbol>
+<symbol id="arena" viewBox="0 0 48 48"><path d="M7 14V6h9m16 0h9v8M7 34v8h9m16 0h9v-8"/><circle cx="24" cy="24" r="13"/><path d="M24 5v10m0 18v10M5 24h10m18 0h10"/><path d="m24 20 4 4-4 4-4-4Z" fill="currentColor"/></symbol>
+<symbol id="credit" viewBox="0 0 24 24"><path d="m2 12 5-9h10l5 9-5 9H7Z M16 8h-6l-2 4 2 4h6" fill="currentColor" fill-opacity=".12"/></symbol>
+<symbol id="bolt" viewBox="0 0 24 24"><path d="M11 1h8l-6 9h8L6 23l4-10H3Z" stroke="none" fill="currentColor"/></symbol>
+<symbol id="power" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="m12 1 10 6v5l-10-6-10 6V7Zm0 8 8 4.8v4.6l-8-4.8-8 4.8v-4.6Zm0 7 3.5 3.5L12 23l-3.5-3.5Z"/></symbol>
+<symbol id="sound" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3ZM16 8.5a5 5 0 0 1 0 7M19 5a9.5 9.5 0 0 1 0 14"/></symbol>
+<symbol id="muted" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3Zm13.5.5 5 5m0-5-5 5"/></symbol>
+<symbol id="full" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></symbol>
+<symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+<symbol id="new" viewBox="0 0 24 24"><path d="M4 8 8 4h12v12l-4 4H4Zm4 4h8m-4-4v8"/></symbol>
+<symbol id="settings" viewBox="0 0 24 24"><path d="m9.5 4 .8-2h3.4l.8 2 2.6 1.5 2.3-.2 1.7 3-1.5 2v3.4l1.5 2-1.7 3-2.3-.2-2.6 1.5-.8 2h-3.4l-.8-2-2.6-1.5-2.3.2-1.7-3 1.5-2v-3.4l-1.5-2 1.7-3 2.3.2Z"/><circle cx="12" cy="12" r="3.7"/></symbol>
+<symbol id="controls" viewBox="0 0 24 24"><path d="M2 5.5h20v13H2Zm3 4h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1M5 12.5h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1M8 15.5h8"/></symbol>
+<symbol id="locked" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></symbol>
+<symbol id="chevron" viewBox="0 0 40 56"><path d="M5 3h10l20 25-20 25H5l19-25Z" fill="currentColor" stroke="none"/></symbol>
+<symbol id="goal" viewBox="0 0 24 24"><path d="M12 2 22 12 12 22 2 12Z"/><path d="m12 8 4 4-4 4-4-4Z" fill="currentColor" stroke="none"/></symbol>
+<symbol id="launch" viewBox="0 0 24 24"><path d="M3 1 22 12 3 23 8 12Z" fill="currentColor" stroke="none"/></symbol>
+<symbol id="cross" viewBox="0 0 24 24"><path d="m5 5 14 14m0-14L5 19"/></symbol>
+<symbol id="point" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor"/><path d="M12 1v5m0 12v5M1 12h5m12 0h5"/></symbol>
+<symbol id="profile" viewBox="0 0 24 24"><path d="M4 8 8 4h12v12l-4 4H4Zm4 8q4-5 8 0"/><circle cx="12" cy="9" r="2"/></symbol></defs></svg>
+
+
+  <main id="universe"><div id="space"></div></main>
+  <div id="frame"><section id="home" aria-label="Главное меню">
+    <h1 aria-label="Void Rift" class="logo horizontal">
         <span class="letters" data-word="VOID" aria-hidden="true"><span>VOID</span></span>
         <span class="letters rift" data-word="RIFT" aria-hidden="true"><i class="ext"></i><span>RIFT</span></span>
         <i class="split"></i><i class="spill"></i>
       </h1>
-      <nav aria-label="Главное меню" class="choices">
-        <button disabled data-action="continue" data-hint="Нет сохранённой кампании.">Продолжить</button>
-        <button class="on" data-action="new" data-hint="Начни путешествие по сектору «Атлас».">Новая игра</button>
-        <button data-action="profiles" data-hint="Снимки, перенос и восстановление кампаний.">Профили</button>
-        <button data-action="free" data-hint="Исследуй орбиту без противников.">Свободный полёт</button>
-        <button data-action="start" data-hint="Отбей три волны атак на учебной арене.">Тренировка</button>
-        <button data-action="controls" data-hint="Клавиши полёта, боя и камеры.">Управление</button>
-        <button data-action="settings" data-hint="Звук, освещение и графика.">Настройки</button>
-      </nav>
-    </section>
-    <p id="menu-hint">Начни путешествие по сектору «Атлас».</p>
-    <div id="ship-info">
-      <span><small>Фрегат</small>VX-07 «Вектор»</span>
-    </div>
-  </div>
-  <section id="hangar" hidden aria-label="Ангар станции Атлас">
-    <header>
-      <h2>Атлас <small>B2 / Ангар</small></h2>
-      <nav aria-label="Раздел ангара">
-        <button data-tab="ship"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m12 2 3 6v3l6 5v4l-9-3-9 3v-4l6-5V8Zm0 17v3"/></svg>Корабль</button>
-        <button data-tab="stock"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h18v7H3Zm0 11h18v7H3ZM7 6v1m0 10v1M12 7h5m-5 11h5"/></svg>Склад</button>
-        <button data-tab="shop"><svg aria-hidden="true"><use href="#ico-market"/></svg>Магазин</button>
-        <button data-tab="mods"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 5h14v14H5Zm4 4h6v6H9zM9 2v3m6-3v3m-6 14v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/></svg>Модификации</button>
-        <button data-action="hold"><svg aria-hidden="true"><use href="#ico-hold"/></svg><span>Трюм <kbd>I</kbd></span></button>
-        <button data-action="journal"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 3h15v18H5Zm5 5h6m-6 4h6m-6 4h3M3 8h3m-3 8h3"/></svg><span>Журнал <kbd>M</kbd></span></button>
-        <button data-action="terminal"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 4h20v16H2Zm4 5 3 3-3 3m6 0h5"/></svg>Терминал</button>
-        <button data-action="signals"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M7 7a7 7 0 0 0 0 10M17 7a7 7 0 0 1 0 10M4 4a11 11 0 0 0 0 16M20 4a11 11 0 0 1 0 16"/></svg>Сигналы</button>
-        <button data-action="profiles"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v16H3Zm11 6h4m-4 4h3M6 16a3 3 0 0 1 6 0"/><circle cx="9" cy="9" r="2"/></svg>Профили</button>
-      </nav>
-      <output id="wallet" aria-label="Баланс"><svg class="hud-symbol" aria-hidden="true"><use href="#ico-credit"/></svg><span></span></output>
-      <button data-action="home">В меню</button>
-      <button class="wide" data-action="undock" title="Вылет (Esc)">Вылет <svg><use href="#play"/></svg></button>
-    </header>
-    <div class="rack">
-      <button data-fleet id="fleet-switch" aria-controls="fleet">Фрегат · Верфь ↗</button>
-      <h3>Оснащение <span id="slot-count"></span></h3>
-      <div id="slots" aria-label="Посадочные места"></div>
-      <button data-unload id="unload"></button>
-    </div>
-    <div class="inspection">
-      <div id="preview" aria-label="Осмотр корабля"><i id="location" hidden></i></div>
-      <div class="look-tip">ЛКМ · Поворот <span>Колесо · Масштаб</span> <button data-action="resetView" title="Сбросить ракурс (R)"><svg><use href="#retry"/></svg> Сброс</button></div>
-    </div>
-    <div class="stock">
-      <div id="filters"></div>
-      <div id="cargo" aria-label="Выбор экземпляра"></div>
-    </div>
-    <aside id="detail" aria-label="Характеристики"></aside>
-    <div role="status" id="stored"></div>
-    <div id="unloading" hidden></div>
-    <div id="fleet" role="dialog" aria-modal="true" aria-label="Верфь B2" hidden></div>
-  </section>
-  <div class="tools">
-    <button class="icon lighting" data-action="light" title="Сменить освещение (L)">
-      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><path d="M2 12h2M20 12h2M12 2v2M12 20v2M5 5l1.4 1.4M17.6 17.6 19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></svg>
-      <span id="orbitName">Синяя орбита</span><kbd>L</kbd>
-    </button>
-    <button class="icon" data-action="mute" aria-label="Выключить звук" title="Выключить звук"><svg><use href="#sound"/></svg></button>
-    <button class="icon" data-action="screen" aria-label="На весь экран" title="На весь экран"><svg><use href="#expand"/></svg></button>
-    <button class="icon" data-action="photo" aria-label="Фоторежим" title="Фоторежим (F)" hidden><svg><use href="#camera"/></svg></button>
-    <button class="icon" data-action="pause" aria-label="Пауза" title="Пауза (Esc)" hidden><kbd>Esc</kbd> Пауза</button>
-  </div>
+    <div id="desk"></div>
+  </section></div>
   <canvas id="effects"></canvas>
   <div id="instruments" hidden>
     <div id="transmission" hidden aria-live="polite"></div>
     <div id="hazard" hidden></div>
     <div id="briefing">
-      <div id="route" hidden>
-        <button data-action="chart"><kbd>M</kbd><svg class="hud-symbol" viewBox="0 0 24 24" aria-hidden="true"><path d="m2 6 7-3 6 3 7-3v15l-7 3-6-3-7 3ZM9 3v15m6-12v15"/></svg>Карта</button>
-        <span id="leg"></span>
-      </div>
-      <div id="prompt" hidden></div>
-      <div id="objective-card" hidden>
-        <span id="objective-place"></span><span id="relative-speed"></span>
-        <div id="objective-step"></div>
-      </div>
       <div id="notice" role="status"></div>
     </div>
     <div id="readouts">
@@ -143,14 +102,10 @@
       <div id="mission">
         <div class="objective">
           <div><svg class="hud-symbol" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M4 12C-7 26 29 9 20 9"/></svg><span>Атлас</span></div>
-          <div><svg class="hud-symbol" aria-hidden="true"><use href="#ico-credit"/></svg><span id="wave"></span></div>
-          <div><svg class="hud-symbol" aria-hidden="true"><use href="#ico-hold"/></svg><span id="counter"></span></div>
+          <div><span id="wave"></span></div>
+          <div><span id="counter"></span></div>
         </div>
         <div id="utilities"></div>
-      </div>
-      <div id="drilling" hidden>
-        <div><span id="drill-model"></span><output id="drill-status"></output></div>
-        <div><span><kbd id="drill-fire"></kbd> Бурить</span><span><kbd id="drill-scan"></kbd> Осмотр</span></div>
       </div>
       <div id="dial">
         <div class="count field">
@@ -170,109 +125,23 @@
       </div>
     </div>
   </div>
-  <aside id="photo" hidden aria-label="Фоторежим">
-    <div class="photo-title"><small>Фоторежим</small><button data-action="subject"><span id="subject"></span> <kbd>T</kbd></button></div>
-    <div class="photo-tools">
-      <label>Размытие <input id="aperture" type="range" min="0" max="100" value="25"></label>
-      <label>Экспозиция <input id="brightness" type="range" min="-1.5" max="1.5" step=".05" value="0"></label>
-      <button data-action="save">Сохранить PNG <kbd>Enter</kbd></button>
-      <button data-action="exitPhoto">В полёт <kbd>Esc</kbd></button>
+
+  <div id="combat" hidden>
+    <div id="progress">
+      <span id="sector-name"></span>
+      <div id="experience" hidden>
+        <span id="run-level"></span><span id="xp-count"></span>
+        <div aria-hidden="true"><i id="xp-fill"></i></div>
+      </div>
     </div>
-    <div class="photo-tip"><span>ЛКМ — поворот</span> <span>Колесо — масштаб</span> <span>T — смена цели</span> <span>L — свет</span> <span>H — скрыть панель</span></div>
-  </aside>
-  <dialog id="panel" aria-labelledby="panel-title">
-    <button class="icon" data-action="close" aria-label="Закрыть"><svg><use href="#cross"/></svg></button>
-    <small id="context"></small><h2 id="panel-title"></h2>
-    <section data-panel="controls">
-      <button class="configure" data-action="bindings">Изменить клавиши и геймпад ↗</button>
-      <div class="control-tabs" role="group" aria-label="Группы управления">
-        <button type="button" aria-pressed="true">Полёт</button>
-        <button type="button" aria-pressed="false">Огонь</button>
-        <button type="button" aria-pressed="false">Камера</button>
-        <button type="button" aria-pressed="false">Сектор</button>
-      </div>
-      <div class="bindings">
-        <div class="row">Тяга / реверс <span><kbd>W</kbd> <kbd>S</kbd></span></div>
-        <div class="row">Поворот корпуса <span><kbd>A</kbd> <kbd>D</kbd></span></div>
-        <div class="row">Боковые двигатели <span><kbd>Q</kbd> <kbd>E</kbd></span></div>
-        <div class="row">Форсаж / торможение <span><kbd>Shift</kbd> <kbd>X</kbd></span></div>
-        <div class="row">Пауза <kbd>Esc</kbd></div>
-      </div>
-      <div class="bindings" hidden>
-        <div class="row">Наведение башен <kbd>Мышь</kbd></div>
-        <div class="row">Все турели / кормовая <span><kbd>ЛКМ</kbd> <kbd>ПКМ</kbd></span></div>
-        <div class="row">Курсовое орудие <kbd>Пробел</kbd></div>
-      </div>
-      <div class="bindings" hidden>
-        <div class="row">Сменить освещение <kbd>L</kbd></div>
-        <div class="row">Фоторежим / интерфейс <span><kbd>F</kbd> <kbd>H</kbd></span></div>
-      </div>
-      <div class="bindings" hidden>
-        <div class="row">Карта и журнал <kbd>M</kbd></div>
-        <div class="row">Осмотр, архив, стыковка <kbd>G</kbd></div>
-        <div class="row">Разведка с буром <kbd>ПКМ</kbd></div>
-        <div class="row">Бурение <kbd>ЛКМ</kbd></div>
-        <div class="row">Захват груза <kbd>Удерживать V</kbd></div>
-        <div class="row">Инвентарь <kbd>Tab / I</kbd></div>
-      </div>
-      <p class="fire-tip" hidden>Если цель вне сектора турели или линия огня перекрыта, доверни корабль, удерживая кнопку мыши. После пробоя щита целься в двигатели и турели. Курсовое бьёт вдоль носа.</p>
-      <p class="camera-tip" hidden>В полёте ракурс фиксирован. В фоторежиме зажми ЛКМ и двигай мышь для поворота камеры. Колесо меняет масштаб.</p>
-    </section>
-    <section data-panel="settings">
-      <button class="configure" data-action="bindings">Управление и геймпад ↗</button>
-      <label class="row" for="sfx">Громкость эффектов <output id="sfxValue"></output></label>
-      <input id="sfx" aria-label="Громкость эффектов" type="range" min="0" max="100">
-      <label class="row" for="music">Громкость музыки <output id="musicValue"></output></label>
-      <input id="music" aria-label="Громкость музыки" type="range" min="0" max="100">
-      <label class="row" for="ambient">Окружение <output id="ambientValue"></output></label>
-      <input id="ambient" aria-label="Окружение" type="range" min="0" max="100">
-      <label class="row">Сжатый диапазон <input type="checkbox" id="compact"></label>
-      <label class="row">Звук <input type="checkbox" id="enabled"></label>
-      <label class="row">Освещение <select id="orbit" aria-label="Освещение"><option value="blue">Синяя орбита</option><option value="amber">Янтарный пояс</option></select></label>
-      <label class="row">Трассировка лучей <input type="checkbox" id="tracing"></label>
-      <label class="row">Тряска камеры <input type="checkbox" id="shake"></label>
-      <label class="row">Дополнительные сообщения в полёте <input type="checkbox" id="subtitles"></label>
-      <label class="row">Крупный текст эфира <input type="checkbox" id="largeText"></label>
-      <label class="row">Фоновые сообщения <input type="checkbox" id="chatter"></label>
-      <label class="row">Звук сближения <input type="checkbox" id="collisionAlarm"></label>
-      <label class="row">Указатель урона <output id="damageValue"></output></label>
-      <input type="range" id="damage" aria-label="Яркость указателя" min="0" max="100">
-      <button data-action="defaults">Вернуть исходные настройки</button>
-      <small class="credits">Звук · Kenney и Synth-thetic · CC0 1.0</small>
-    </section>
-    <section data-panel="pause" class="choices">
-      <button class="on" data-action="resume">Продолжить</button>
-      <button data-action="profiles">Профили</button>
-      <button data-action="layers">Радар</button>
-      <button data-action="controls">Управление</button>
-      <button data-action="settings">Настройки</button>
-      <button data-action="home">В главное меню</button>
-    </section>
-    <section data-panel="replace">
-      <p>Новая игра заменит сохранённую кампанию в этом браузере. Текущий корабль, груз и открытия будут потеряны.</p>
-      <div class="choices">
-        <button class="on" data-action="close">Отмена</button>
-        <button data-action="replace">Начать заново</button>
-      </div>
-    </section>
-    <section data-panel="recovery">
-      <p id="loss"></p>
-      <div class="choices">
-        <button class="on" data-action="rescue">Вызвать буксир</button>
-        <button data-action="home">В главное меню</button>
-      </div>
-    </section>
-    <section data-panel="result">
-      <p id="summary"></p>
-      <div class="choices">
-        <button class="on" data-action="start">Ещё раз</button>
-        <button data-action="home">В главное меню</button>
-      </div>
-    </section>
-    <button id="back" data-action="close"><kbd>Esc</kbd> <span>Назад</span></button>
-  </dialog>
-  <div id="disk" hidden role="alert"><span></span> <button data-action="retry">Повторить</button></div>
-  <div id="error" hidden></div>
-  <script type="module" src="/src/main.js"></script>
-</body>
-</html>
+    <button data-action="pause"><kbd>Esc</kbd> Пауза</button>
+    <div id="commander" hidden>
+      <div class="boss-title"><small></small><span></span><output></output></div>
+      <div class="boss-meter"><i id="boss-hull"></i><div class="phase-marks"></div></div>
+      <i id="boss-shield"></i>
+    </div>
+  </div>
+  <dialog id="panel" aria-labelledby="panel-title"></dialog>
+  <output id="warning" hidden></output>
+  <script type="module" src="./src/main.js"></script>
+</body></html>

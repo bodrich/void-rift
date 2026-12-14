@@ -36,7 +36,7 @@ const composite=`
   uniform vec3 flightPlane;
   uniform vec4 pulse,wake,contact;
   uniform vec2 impact;
-  uniform float angle,clock,arrival,pulseDepth,tailDepth;
+  uniform float angle,clock,arrival,pulseDepth,tailDepth,warp;
   uniform vec2 pixel,tail;
   ${lens}
   void main(){
@@ -146,6 +146,23 @@ const composite=`
       c=c*alpha+glow*(1.-alpha)*.55;
       opacity*=alpha;
     }
+    if(warp!=0.){
+      // One continuous field of stretched stars covers the cut between
+      // arenas. Its centre stays pinned as the camera changes sides.
+      float r=length(screen),f=abs(warp);
+      float a=atan(screen.y,screen.x)*42.;
+      float seed=fract(sin(floor(a)*37.7)*43758.5);
+      float jitter=fract(seed*53.67);
+      float lane=fract(a)-(.15+.7*jitter);
+      float width=.045+.081*seed;
+      float ray=exp(-lane*lane/(width*width));
+      float start=.08+.8*fract(seed*7.1)+sign(warp)*(f-1.)*.42;
+      float streak=ray*exp(-abs(r-start)*(5.+seed*11.))*smoothstep(.09,.38,r);
+      streak*=seed*seed*1.8;
+      vec3 slip=mix(vec3(.023,.026,.135),vec3(.24,.66,1.),exp(-r*3.));
+      slip+=vec3(.72,.91,1.)*exp(-r*8.)+vec3(.39,.61,1.)*streak;
+      c=mix(c,slip,smoothstep(.25,.96,f))+vec3(.34,.62,1.)*streak*f;
+    }
     gl_FragColor=vec4(c,opacity);
   }`
 export class Optics {
@@ -169,6 +186,7 @@ export class Optics {
   aperture={value:0}
   ev={value:1}
   arrival={value:1}
+  warp={value:0}
   speed={value:0}
   perspective={value:false}
   camera=new T.Camera()
@@ -215,7 +233,7 @@ export class Optics {
       for(const hit of view.fire.impacts.active){
         if(hit.target.hp<=0)continue
         const t=Math.max(0,time-hit.start)/.223
-        const strength=(hit.broken?1.48:.91)*Math.max(0,1.-t)*hit.power
+        const strength=(hit.broken?1.48:hit.glass?.91:.14*hit.radius)*Math.max(0,1.-t)*hit.power
         if(strength<=this.contact.w)continue
         const p=hit.point,spot=view.project(p.x,p.z,p.y)
         if(spot.behind)continue
@@ -237,6 +255,7 @@ export class Optics {
     this.wake.set(engine.x/view.w,1-engine.y/view.h,engine.px*len*1.28/view.h,force)
   }
   reset(){
+    this.warp.value=0
     this.lastCamera=null
     this.refractShield.value=false
     this.elapsed=this.timer=this.pulse.w=this.wake.w=this.contact.w=this.speed.value=0
@@ -263,7 +282,7 @@ export class Optics {
       zBuffer:{value:this.frame.depthTexture},clipRange:{value:this.clipRange},
       perspectiveView:this.perspective,scale:this.scale,star:{value:this.star},
       incident:{value:this.incident.texture},previousClip:{value:this.previousClip},
-      speed:this.speed,focus:this.focus,ev:this.ev,aperture:this.aperture,arrival:this.arrival,flightPlane:{value:this.flightPlane},
+      speed:this.speed,focus:this.focus,ev:this.ev,aperture:this.aperture,arrival:this.arrival,warp:this.warp,flightPlane:{value:this.flightPlane},
       contact:{value:this.contact},impact:{value:this.impact},
       frame:{value:this.frame.texture},pixel:{value:this.pixel},pulse:{value:this.pulse},wake:{value:this.wake},tail:{value:this.tail},clock:this.clock,angle:this.angle}
     const pass=fragmentShader=>new T.ShaderMaterial({vertexShader,fragmentShader,uniforms,depthTest:false,depthWrite:false})
@@ -294,7 +313,8 @@ export class Optics {
     const fx=this.particles,r=this.renderer
     const source=this.mix.uniforms.frame
     source.value=this.frame.texture
-    if(!fx?.visible||!cam.isPerspectiveCamera||!fx.flares.visible&&!fx.blasts.children.some(m=>m.visible))return
+    if(!fx?.visible||!cam.isPerspectiveCamera)return
+    if(!fx.flares.visible&&!fx.impacts.rocks.dust.visible&&!fx.blasts.children.some(m=>m.visible))return
     this.clipRange.set(cam.near,cam.far)
     // Resolve the scene, then sample colour and depth from a separate target.
     // A texture copy here stalls the first hit on ANGLE/Metal.

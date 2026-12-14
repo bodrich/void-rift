@@ -126,6 +126,16 @@ function detonation(i){
   return v.finish(1.37)
 }
 const recipes={
+  glide(){
+    // Soft attack and a falling band of air, with no mechanical impact.
+    const v=voice(.32,803)
+    v.air(790,1.6,.065,.031,0,.039)
+    v.air(368,1.5,.16,.043,.007,.055)
+    v.air(172,1.27,.26,.052,.014,.063)
+    v.mode(220,.13,.055,.003,.047)
+    v.mode(146.83,.22,.063,.009,.060)
+    return v.finish(.72)
+  },
   relay(){
     const v=voice(.133,474)
     v.air(632,2.1,.372,.007)

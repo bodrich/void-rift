@@ -66,7 +66,7 @@ export class Samples{
     level.gain.value=.74
     this.room=room
     room.connect(damp).connect(level).connect(bus)
-    const pcm=transients.then(data=>{
+    this.synthReady=transients.then(data=>{
       for(const [key,{pcm,rate}] of data){
         const clip=ctx.createBuffer(1,pcm.length,rate)
         clip.copyToChannel(pcm,0)
@@ -84,7 +84,7 @@ export class Samples{
         this.warned=true
       }
     }))
-    this.ready=Promise.all([recorded,pcm])
+    this.ready=Promise.all([recorded,this.synthReady])
   }
   engine(buffer,burn){
     // Offset the two hull microphones on the loop rather than delaying a

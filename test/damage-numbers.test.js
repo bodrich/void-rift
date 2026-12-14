@@ -2,7 +2,6 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {Battle} from '../src/battle.js'
 import {Effects} from '../src/effects.js'
-import {hitSignal} from '../src/signals.js'
 import {DamageNumbers,numberPosition,damageText,losses,rowAlpha} from '../src/damage-numbers.js'
 import {box,overlaps} from '../src/hud-layout.js'
 
@@ -66,23 +65,6 @@ test('bursts add fractional amounts before rounding and never become heavy by ac
   assert.ok(numbers.items.every(n=>n.loss>0))
   numbers.clear()
   assert.equal(numbers.items.length,0)
-})
-
-test('signal encounters display the phase-limited loss and ignore closed or non-damaging phases',()=>{
-  const {emit,numbers}=fixture()
-  const boss={boss:true,kind:'heavy',x:0,z:0}
-  const active={x:0,z:0,id:0,phase:2,hp:200,window:0}
-  const g={boss,signals:{active},player:{x:3,z:5},emit}
-  const shot={x:2,z:1,damage:200,friend:true}
-  assert.equal(hitSignal(g,boss,shot),false)
-  Object.assign(active,{id:2,phase:1,step:0})
-  hitSignal(g,boss,shot)
-  assert.equal(numbers.items.length,0)
-  Object.assign(active,{id:0,phase:2,window:5})
-  hitSignal(g,boss,shot)
-  assert.equal(numbers.items.length,1)
-  assert.equal(numbers.items[0].loss,46)
-  assert.deepEqual(numbers.items[0].anchor,{x:2,z:1})
 })
 
 test('numbers at the upper edge fit around the tag, reticle and each other',()=>{

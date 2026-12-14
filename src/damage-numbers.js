@@ -155,7 +155,7 @@ export class DamageNumbers{
 
   draw(c,view,dial,visible,cursor){
     if(!this.items.length)return
-    const base=clamp(Math.min(view.h*.029,view.w*.04),15,32)
+    const base=clamp(Math.min(view.h*.029,view.w*.04),15,32)/1.5
     const focus=visible.find(o=>o.focus)?.e
     // Reserve current values first, and keep the selected contact in front.
     const rows=[...this.items].reverse().sort((a,b)=>Number(b.target===focus)-Number(a.target===focus))

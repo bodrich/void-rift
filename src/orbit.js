@@ -24,7 +24,7 @@ function noiseMap(){
 }
 export class Orbit extends T.Group{
   rocks=[]
-  constructor(glow){
+  constructor(glow,scars){
     super()
     const rand=generator(26611)
     const map=noiseMap()
@@ -152,7 +152,7 @@ export class Orbit extends T.Group{
     light.position.copy(sunlight)
     this.add(this.sun,light,new T.HemisphereLight(0x93c3ff,0x28213a,1.36))
     const shapes=Array.from({length:8},()=>rockMesh(rand()*19.))
-    const mat=rockMaterial(map)
+    const mat=rockMaterial(map,scars)
     for(const {x,z,r} of ROCKS){
       const mesh=new T.Mesh(shapes[Math.floor(rand()*8)],mat)
       mesh.position.set(x,0,z);mesh.scale.setScalar(r)
@@ -186,6 +186,14 @@ export class Orbit extends T.Group{
     if(!active)ROCKS.forEach(({x,z,r},i)=>rayState.bodies.value[i].set(x,0,z,r))
     this.anchor(null)
   }
+  placeRocks(rocks){
+    for(const [i,{x,z,r}] of rocks.entries()){
+      const mesh=this.rocks[i]
+      mesh.position.set(x,0,z)
+      mesh.scale.setScalar(r)
+      rayState.bodies.value[i].set(x,0,z,r)
+    }
+  }
   location(system){
     this.haze.value=0
     this.remote=system==='solveig'||system==='cinnabar'
@@ -199,7 +207,7 @@ export class Orbit extends T.Group{
     this.planet.position.copy(planet)
     this.sun.position.copy(sun)
     this.moon.position.copy(moon)
-    if(camera&&this.active){
+    if(camera&&(this.active||this.remote)){
       this.planet.position.set(486,-285,235).add(camera.position)
       this.sun.position.copy(sun).add(camera.position)
       this.moon.position.copy(moon).add(camera.position)

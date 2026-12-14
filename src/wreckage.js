@@ -1,10 +1,10 @@
 import * as T from 'three'
 import {lighting,lightShader} from './lighting.js'
 import {fracture} from './fracture.js'
-import {hullGeometry,reserveWreck} from './hulls.js'
+import {hullGeometry,reserveWreck,wreckGeometry} from './hulls.js'
 
-// Reuse the exact hull geometry. Each subassembly tumbles about its own
-// centre while the wreck as a whole retains its pre-impact linear velocity.
+// Each section tumbles about its own centre while the wreck as a whole
+// retains its pre-impact linear velocity.
 const vertexShader=`
   attribute vec4 paint,assembly;
   attribute float fixture;
@@ -79,9 +79,10 @@ export class Wreckage extends T.Group {
     const free=this.children.findIndex(m=>!m.visible)
     const index=free>=0?free:this.children.length<8?this.children.length:this.index
     let body=this.children[index]
-    const geo=mesh?.geometry??hullGeometry(v.kind,v.classId?v:v.loadout)
-    const {wave,vents,size}=fracture(geo,origin,v.scale)
-    const release=reserveWreck(geo)
+    const hull=mesh?.geometry??hullGeometry(v.kind,v.classId?v:v.loadout)
+    const {wave,vents,size}=fracture(hull,origin,v.scale)
+    const geo=wreckGeometry(hull,v.scale)
+    const release=reserveWreck(hull)
     if(!body){
       body=new T.Mesh(geo,new T.ShaderMaterial({
         vertexShader,fragmentShader,side:T.DoubleSide,

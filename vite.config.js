@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs'
 // Keep the release playable from file://, including textures and fonts.
 export default defineConfig({
   base: './',
+  optimizeDeps:{entries:['index.html']},
+  server:{watch:{ignored:['**/old_game/**']},fs:{deny:['**/old_game/**','**/.git/**','**/.env*','**/*.{crt,pem}']}},
   build: {
     assetsInlineLimit: 3000000,
     modulePreload: false,

@@ -23,13 +23,10 @@ export class PassingLight{
       this.level=0;this.source=null
       return
     }
-    const {camera,traffic}=view
+    const {camera}=view
     let best,current
     for(const [body,mesh] of view.enemies){
       if(!mesh.visible||body.hp<=0||body.disabled)continue
-      const pixels=traffic.visibleShips.get(body)?.pixels??32
-      const detail=MathUtils.smoothstep(pixels,12,32)
-      if(!detail)continue
       const point=driveOrigin(mesh,this.origin,this.axis)
       if(!point.w)continue
       const axis=this.axis
@@ -42,7 +39,7 @@ export class PassingLight{
         const q=surface(other,point)
         if(q.distance>5)return
         const facing=(dx*axis.x+dz*axis.z)/Math.max(.01,Math.hypot(dx,dz))
-        const weight=detail*point.w*(.46+.54*Math.max(0,facing))/(1+q.distance*q.distance)
+        const weight=point.w*(.46+.54*Math.max(0,facing))/(1+q.distance*q.distance)
         if(weight>score){score=weight;hull=target;near=q}
       }
       consider(game.player,view.hero)

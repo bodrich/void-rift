@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
-import {defaultLoadout} from '../src/equipment.js'
+import {fullLoadout} from './loadout.js'
 import {ship,poseMount,syncMounts} from '../src/hulls.js'
 import {systems} from '../src/systems.js'
 import {fitTurrets,muzzle} from '../src/traverse.js'
@@ -11,7 +11,7 @@ import {Breakaway} from '../src/breakaway.js'
 
 const deg=Math.PI/180
 test('the deck height map includes upgraded emitters and stops at its bounds',()=>{
-  const fit=defaultLoadout(),base=deckProfile('player',fit)
+  const fit=fullLoadout(),base=deckProfile('player',fit)
   const tower=base.height(0,.46,.3)
   assert.ok(base.bridge(0,.46)&&tower>1.7)
   assert.equal(base.height(8,0),0)
@@ -27,7 +27,7 @@ test('the swept 3D barrel vertices clear the actual deck, including the full rec
   let raised=false
   for(const kind of ['player','heavy','scout']){
     for(let cycle=0;cycle<(kind==='player'?3:1);cycle++){
-      const fit=kind==='player'?defaultLoadout():undefined
+      const fit=kind==='player'?fullLoadout():undefined
       if(fit){
         fit.shield.level=fit.repair.level=fit.engine.level=3
         fit.turrets.forEach((item,i)=>Object.assign(item,{kind:mounts[(i+cycle)%3],damageLevel:3,rateLevel:3}))
@@ -89,7 +89,7 @@ test('elevated barrels remain pickable, cast raised shadows and leave the seat a
 
 
 test('every firing port shares the rendered world pose on a banking frigate',()=>{
-  const fit=defaultLoadout()
+  const fit=fullLoadout()
   fit.turrets[1].kind='bullet'
   const body=fitTurrets({kind:'player',angle:1.45,pitch:.083,bank:-.31,scale:.505,x:-2,z:7,
     ...systems('player',.505,1.45,fit)},fit)

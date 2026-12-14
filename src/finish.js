@@ -104,6 +104,7 @@ void main() {
 export const fragmentShader=`
 uniform float coverage;
 uniform bool pilotHull;
+uniform vec3 warpPlane;
 #ifdef CUSTOM_FINISH
 uniform vec3 finishMain,finishAccent;
 uniform vec4 finishGlow,finishMark,finishLayout;
@@ -129,7 +130,7 @@ uniform vec2 drive;
 uniform int engineCount;
 uniform vec4 nozzles[8];
 uniform int scarCount;
-uniform vec4 scars[6];
+uniform vec4 scars[6],scarFaces[6],scarAxes[6];
 uniform sampler2D depth,metal;
 uniform vec3 flashPoint;
 uniform float heat;
@@ -153,6 +154,29 @@ float stencil(vec2 p,float aa) {
   float bar=max(abs(seven.x+.51*seven.y-.016)-.035,abs(seven.y-.012)-.181);
   return 1.-smoothstep(-aa,aa,min(outline,min(cap,bar)));
 }
+#ifdef ESCORT
+// Screen-filter the D-01 lettering separately from the two paint bands.
+// The serial disappears before it could turn into speckle in flight.
+float serial(vec2 p,float aa){
+  vec2 d=vec2(p.x+.119,abs(p.y));
+  float letter=abs(max(max(abs(d.x)-.031,d.y-.054),d.x+d.y-.069))-.014;
+  vec2 o=abs(p-vec2(.053,0.));
+  float zero=abs(max(max(o.x-.029,o.y-.054),o.x+o.y-.071))-.014;
+  float dash=max(abs(p.x+.032)-.023,abs(p.y)-.01);
+  float one=max(abs(p.x-.147)-.015,abs(p.y)-.067);
+  float flag=max(abs(p.x-.128)-.019,abs(p.y+.59*p.x-.033)-.013);
+  float dist=min(min(letter,zero),min(dash,min(one,flag)));
+  return (1.-smoothstep(-aa,aa,dist))*(1.-smoothstep(.009,.029,aa));
+}
+vec3 escortPaint(vec3 base,vec2 p,float aa){
+  float across=p.x+.21*p.y+.782;
+  float band=min(abs(across)-.155,abs(across-.228)-.018);
+  float paint=1.-smoothstep(-aa,aa,band);
+  vec2 label=vec2(1.27-p.y+across*.86,across);
+  vec3 pink=mix(vec3(.846,.012,.305),vec3(.063,.079,.153),serial(label,aa));
+  return mix(base,pink,paint);
+}
+#endif
 // Integrate light from the hot ring instead of lighting the whole aft
 // assembly uniformly. A narrow glancing lobe travels over the metal fins.
 vec3 driveLight(vec3 base,vec3 viewR,float pixelSize){
@@ -200,6 +224,8 @@ vec3 driveLight(vec3 base,vec3 viewR,float pixelSize){
   return base+spill;
 }
 void main(){
+  float crossing=dot(warpPlane,vec3(world.xz,1.));
+  if(crossing<0.)discard;
   if(coverage<1.&&fract(52.982*fract(dot(floor(gl_FragCoord.xy),vec2(.06711,.00584))))>=coverage)discard;
   vec3 eye=normalize((viewMatrix*vec4(cameraPosition-world,0.)).xyz);
   vec3 n=normalize(N);
@@ -212,6 +238,12 @@ void main(){
   float stain=materialData.a;
   vec2 steps=vec2(.00098,0.);
   vec2 grad=vec2(texture2D(metal,uv+steps).g,texture2D(metal,uv+steps.yx).g)-tex.gg;
+#ifdef ESCORT
+  // The escort has single-piece fairings, far smaller than a frigate panel.
+  grad*=.07;
+  tex=mix(vec3(.64,.5,.0),tex,.079);
+  stain=mix(.5,stain,.54);
+#endif
   vec3 view=(viewMatrix*vec4(world,1.)).xyz;
   vec3 dx=dFdx(view),dy=dFdy(view);
   vec2 du=dFdx(uv),dv=dFdy(uv);
@@ -245,6 +277,14 @@ void main(){
   }
   vec3 cold=planetBounce();
   vec3 pigment=coat.rgb;
+#ifdef ESCORT
+  float footprint=max(.001,.46*fwidth(point.x+.21*point.z));
+  if(point.x<0.&&point.z>-.21&&point.y>.17&&point.y<.39&&axis.y>.9&&coat.a==0.)
+    pigment=escortPaint(pigment,point.xz,footprint);
+  shine*=.28;
+  sheen*=.14;
+  ao*=.66;
+#endif
 #ifdef CUSTOM_FINISH
   vec3 enamel=vec3(0.);
   if((coat.a==0.||coat.a==3.)&&point.z<4.73&&point.z> -6.6){
@@ -312,6 +352,18 @@ void main(){
   c+=cold*.021*sky;
   c*=mix(vec3(1.),vec3(.29,.38,.48),ao);
   if(tracing)c+=reflected*(.078+fresnel*.62+.122*smoothness+bare*.23);
+#ifdef ESCORT
+  bevel*=.13;
+  c=c*.59+paint*vec3(.215,.231,.292)*(1.-.54*ao);
+  // Preserve the colour cue when the whole escort spans only a few pixels.
+  float distant=smoothstep(.04,.21,pixelSize);
+  c+=paint*(1.-key)*sky*(.25+.26*distant);
+  if(point.y<.39&&axis.y>.9&&coat.a==0.){
+    float joint=min(abs(point.z-.52),abs(point.z+.48));
+    float seam=1.-smoothstep(.0,.008+aa,joint);
+    c*=1.-.38*seam*(1.-smoothstep(.006,.027,aa));
+  }
+#endif
   c+=edgeLight*bevel*(.036+sky*.092+key*.372+side*.124+fresnel*.23);
   if(coat.a==2.)c=coat.rgb*(.31+.42*sky)+reflected*(.44+fresnel)+vec3(.48,.85,1.)*(shine+bevel*.25);
   if(inSector)c+=localRadiance(transpose(mat3(viewMatrix))*n,transpose(mat3(viewMatrix))*r,clamp(smoothness+bevel*.31,0.,1.));
@@ -321,7 +373,11 @@ void main(){
     float bounce=.066+.087*pow(.5+.5*cos(drive.y*4.),8.);
     c+=vec3(1.,.233,.039)*bounce*exp(-length(nav)*3.6);
   }
+#ifdef ESCORT
+  if(coat.a==1.)c=coat.rgb*vec3(.89,1.01,1.22)*(1.+.85*distant);
+#else
   if(coat.a==1.)c=coat.rgb*mix(1.7,.051,disabled);
+#endif
 #ifdef CUSTOM_FINISH
   c+=enamel;
   if(coat.a==1.&&point.z<3.96&&point.z> -5.95&&point.y>.26)c=finishGlow.rgb*finishGlow.a*mix(1.7,.051,disabled);
@@ -342,20 +398,44 @@ void main(){
   vec3 d=flashPoint-world;
   c+=heat*vec3(1.,.42,.12)*(.24+.86*max(dot(n,mat3(viewMatrix)*normalize(d)),0.))/(1.+dot(d,d)*.093);
   c+=hit*vec3(.33,.49,.7)*(.32+fresnel);
+  // Confine each gouge to a thin layer of the struck panel. Overlapping
+  // shots reheat the same metal without adding six white-hot highlights.
+  float soot=0.,pit=0.,lip=0.;
+  vec3 molten=vec3(0.);
   for(int i=0;i<6;i++){
     if(i>=scarCount)break;
     vec4 b=scars[i];
-    if(b.z<=0.)continue;
-    float d=length(point.xz-b.xy)/b.z;
-    float r=d+(tex.r-.66)*.51+sin(point.z*17.+point.x*11.)*.061;
-    float edge=1.-smoothstep(.24,.97,r);
-    float heatLine=exp(-abs(r-.32)*12.)+max(0.,.5-r);
-    float seam=exp(-gap*13.)*edge;
-    float hot=exp(-b.w*2.1);
-    c*=1.-edge*.85;
-    c+=vec3(1.,.147,.013)*(heatLine+seam*.74)*(.065+1.69*hot);
-    c+=vec3(1.41,.66,.124)*hot*hot*(seam+heatLine)*(.31+.69*stain);
+    vec3 delta=(point-b.xyz)/b.w;
+    if(dot(delta,delta)>2.56)continue;
+    vec4 face=scarFaces[i],cut=scarAxes[i];
+    float depth=abs(dot(delta,face.xyz));
+    float mask=(1.-smoothstep(.045,.23,depth))*smoothstep(.25,.78,abs(dot(localN,face.xyz)));
+    if(mask<.001)continue;
+    vec2 q=vec2(dot(delta,cut.xyz),dot(delta,cross(face.xyz,cut.xyz)));
+    q.x/=1.+cut.w*.5;
+    q.y*=1.+cut.w;
+    float aa=clamp(pixelSize/b.w,.013,.4);
+    float grit=(tex.r-.66)*.35+(stain-.5)*.19;
+    float torn=sin(q.x*26.+q.y*9.)*sin(q.y*31.-q.x*7.)*.065;
+    q.y+=sin(q.x*13.)*.033;
+    float d=length(q)+grit+torn*(1.-smoothstep(.04,.22,aa));
+    float rim=abs(d-.37);
+    float ridge=1.-smoothstep(.021,.06+aa*.57,rim);
+    float hollow=1.-smoothstep(.24,.36+aa*.45,d);
+    float charred=1.-smoothstep(.32,1.,d);
+    soot=max(soot,mask*charred);
+    pit=max(pit,mask*hollow);
+    lip=max(lip,mask*ridge*(.41+.55*stain+torn*3.));
+    float heat=face.w;
+    float flow=heat*(.34+stain*.77+torn*2.8);
+    float cracks=exp(-gap*49.)*charred;
+    vec3 metalGlow=vec3(1.55,.174,.012)*flow*(ridge+.45*hollow+.43*cracks);
+    metalGlow+=vec3(.82,.65,.21)*flow*flow*(ridge+.26*hollow);
+    molten=max(molten,mask*metalGlow);
   }
+  c*=1.-.57*soot;
+  c=mix(c,vec3(.009,.011,.019)+c*.09,pit);
+  c+=vec3(.27,.23,.21)*lip+molten;
   if(wear>0.){
     float split=abs(sin(point.x*11.+point.z*19.+tex.r*4.8));
     c=mix(c,c*.19+vec3(1.57,.18,.02)*exp(-split*14.),wear);
@@ -364,5 +444,6 @@ void main(){
     float band=1.-smoothstep(inspection.w*.76,inspection.w,distance(point,inspection.xyz));
     c+=vec3(.082,.57,.92)*band*(.18+grazing*.61+bevel);
   }
+  if(dot(warpPlane.xy,warpPlane.xy)>.5)c+=vec3(.42,1.85,2.9)*exp(-crossing*7.);
   gl_FragColor=vec4(c,1.);
 }`

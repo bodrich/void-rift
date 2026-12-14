@@ -1,13 +1,14 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {Battle,BOOST,SHIELD,HULL,RADIUS,WAVES,ROCKS,covers,resolve,turn} from '../src/battle.js'
-import {createFit,install,resolveLoadout} from '../src/equipment.js'
+import {fullFit,fullLoadout} from './loadout.js'
+import {install,resolveLoadout} from '../src/equipment.js'
 
 const run=(game,seconds,keys={},rate=120)=>{
   for(let i=0;i<Math.round(seconds*rate);i++)game.step(1/rate,keys)
 }
 const speed=p=>Math.hypot(p.vx,p.vz)
-const free=()=>new Battle(undefined,true)
+const free=()=>new Battle(undefined,true,fullLoadout())
 const close=(a,b,tol=1e-6)=>assert.ok(Math.abs(a-b)<tol, a+' and '+b)
 
 test('thrust builds progressively, coasts and brakes without instant velocity jumps',()=>{
@@ -87,14 +88,14 @@ test('solid asteroids stop projectiles on the shared flight plane',()=>{
   assert.equal(b.life,0)
 })
 
-test('both forward mounts fire while the railgun charges and the aft turret holds',()=>{
-  const fit=createFit()
+test('all three turrets fire while the railgun charges, even with a forward aim',()=>{
+  const fit=fullFit(['rail'])
   install(fit,'gun','rail')
   const g=new Battle(undefined,true,resolveLoadout(fit)),p=g.player
-  const aim={ax:Math.sin(p.angle)*18,az:Math.cos(p.angle)*18,heavy:true,fire:true}
+  const aim={ax:Math.sin(p.angle)*18,az:Math.cos(p.angle)*18,primary:true,fire:true}
   run(g,.14,aim)
   assert.equal(g.shots.filter(s=>s.kind==='pulse').length,2)
-  assert.equal(g.shots.filter(s=>s.kind==='missile').length,0)
+  assert.equal(g.shots.filter(s=>s.kind==='missile').length,1)
   assert.equal(p.turrets[2].blockReason,'arc')
   assert.ok(p.primary.charge>0)
   run(g,.42,aim)
@@ -143,7 +144,7 @@ test('inactive player loses and terminal states freeze simulation',()=>{
 })
 test('strafing and prioritising nearby attackers can clear the expanded waves',t=>{
   t.mock.method(Math,'random',()=>.5)
-  const fit=createFit()
+  const fit=fullFit(['prism'])
   assert.ok(install(fit,'shield','prism'))
   const g=new Battle(undefined,false,resolveLoadout(fit))
   assert.deepEqual(WAVES.map(w=>w.length),[12,14,15])
@@ -152,7 +153,7 @@ test('strafing and prioritising nearby attackers can clear the expanded waves',t
   let e
   for(let i=0;i<3000&&!g.end;i++){
     if(!e?.hp)e=g.enemies.slice().sort((a,b)=>score(a)-score(b))[0]
-    const aim=e?{ax:e.x-g.player.x,az:e.z-g.player.z,alt:true,fire:true}:{}
+    const aim=e?{ax:e.x-g.player.x,az:e.z-g.player.z,fire:true}:{}
     const error=e?turn(g.player.angle,Math.atan2(aim.ax,aim.az)):0
     const steer=Math.min(1,Math.max(-1,error*1.7-g.player.omega*.54))
     run(g,.15,{...aim,steer,primary:!!e,strafe:1})

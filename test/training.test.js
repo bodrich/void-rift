@@ -1,0 +1,98 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {Battle,WAVES,WAVE_SIZE} from '../src/battle.js'
+import {equipment,newRun,settle} from '../src/chapters.js'
+import {SLOTS,LEVELS,trainingCatalog,trainingFit,install,remove,tune,itemFor} from '../src/equipment.js'
+import {stateFrom} from '../src/profile.js'
+import {home,panelContent} from '../src/ui.js'
+
+test('training exposes every level of all 22 models in compatible sockets, independently of ownership',()=>{
+  const p=stateFrom().profiles[0],before=structuredClone(p)
+  const fit=trainingFit(p.fit),models=new Set()
+  for(const slot of SLOTS){
+    for(const model of trainingCatalog(slot)){
+      models.add(model.kind)
+      assert.equal(model.ids.length,LEVELS.length)
+      for(const [i,id] of model.ids.entries()){
+        if(fit.installed[slot.key]!==id)assert.ok(install(fit,slot.key,id))
+        const gear=itemFor(fit,fit.installed[slot.key])
+        assert.equal(gear.kind,model.kind)
+        assert.equal(gear.level,i+1)
+        assert.equal(gear.type,slot.type)
+      }
+    }
+  }
+  assert.equal(models.size,22)
+  assert.equal(install(fit,'shield','rail'),false)
+  assert.deepEqual(p,before)
+})
+
+test('matching turrets share free module edits without changing the saved ship, run or rewards',()=>{
+  const p=stateFrom().profiles[0]
+  p.run=newRun(0,42)
+  assert.ok(tune(p.fit,'bullet-0','rateLevel',2))
+  const before=structuredClone(p),fit=trainingFit(p.fit)
+  assert.deepEqual(equipment({fit}),equipment(p))
+  for(const slot of ['port','starboard','aft'])assert.ok(install(fit,slot,'bullet-9'))
+  assert.ok(tune(fit,'bullet-9','rateLevel',3))
+  assert.ok(install(fit,'gun','rail-9'))
+  assert.ok(install(fit,'shield','prism-9'))
+  const game=new Battle(undefined,false,equipment({fit}),1)
+  assert.ok(game.player.loadout.turrets.every(t=>t.rateLevel===3&&t.level===10))
+  assert.equal(game.player.primary.kind,'rail')
+  assert.equal(game.player.shieldMax,itemFor(fit,'prism-9').capacity)
+  assert.ok(remove(fit,'gun'))
+  assert.equal(game.player.primary.kind,'rail')
+  game.damage(game.enemies[0],{x:0,z:0,damage:1000})
+  game.step(1/120)
+  assert.equal(game.end,'won')
+  assert.equal(settle(p,game),0)
+  assert.deepEqual(p,before)
+})
+
+test('custom training spawns exactly the requested total and ends after the last kill',()=>{
+  for(const count of [1,7,WAVE_SIZE,WAVE_SIZE+1,2*WAVE_SIZE,53]){
+    const game=new Battle(undefined,false,undefined,count)
+    const waves=Math.ceil(count/WAVE_SIZE)
+    assert.equal(game.waveCount,waves)
+    for(let i=1;i<=waves;i++){
+      assert.equal(game.wave,i)
+      assert.equal(game.enemies.length,Math.min(count-game.kills,WAVE_SIZE))
+      for(const e of game.enemies)game.damage(e,{x:e.x,z:e.z,damage:1000})
+      game.step(1/120)
+      if(i<waves){
+        assert.equal(game.end,'')
+        game.step(game.between)
+      }
+    }
+    assert.equal(game.kills,count)
+    assert.equal(game.end,'won')
+  }
+  assert.deepEqual(WAVES.map(w=>w.length),[12,14,15])
+})
+
+test('zero means free flight, large totals are lazy, invalid counts are rejected',()=>{
+  const start=count=>new Battle(undefined,false,undefined,count)
+  const game=start(0)
+  for(let i=0;i<600;i++)game.step(1/60,{throttle:1})
+  assert.equal(game.wave,0)
+  assert.equal(game.enemies.length,0)
+  assert.equal(game.end,'')
+  assert.equal(start(Number.MAX_SAFE_INTEGER).enemies.length,WAVE_SIZE)
+  for(const n of [-1,1.5,NaN,Infinity,Number.MAX_SAFE_INTEGER+1])assert.throws(()=>start(n),RangeError)
+})
+
+test('the arena shows its own gear, power and wave settings without exposing them in the hangar',()=>{
+  const state=stateFrom(),training={fit:trainingFit(state.profiles[0].fit),count:31}
+  assert.ok(install(training.fit,'gun','rail-9'))
+  const html=home(state,'arena','gun',undefined,training)
+  assert.match(html,/Рельсотрон X/)
+  assert.match(html,/id="enemies"[^>]+value="31"/)
+  assert.match(html,/Волн — 3/)
+  assert.match(html,/data-action="waves"/)
+  assert.match(html,/data-action="tune:damageLevel:3"/)
+  assert.doesNotMatch(html,/data-action="(merge|combine|upgrade):|data-cost/)
+  assert.match(panelContent('power',state,training),/Курсовое орудие/)
+  assert.doesNotMatch(panelContent('power',state),/Курсовое орудие/)
+  assert.doesNotMatch(home(state,'bay','gun'),/Рельсотрон|id="enemies"/)
+})

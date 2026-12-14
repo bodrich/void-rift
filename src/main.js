@@ -1,1064 +1,380 @@
-import {initQuests,questStep} from './quests.js'
-import {Archives} from './archive-ui.js'
-import {shipSpec,coupler} from './fleet.js'
-import {patrolSummary} from './patrol.js'
-import {returnToFlight} from './flight-camera.js'
-import './ui.css'
+import './menu.css'
 import './hud.css'
-import {fleetHUD} from './fleet-hud.js'
-import {Dial} from './dial.js'
-import {Scanner,RadarPanel} from './scanner.js'
-import {Instruments} from './instruments.js'
-import {Controls,resolve,display} from './bindings.js'
-import {ControlPanel} from './control-ui.js'
-import {Vault,systemName} from './save-vault.js'
-import {ProfilesPanel} from './profile-ui.js'
-import {initIndustry,stepIndustry} from './industry.js'
-import {IndustryUI,portInfo} from './industry-ui.js'
-import {installedDrone,commandDrone} from './collector.js'
-import {advanceFleet} from './fleet-career.js'
-import {initLife,stepLife,factions} from './sector-life.js'
-import {planRoute,disengage,engage,assist} from './guidance.js'
-import {atPin,setPin,mountPins,markTarget,undoPin} from './markers.js'
-import {enterSystem,travelSnapshot} from './star-routes.js'
-import {reconcile} from './finance.js'
-import {SignalDeck} from './signal-deck.js'
-import {FrontierUI} from './frontier-ui.js'
-import {initFrontier,stepFrontier} from './frontier.js'
-import {Radio} from './radio.js'
-import {Photo} from './photo.js'
-import {View} from './scene.js'
-import {Battle,WAVES} from './battle.js'
-import {Chart} from './chart.js'
-import {SectorBattle} from './simulation.js'
-import {createCampaign,getLoadout} from './inventory.js'
-import {demoLoadout} from './equipment.js'
-import {Mining} from './mining.js'
-import {MiningView} from './mining-view.js'
-import {cargoUsed} from './cargo.js'
-import {beginRecovery,completeRecovery,deathPenalty} from './economy.js'
-import {Manoeuvre,approach,dockService,launchIndustry,portBeacon} from './docking.js'
-import {boundary,waypoint,title,lengthText,eta,mark} from './course.js'
-import {distance} from './flight.js'
-import {Hangar} from './hangar.js'
-import {Effects} from './effects.js'
-import {rayState} from './rays.js'
+import './panels.css'
+import './offer.css'
+import {flight} from './combat.js'
 import {Sound} from './sound.js'
-import {lighting} from './lighting.js'
-import './station.css'
+import {Controls} from './bindings.js'
+import {pickedPerks} from './perk-cards.js'
+import {perkPreviews} from './perk-preview.js'
+import {rayState} from './rays.js'
+import {CHAPTERS,ROOMS,MAX_LEVEL,runLevel,choose,offer,settle,equipment} from './chapters.js'
+import {SAVE_KEY,stateFrom,serializeState,startChapter,upgrade} from './profile.js'
+import {SLOTS,install,remove,merge,mergePlan,chapterLoot,trainingFit,tune} from './equipment.js'
+import {shipPower} from './power.js'
+import {mountCarousel} from './carousel.js'
+import {home,missionInfo,panelContent,stat,frame,primary,button,runLabel,cr,unlockedCount,lootList,mergeScreen,chapterAction,updateEnergy,trainingHint} from './ui.js'
 
-const $=selector=>document.querySelector(selector)
-const button=action=>$('[data-action="'+action+'"]')
-const scanner=new Scanner()
-const dial=new Dial()
-const defaults={subtitles:true,chatter:true,largeText:false,collisionAlarm:true,damage:90,music:32,sfx:65,ambient:55,compact:false,enabled:true,shake:true,tracing:true,orbit:'blue'}
-const opts={...defaults}
-const storageKey='void-rift-settings-v1'
-try {Object.assign(opts,JSON.parse(localStorage.getItem(storageKey)));delete opts.voices} catch { /* Disallowing storage is fine. */ }
-const audio=new Sound(opts)
-const demo=demoLoadout(),profiles=new Vault()
-const controls=new Controls()
-const instruments=new Instruments(()=>{if(opts.collisionAlarm)audio.play('denied')})
-const radio=new Radio(opts,save)
-const bindings=new ControlPanel(controls,()=>changeScreen('flight','free'),refreshBindings)
-const radar=new RadarPanel(scanner,opts.radar??={},()=>{options();if(game)scanner.draw(game,view.bearing,opts.radar)})
-const signals=new SignalDeck({notice,save,view:()=>view,label:controls.label})
-const archive=new ProfilesPanel(profiles,{
-  live:()=>game?.sector&&!move?snapshot():null,save,
-  launch:fresh=>{archive.close();changeScreen('flight',fresh?'new':'continue',true)},
-  onClose:()=>{if(screen==='home')menuStatus();else storageStatus()}
-})
-function route(o,via){
-  const point=typeof o==='string'?game.points.find(q=>q.id===o):o
-  if(!point)return
-  chart.change(point)
-  if(via){game.campaign.route=typeof via==='string'?atPin(game.points.find(p=>p.id===via)??game.player):atPin(via);save()}
+const $=s=>document.querySelector(s)
+const dialog=$('#panel'),banner=$('#warning')
+function warn(message){
+  banner.hidden=false
+  banner.textContent=message
 }
-const dockMenu={
-  save,current:()=>{
-    if(profiles.canTrade())return true
-    storageStatus()
-    return false
-  },
-  launch:()=>manoeuvre('out'),home:()=>changeScreen('home'),profiles:()=>action('profiles'),
-  chart:()=>{resetInput();chart.show(game)},route,notice,click:()=>audio.play('click'),
-  hold:()=>miningView.toggle(game),
-  actions:()=>[{label:'Карта и журнал',run:dockMenu.chart},{label:'Трюм',run:dockMenu.hold},
-    {label:'Профили',run:dockMenu.profiles},{label:'Меню',run:dockMenu.home}]
-}
-const industry=new IndustryUI(dockMenu)
-const frontier=new FrontierUI(dockMenu)
-const hangar=new Hangar(()=>audio.play('click'),(campaign,loadout,operation)=>{
-  game.refit(loadout)
-  audio.play('trade',0,0,operation)
-  return save()
-},dockMenu.current)
-const chart=new Chart(target=>{
-  disengage(game)
-  game.campaign.route=null
-  game.target=target
-  prediction=null
-  save()
-},()=>{chart.close();resetInput();if(hangar.open)hangar.render()},save)
-const puzzles=new Archives(save,resetInput,(name,n)=>audio.play(name,0,0,n))
-const dialog=$('#panel')
-const cursor={x:innerWidth*.5,y:innerHeight*.5}
-let draggingPhoto=false
-let view,fx,game,departure,phase,screen='home',panel='',noticeUntil=0
-let photo,miningView,move,prediction,saveAt=0,dirty=false
-let rewards=[],pendingArchive=null
-const consoleOpen=()=>bindings.open||archive.open||radar.open||signals.open||industry.open||frontier?.open||radio.open
-const active=()=>screen==='flight'&&!consoleOpen()&&!dialog.open&&!photo&&!chart.open&&!hangar.open&&!miningView?.open&&!puzzles.open
-new ResizeObserver(([entry])=>{
-  document.body.style.setProperty('--disk-height',entry.borderBoxSize[0].blockSize+'px')
-}).observe($('#disk'))
-function storageStatus(){
-  $('#disk').hidden=!profiles.message
-  $('#disk span').textContent=profiles.message
-  button('retry').hidden=!profiles.data||profiles.readOnly
-}
-function snapshot(){
-  game.snapshot()
-  reconcile(game.campaign)
-  game.campaign.target=markTarget(game)
-  return game.campaign
-}
-function save(){
-  if(!game?.sector||move)return false
-  const ok=profiles.save(snapshot())
-  saveAt=game.time+30
-  dirty=false
-  storageStatus()
-  return ok
-}
-function menuStatus(){
-  const b=button('continue')
-  b.disabled=!profiles.data
-  b.dataset.hint=b.title=b.disabled?'Нет сохранённой кампании.':
-    profiles.current.callsign+' · '+systemName(profiles.data.system)+(profiles.data.docked?' / '+(profiles.data.port??'B2'):'')+' · '+profiles.data.credits+' CR'
-  button('new').disabled=!!profiles.readOnly
-  b.querySelector('span').dataset.reason=profiles.readOnly?'Другая версия':'Нет записи'
-  selectChoice($('.menu nav button:enabled'))
-  storageStatus()
-}
-function notice(text,detail='',duration=3){
-  const n=$('#notice')
-  n.dataset.kind=''
-  n.textContent=text
-  if(detail){
-    const sub=document.createElement('small')
-    sub.textContent=detail
-    n.append(sub)
+function load(){
+  try{
+    const raw=JSON.parse(localStorage.getItem(SAVE_KEY))
+    const loaded=stateFrom(raw)
+    if(Array.isArray(raw?.profiles)&&raw.profiles.some(p=>p?.run))save(loaded)
+    return loaded
   }
-  n.style.opacity=1
-  noticeUntil=game.time+duration
+  catch{warn('Сохранение недоступно. Используется временный профиль.');return stateFrom()}
 }
-function manoeuvre(mode){
-  const c=game.campaign
-  disengage(game)
-  resetInput()
-  phase=1
-  if(mode==='in')save()
-  if(mode==='out'){
-    if(!c.docked||hangar.open&&!hangar.canLaunch()||!launchIndustry(game))return
-    if(hangar.open)hangar.show(false)
-    industry.close();frontier?.close()
-    if(c.port==='B2'&&!c.life.next)c.life.next=game.time+180
-    radio.depart(game)
-    game.campaign.docked=false
-    delete document.body.dataset.station
-    view.equip(game.player.loadout)
-    view.inspect(null)
-  }
-  if(mode==='rescue'){
-    view.trails.clear()
-    screen='flight';closePanel()
-    game.towHeight=0
-  }
-  game.mining.cancel()
-  move=new Manoeuvre(game,mode,view)
-  audio.play({in:'dock',out:'launch',rescue:'rescue'}[mode])
+const state=load(),opts=state.options
+const profile=()=>state.profiles[state.index]
+function save(data=state){
+  try{localStorage.setItem(SAVE_KEY,serializeState(data))}
+  catch{warn('Браузер не разрешает сохранить прогресс. Не закрывай игру.')}
 }
-function arrive(){
-  const c=game.campaign,mode=move.mode
-  document.body.classList.remove('towing')
-  move=null
-  resetInput()
-  if(mode!=='out'){
-    delete game.towHeight
-    if(mode==='rescue'){completeRecovery(c);view.optics.reset();view.fire.clear();fx.clear()}
-    c.docked=true
-    if(c.port==='B2'||c.port==='B3'||mode==='rescue')game.refit(getLoadout(c))
-    dockService(game)
-    if(c.port==='B2')c.signalAccess=true
-    initQuests(game)
-    openDock(c)
-    if(c.port==='B2'&&!c.quests.cases.Q001)hangar.message('Мира на связи · M — журнал заданий')
-    audio.play('docked')
-  }
-  save()
+const audio=new Sound(opts),controls=new Controls()
+const cursor={x:innerWidth/2,y:innerHeight/2}
+const pose={zoom:1,rotation:0}
+let mode='campaign',slot=SLOTS[0].key,drag=null,loadout,combat,carousel,previews,training
+
+function renderHome(previousPower){
+  carousel?.destroy()
+  // The simulator survives retries and pauses, but never enters the save.
+  if(mode==='arena')training??={fit:trainingFit(profile().fit),count:null}
+  else training=null
+  pose.size=training ? .0265 : .029
+  loadout=equipment(training??profile())
+  document.body.classList.toggle('dock',mode!=='campaign')
+  $('#desk').innerHTML=home(state,mode,slot,previousPower,training)
+  carousel=mode==='campaign'?mountCarousel($('#frame'),profile().chapter,(chapter,direction)=>{
+    const p=profile()
+    p.chapter=chapter
+    if(navigator.userActivation?.isActive)audio.start()
+    audio.play('glide',direction)
+    const info=$('.mission-info')
+    info.style.setProperty('--direction',direction)
+    info.innerHTML=missionInfo(p)
+    save()
+  }):null
 }
-function dockCommand(){
-  if(move?.mode==='in'){
-    returnToFlight(view,move.velocity)
-    move=null
-    game.lane=game.dockPort=null
-    game.gates=0
-    resetInput()
-    audio.play('cancelDock')
-    notice('Стыковка отменена')
-    return true
-  }
-  if(move||!approach(game)?.allowed)return false
-  manoeuvre('in')
-  return true
-}
-function navigation(p,layout){
-  if(game.end){$('#prompt').hidden=true;return}
-  const o=game.target,berth=approach(game)
-  let line=''
-  if(o){
-    const q=game.autopilot?.via??game.autopilot?.goal??waypoint(o),d=distance(q,o.type==='station'?coupler(p):p),raw=eta(p,q)
-    prediction=raw==null?null:prediction==null?raw:prediction+(raw-prediction)*.14
-    const time=prediction==null?'Развернитесь':'≈ '+Math.round(prediction)+' с'
-    const here=d<3||o.type==='station'&&berth||o.type==='ruin'&&game.prompt
-    line=(game.autopilot?'АВТО · ':'')+o.id+' · '+title(o)+' · '+lengthText(d)+(here?'':' · '+time)
-  }
-  if(game.departing&&Math.hypot(p.vx,p.vz)>2)game.departing=false
-  const interaction=game.prompt
-  const hint=move?{in:'Стыковка · G отменить',out:'Выход из дока',rescue:'Эвакуация · Атлас'}[move.mode]:
-    boundary(p)||berth?.text||interaction||(game.departing?'W · Тяга   /   A D · Поворот   /   X · Тормоз':game.safe?'Зона станции · Огонь запрещён':'')
-  const prompt=$('#prompt')
-  const text=hint.replace(/\b(G|W|A|D|X|V|M)\b/g,k=>controls.label(({G:'interact',W:'forward',A:'left',D:'right',X:'brake',V:'capture',M:'map'})[k]))
-  prompt.hidden=!text
-  if(prompt.textContent!==text)prompt.textContent=text
-  const hazard=$('#hazard'),warning=game.weatherHint||''
-  hazard.hidden=!warning||!!move
-  if(hazard.textContent!==warning)hazard.textContent=warning
-  prompt.style.setProperty('--done',game.progress*100+'%')
-  if($('#leg').textContent!==line)$('#leg').textContent=line
-  if(!fx.hideUI&&!move){
-    mark(view,game,fx.ctx,layout)
-    miningView.hud(game,fx.ctx,layout)
-    chart.hud(game,view,fx.ctx,layout)
-  }
-}
-function settle(){
-  if(!game.sector)return
-  if(dirty||game.time>=saveAt)save()
-  if(!rewards.length)return
-  const amount=rewards.reduce((sum,o)=>sum+o.amount+o.bonus,0)
-  notice('+'+amount+' CR',rewards.map(o=>o.id+' +'+o.amount+(o.bonus?' · Группа +'+o.bonus:'')).join('   /   '))
-  rewards=[]
-  audio.play('reward')
-}
-function togglePhoto(){
-  if(!game||phase<1||game.end||dialog.open||hangar.open||chart.open||miningView.open)return
-  resetInput()
-  if(photo){
-    photo.close()
-    photo=null
-    drawHud()
-  }else{
-    if(phase<1){phase=1;view.fight(game,{x:0,z:0})}
-    fx.ctx.clearRect(0,0,view.w,view.h)
-    lighting.warmth.value=Number(opts.orbit==='amber')
-    photo=new Photo(view,game)
-    photo.render()
-  }
-}
-function resetInput(){
-  game?.mining?.cancel()
-  if(game?.sector){game.progress=0;game.held=false;game.questHold=null}
+function close(){
   controls.clear()
-  draggingPhoto=false
+  drag=null
+  previews=null
+  if(dialog.open)dialog.close()
+  if(dialog.dataset.page==='offer')dialog.replaceChildren()
+  dialog.dataset.page=''
 }
-function updateIcon(action,icon,label){
-  const b=button(action)
-  b.title=label
-  b.setAttribute('aria-label',label)
-  b.querySelector('use').setAttribute('href','#'+icon)
+function menu(next='campaign'){
+  close()
+  profile().run=null
+  if(combat.game)combat.clear()
+  document.body.className='v2'
+  $('#frame').hidden=false
+  mode=next
+  renderHome()
 }
-function options(){
-  audio.volume()
-  rayState.tracing.value=opts.tracing
-  const amber=opts.orbit==='amber'
-  if(!active()||view?.reducedMotion)lighting.warmth.value=Number(amber)
-  $('#orbit').value=amber?'amber':'blue'
-  document.body.classList.toggle('amber',amber)
-  $('#orbitName').textContent=amber?'Янтарный пояс':'Синяя орбита'
-  if(photo)photo.dirty=true
-  updateIcon('mute',opts.enabled?'sound':'muted',opts.enabled?'Выключить звук':'Включить звук')
-  for(const key of ['sfx','music','ambient','damage']){
-    $('#'+key).value=opts[key]
-    $('#'+key).disabled=key!=='damage'&&!opts.enabled
-    $('#'+key).style.setProperty('--amount',opts[key]+'%')
-    $('#'+key+'Value').value=opts[key]+'%'
+function pauseScreen(game){
+  const progress=game.run?stat('Уровень рейса',`${runLevel(game.run)} / ${MAX_LEVEL}`)+
+    '<p>Чем опаснее корабль, тем больше опыта он даёт. Выбирай навык за каждый уровень и после победы над боссами на волнах 10, 20, 30 и 40.</p>':''
+  return frame('Пауза',primary('resume','Продолжить')+progress+pickedPerks(game.run)+
+    button('controls','Управление','plain')+button('settings','Настройки','plain')+
+    button('home',game.run?'Выйти без сохранения':'Выйти в меню','plain')+
+    (game.run?'<p>После выхода начнёшь с первой волны без навыков. Кредиты, добыча и рекорд останутся.</p>':''),
+    game.run?runLabel(game.run):'Тренировка','resume')
+}
+function results(game){
+  const won=game.end==='won',run=game.run
+  const title=run?(won?'Глава пройдена':'Корабль потерян'):(won?'Победа':'Поражение')
+  const next=run&&won&&run.chapter<CHAPTERS.length-1
+  const reward=next?`<p>Открыта глава «${CHAPTERS[run.chapter+1].name}».</p>`:
+    won&&run?'<p>Все три главы пройдены. Маршрут открыт для повторных вылетов.</p>':''
+  return frame(title,stat('Сбито кораблей',run?run.kills:game.kills)+
+    (run?stat('Уровень рейса',`${runLevel(run)} / ${MAX_LEVEL}`)+
+      stat('Пройдено волн',`${game.room-Number(!won)} / ${ROOMS}`)+stat('Получено',cr(run.earned)):'')+
+    reward+(run?.loot.length?lootList(run.loot):'')+
+    (run?chapterAction(profile(),next?'next':'retry',next?'Следующая глава':'Ещё раз'):primary('retry','Ещё раз'))+
+    (run?.loot.length?button('bay','В ангар','plain'):'')+button('home','Главное меню','plain'),
+    run?game.map.name:'Тренировка','home')
+}
+function show(key,content){
+  controls.clear()
+  drag=null
+  if(key==='radio'){
+    profile().read=unlockedCount(profile())
+    $('.unread')?.remove()
+    save()
   }
-  for(const key of ['shake','enabled','tracing','compact','chatter','largeText','collisionAlarm','subtitles']) $('#'+key).checked=opts[key]
-  try{localStorage.setItem(storageKey,JSON.stringify(opts))}catch{}
-}
-for(const control of dialog.querySelectorAll('input, select')){
-  control.oninput=()=>{
-    opts[control.id]=control.type==='range'?Number(control.value):control.type==='checkbox'?control.checked:control.value
-    options()
-  }
-  control.onchange=()=>audio.play('click')
-}
-options()
-function fullscreenChanged(){
-  updateIcon('screen',document.fullscreenElement?'compress':'expand',document.fullscreenElement?'Выйти из полного экрана':'На весь экран')
-}
-addEventListener('fullscreenchange',fullscreenChanged)
-if(!document.fullscreenEnabled) button('screen').hidden=true
-
-const toolbar=$('.tools')
-function selectChoice(b){
-  if(!b||b.disabled)return
-  const list=b.parentElement
-  list.querySelector('.on')?.classList.remove('on')
-  b.classList.add('on')
-  if(b.dataset.hint)$('#menu-hint').textContent=b.dataset.hint
-}
-for(const item of document.querySelectorAll('.choices button')){
-  const caption=document.createElement('span')
-  caption.textContent=item.textContent
-  const stripe=document.createElement('i')
-  stripe.className='slash'
-  item.replaceChildren(stripe,caption)
-  item.onpointerenter=item.onfocus=()=>selectChoice(item)
-}
-const tabs=[...dialog.querySelectorAll('.control-tabs button')]
-function controlsTab(index){
-  tabs.forEach((node,i)=>node.setAttribute('aria-pressed',index===i))
-  dialog.querySelectorAll('.bindings').forEach((group,i)=>group.hidden=index!==i)
-  $('.fire-tip').hidden=index!==1
-  $('.camera-tip').hidden=index!==2
-}
-tabs.forEach((b,i)=>b.onclick=()=>{controlsTab(i);audio.play('click')})
-const panels={
-  replace:['Замена сохранения','Новая игра'],recovery:['Корабль потерян','Эвакуация'],
-  settings:['Система','Настройки'],controls:['Инструктаж','Управление'],
-  pause:['Полёт приостановлен','Пауза'],won:['Сектор зачищен','Победа'],lost:['Фрегат уничтожен','Поражение']
-}
-function showPanel(name){
-  panel=name
-  resetInput()
-  const isResult=screen==='result'
-  const [context,title]=panels[name]
-  $('#context').textContent=name==='pause'?systemName(game.campaign?.system)+' · '+(game.sector?'Открытый мир':game.free?'Свободный полёт':'Волна '+game.wave+' из '+WAVES.length):context
-  dialog.dataset.page=name
-  if(name==='controls')controlsTab(0)
-  if(name==='pause')dialog.querySelector('[data-action=profiles]').hidden=!game.sector
-  $('dialog h2').textContent=title
-  dialog.querySelectorAll('section').forEach(s=>s.hidden=s.dataset.panel!==(isResult&&name!=='recovery'?'result':name))
-  $('#back').hidden=isResult
-  $('#back span').textContent=name==='pause'?'Вернуться в полёт':screen==='home'?'В меню':'Назад'
-  button('close').hidden=isResult
-  if(name==='recovery')$('#loss').textContent='Буксир → '+(game.campaign.recovery.port??'B2')+' · '+(game.campaign.recovery.name??'Базовый')+' · '+deathPenalty(game.campaign)+' CR. Груз и оборудование сохранятся.'
-  else if(isResult) $('#summary').textContent='Уничтожено кораблей — '+game.kills+' из '+WAVES.flat().length+'. Время в бою — '+Math.ceil(game.time)+' с.'
-  if(!dialog.open) dialog.showModal()
+  dialog.dataset.page=key
+  dialog.innerHTML=content??(key==='pause'?pauseScreen(combat.game):key==='result'?results(combat.game):panelContent(key,state,training))
+  previews=key==='offer'?perkPreviews(dialog,combat.view.skies[profile().run.chapter]):null
+  if(!dialog.open)dialog.showModal()
   dialog.scrollTop=0
-  document.activeElement?.blur()
-  const first=dialog.querySelector('section:not([hidden]).choices button,section:not([hidden]) .choices button')
-  if(first)selectChoice(first)
-}
-function closePanel(){
-  panel=''
-  dialog.close()
-  document.activeElement?.blur()
+  dialog.querySelector('.primary,.perk,.selected')?.focus({preventScroll:true})
 }
 function back(){
-  if(screen==='result')return
-  if(screen==='flight'&&panel!=='pause') showPanel('pause')
-  else closePanel()
+  const key=dialog.dataset.page
+  if(key==='offer'||key==='result')return menu(combat.game?.run||key==='offer'?'campaign':'arena')
+  if(combat.game&&key!=='pause')return show('pause')
+  close()
 }
-function openDock(c){
-  document.body.dataset.station=c.port
-  if(c.port==='B2')hangar.show(true,c)
-  else if(game.remote)frontier.show(game,c.port)
-  else industry.show(game,c.port,'services')
-}
-let transitTimer
-function endTransit(){
-  clearTimeout(transitTimer)
-  document.body.classList.remove('gate-transit')
-}
-function jumpSystem(address){
-  const before=profiles.pending
-  let next
-  try{snapshot();next=travelSnapshot(game,address)}catch(error){return error.message}
-  if(!profiles.save(next)){
-    profiles.pending=before
-    storageStatus();return 'Переход отменён · '+profiles.message
+function start(){
+  const p=profile()
+  if(mode==='arena'){
+    if(!combat.game&&!updateEnemies($('#enemies')))return
+  }else{
+    const action=startChapter(p)
+    if(action==='locked')return
+    if(action==='empty')return audio.play('denied')
+    save()
   }
-  changeScreen('flight','continue',true)
+  close()
+  $('#frame').hidden=true
+  document.body.className='flying'
+  combat.launch(p,mode==='arena'?training:null)
   audio.play('launch')
-  notice(systemName(address),'Переход завершён · обратный путь бесплатный')
-  if(!view.reducedMotion){
-    document.body.classList.add('gate-transit')
-    transitTimer=setTimeout(endTransit,1400)
-  }
-  return ''
 }
-function changeScreen(next,mode,skipSave=false){
-  endTransit()
-  if(game?.sector&&!skipSave)save()
-  if(chart.open)chart.close()
-  if(industry.open)industry.close()
-  if(frontier?.open)frontier.close()
-  signals.bind(null)
-  radio.bind(null)
-  instruments.reset()
-  $('#hazard').hidden=true
-  delete document.body.dataset.system
-  delete document.body.dataset.station
-  move=null;prediction=null;rewards=[];dirty=false
-  resetInput()
-  closePanel()
-  if(hangar.open)hangar.show(false)
-  const fromMenu=screen==='home'
-  screen=next
-  fx.hideUI=false
-  document.body.classList.remove('cinematic','towing','autopilot')
-  const home=next==='home'
-  if(home){
-    $('#home').after(toolbar)
-    menuStatus()
-  }else $('#utilities').append(toolbar)
-  document.body.classList.toggle('flying',!home)
-  $('#home').hidden=!home
-  $('#instruments').hidden=true
-  $('#route').hidden=!['new','continue'].includes(mode)
-  $('#objective-card').hidden=true
-  $('#prompt').hidden=true
-  button('photo').hidden=button('pause').hidden=home
-  fx.clear()
-  view.clearBattle()
-  $('#notice').style.opacity=0
-  noticeUntil=0
-  phase=1
-  if(home) {game=null;departure=null;lighting.warmth.value=Number(opts.orbit==='amber')}
-  else {
-    if(mode==='new'||mode==='continue'){
-      const c=mode==='new'?{...createCampaign(),docked:false,seed:Math.floor(Math.random()*2**31),target:'B2'}:profiles.resume()
-      c.system??='atlas'
-      initIndustry(c)
-      initFrontier(c)
-      document.body.dataset.system=c.system
-      game=new SectorBattle(event,getLoadout(c),c)
-      enterSystem(game)
-      mountPins(game)
-      initLife(game)
-      game.target=game.points.find(o=>o.id===c.target)??game.pins.find(o=>o.id===c.target?.pin)??null
-      game.mining=new Mining(game)
-      game.key=controls.label
-      game.command=(code,context)=>resolve(controls.map,code,context)
-      game.notify=notice
-      game.jumpSystem=jumpSystem
-      game.radioPanel=o=>{resetInput();radio.display(game,o)}
-      game.redrawChart=()=>{if(chart.open){chart.card(game.target);chart.render()}}
-      game.showSignals=()=>{if(!game.remote)signals.show()}
-      game.terminal=id=>game.remote?frontier.show(game,id):industry.show(game,id)
-      game.cargoMap=()=>{
-        dockMenu.chart()
-        chart.card(game.points.find(x=>game.remote?x.type==='gate':x.id==='B2'))
-        chart.render()
-      }
-      game.cargoService=(tab,item,recipe)=>{
-        const port=c.port??'B2'
-        if(game.remote){
-          frontier.show(game,port)
-          frontier.act('tab:market')
-          return
-        }
-        if(!industry.open)industry.show(game,port,tab)
-        industry.port=port
-        if(recipe){industry.recipe=recipe;industry.preferred=item.id}
-        if(tab==='market'&&industry.i.stock[port][item.kind]!=null)industry.kind=item.kind
-        industry.go(tab)
-      }
-      game.portInfo=id=>[game.remote?'':portInfo(c,id),factions[id]?factions[id]+' · '+c.life.reputation[id]+' · '+(c.life.reasons[id]??'Первый контакт'):''].filter(Boolean).join('\n')
-      radio.bind(game)
-      game.questChanged=(title,detail)=>{
-        dirty=true
-        if(title){notice(title,detail);audio.play('quest')}
-      }
-      initQuests(game)
-      game.departing=mode==='new'
-      if(!game.remote)signals.bind(game)
-      game.inView=o=>view.inView(o)
-      game.gates=Number(c.docked)
-      saveAt=game.time+30
-      if(mode==='new')save()
-    }else game=new Battle(event,mode==='free',demo)
-    departure=view.depart(game)
-    if(game.campaign?.docked){openDock(game.campaign);return}
-    phase=fromMenu&&!game.end&&!matchMedia('(prefers-reduced-motion: reduce)').matches?0:1
-    if(!phase) audio.play('launch')
-    else view.fight(game,{x:0,z:0})
-    if(phase)drawHud()
-  }
+function advance(){
+  const p=profile()
+  if(p.run.pending)return show('offer')
+  close()
+  combat.launch(p)
 }
-function switchOrbit(){
-  opts.orbit=opts.orbit==='amber'?'blue':'amber'
-  options()
+function updateEnemies(field){
+  const count=field.value===''?null:field.valueAsNumber
+  const valid=field.validity.valid&&(count===null||Number.isSafeInteger(count))
+  if(valid)training.count=count
+  $('.classic').setAttribute('aria-pressed',valid&&count===null)
+  $('.training-launch .cta').disabled=!valid
+  $('#training-hint').textContent=valid?trainingHint(count):field.validity.rangeOverflow?
+    'Слишком большое число врагов':'Введи целое число от нуля и выше'
+  return valid
 }
-function action(name){
-  audio.start()
-  audio.play('click')
-  switch(name){
-    case 'screen':
-      (document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()).catch(()=>button('screen').hidden=true)
+function changeAction(action,source){
+  const [key,arg,socket]=action.split(':'),p=profile(),i=Number(arg)
+  const fit=training?.fit??p.fit
+  const before=['fit','remove','merge','upgrade','copyFit','tune'].includes(key)?shipPower(fit).total:undefined
+  switch(key){
+    case 'campaign':case 'bay':case 'arena':return menu(key)
+    case 'home':return menu(mode)
+    case 'back':return back()
+    case 'pause':if(combat.game&&!combat.game.end)show('pause');return
+    case 'resume':return close()
+    case 'slide':return carousel?.move(i)
+    case 'preview':return carousel?.select(i)
+    case 'switch':state.index=i;mode='campaign';break
+    case 'stock':{
+      const slots=SLOTS.filter(s=>s.type===arg)
+      const ready=slots.find(s=>mergePlan(p.fit,p.fit.installed[s.key],s.key)?.count>=3)
+      slot=(ready??slots.find(s=>!p.fit.installed[s.key])??slots[0]).key
+      mode='bay'
       break
-    case 'photo':case 'exitPhoto':togglePhoto();break
-    case 'save':photo.save();break
-    case 'subject':photo.next();break
-    case 'light':switchOrbit();break
-    case 'mute':opts.enabled=!opts.enabled;options();break
-    case 'journal':
-      if(hangar.open&&!hangar.unloading&&!hangar.confirm&&!hangar.fleet){
-        resetInput()
-        chart.show(game)
-        chart.journal.show(game.campaign.quests.tracked)
+    }
+    case 'slot':slot=arg;break
+    case 'fit':install(fit,slot,arg);break
+    case 'remove':remove(fit,slot);break
+    case 'copyFit':training.fit=trainingFit(p.fit);break
+    case 'tune':tune(training.fit,fit.installed[slot],arg,Number(socket));break
+    case 'waves':case 'enemies':{
+      const field=$('#enemies')
+      if(key==='waves')field.value=''
+      else field.stepUp(i)
+      return updateEnemies(field)
+    }
+    case 'combine':{
+      const content=mergeScreen(p.fit,arg,socket)
+      if(content)show('merge',content)
+      return
+    }
+    case 'merge':merge(p.fit,arg,socket);break
+    case 'upgrade':upgrade(p,slot,arg);break
+    case 'resetView':pose.zoom=1;pose.rotation=0;return
+    case 'revealLoot':
+      if(++source.dataset.taps===5){
+        source.setAttribute('aria-expanded','true')
+        const claim=$('#secret-loot')
+        claim.hidden=false
+        claim.focus()
       }
-      break
-    case 'hold':if(hangar.open&&!hangar.unloading&&!hangar.confirm&&!hangar.fleet){resetInput();miningView.toggle(game)}break
-    case 'undock':if(hangar.open)manoeuvre('out');break
-    case 'new':
-      if(profiles.data||!profiles.free)archive.openList(true)
-      else{profiles.select(profiles.free.id);changeScreen('flight','new')}
-      break
-    case 'bindings':resetInput();bindings.edit();break
-    case 'profiles':
-      if(move){notice('Манёвр выполняется');break}
-      resetInput();archive.openList();break
-    case 'terminal':resetInput();game.terminal(game.campaign.port);break
-    case 'signals':resetInput();game.showSignals();break
-    case 'layers':resetInput();radar.draw();radar.show();break
-    case 'replace':archive.openList(true);break
-    case 'continue':if(profiles.data)changeScreen('flight','continue');break
-    case 'chart':if(active()&&game.sector&&!game.end&&!move){resetInput();chart.show(game)}break
-    case 'retry':if(game?.sector)save();else if(profiles.data){profiles.save(profiles.data);storageStatus()}break
-    case 'rescue':if(game?.campaign?.recovery)manoeuvre('rescue');break
-    case 'defaults':Object.assign(opts,defaults);options();break
-    case 'resetView':hangar.reset();break
-    case 'start':changeScreen('flight');break
-    case 'free':changeScreen('flight','free');break
-    case 'close':back();break
-    case 'resume':closePanel();break
-    case 'home':changeScreen('home');break
-    default:showPanel(name)
-  }
-}
-function event(name,object,value){
-  if(game?.sector){
-    miningView?.event(name,object,game.time)
-    if(name==='puzzle'){pendingArchive=object;return}
-    if(['defeat','archive'].includes(name)){
-      const reward=game.mining.reward(name,object)
-      if(reward){dirty=true;rewards.push(reward)}
+      return
+    case 'claimLoot':{
+      const loot=chapterLoot(p.fit)
+      save()
+      if(!combat.game)renderHome()
+      const status=dialog.querySelector('[role="status"]')
+      status.innerHTML=lootList(loot)
+      status.scrollIntoView({block:'nearest'})
+      audio.play('reward')
+      return
     }
-    if(name==='lost'){
-      beginRecovery(game.campaign,game.player,view)
-      disengage(game);instruments.reset()
-      $('#notice').replaceChildren()
-      $('#notice').style.opacity=0
-      noticeUntil=0
-      rewards.length=0
+    case 'sound':opts.enabled=!opts.enabled;audio.volume();break
+    case 'full':{
+      const toggle=document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()
+      toggle.catch(()=>warn('Браузер не разрешает полноэкранный режим.'))
+      return
     }
-    if(['lost','patrol','inspect','signal','extract','scan','pickup','jettison','expired','salvage'].includes(name)){
-      dirty=true
-      if(miningView?.open)save()
-    }
-    if(name==='tactical'){dirty=true;if(object.title)notice(object.title,object.detail||'');return}
-    if(name==='inspect')notice(object.name,object.hint,6)
-    if(name==='contact')notice('Обнаружена угроза',patrolSummary(object),2)
-    if(name==='signal'){
-      notice(object.id+' · Неизвестный сигнал','До 180 м · '+controls.label('interact')+' для осмотра')
-      $('#notice').dataset.kind='signal'
-    }
+    case 'launch':case 'retry':case 'next':return start()
+    case 'take':
+      if(choose(p.run,arg))advance()
+      return
+    default:return show(key)
   }
-  const combined=name==='explosion'&&view.fire.explode(object)
-  if(name==='blast'){
-    const scale=Math.min(1,(object.blast??4)/4)
-    view.fire.flash(object,1.37*scale)
-    view.fire.blasts.ignite({x:object.x,z:object.z},1.69*scale,.75*Math.sqrt(scale))
-    view.optics.shock(object,.67*scale)
-  }
-  if(name==='explosion'&&!combined)view.optics.shock(object,1)
-  if(name==='plasma')view.fire.flash(object,.57)
-  view.fire.emit(name,object)
-  if(!combined)fx.emit(name,object)
-  if(name==='impact'){
-    if(object.target===game.player){instruments.impact(object);disengage(game,'Попадание');radio.silence(.9)}
-    const {x,z}=object.target
-    audio.impact(object,view.project(x,z).x/view.w*2-1,Math.hypot(x-game.player.x,z-game.player.z))
-  }else if(['explosion','blast','hostile','collision'].includes(name)){
-    const {x,z}=object
-    audio.play(name,view.project(x,z).x/view.w*2-1,Math.hypot(x-game.player.x,z-game.player.z),object)
-  }else audio.play(name,0,0,object)
-  if((name==='wave'&&value===1)||name==='clear'){
-    const start=name==='wave'
-    const n=$('#notice')
-    const hint=document.createElement('small')
-    hint.textContent=start ? controls.label('fire')+' · Турели    '+controls.label('brake')+' · Тормоз'
-      : 'Следующая волна '+(game.wave+1)+' / '+WAVES.length
-    n.textContent=start?'Отбей три волны атак':'Волна отражена'
-    n.append(hint)
-    n.style.opacity=1
-    noticeUntil=start?2.45:game.time+2.4
-  }
-}
-function drawHud(){
-  const p=game.player
-  const towing=move?.mode==='rescue'
-  document.body.classList.toggle('towing',towing)
-  document.body.classList.toggle('autopilot',!!move)
-  if(towing){
-    $('#prompt').hidden=false
-    $('#prompt').textContent='Буксир → '+move.port+' · '+lengthText(distance(p,portBeacon(move.port)))+' · '+Math.max(0,Math.ceil(move.duration-move.elapsed))+' с'
-    fx.ctx.clearRect(0,0,view.w,view.h)
-    return
-  }
-  const set=(id,val)=>{const el=$('#'+id);if(el.textContent!==val)el.textContent=val}
-  const system=systemName(game.campaign?.system)
-  if($('.objective span').textContent!==system)$('.objective span').textContent=system
-  set('wave',game.sector?game.campaign.credits+' CR':game.free?'Свободный полёт':'Волна '+game.wave+' из '+WAVES.length)
-  $('#counter').hidden=game.free
-  const count=WAVES[game.wave-1]?.length||0
-  set('counter',game.sector?controls.map.cargo.slice(0,2).filter(Boolean).map(display).join(' / ')+' · Трюм '+cargoUsed(game.campaign)+'/'+shipSpec(game.campaign).capacity:'Сбито '+(count-game.enemies.length)+'/'+count)
-  if(game.time>noticeUntil || (game.prompt&&$('#notice').dataset.kind==='signal') || (game.wave===1 && !game.between &&
-    game.enemies.some(e=>Math.abs(e.x-p.x)<9 && e.z-p.z< -9))) {
-    $('#notice').style.opacity=0
-  }
-  const bar=(key,f)=>$('#'+key).style.transform='scaleX('+Math.min(1,Math.max(0,f))+')'
-  scanner.draw(game,view.bearing,opts.radar)
-  const failures=[]
-  const drill=p.loadout.drill
-  $('#transmission').classList.toggle('clear-sight',!!(drill&&miningView.hover.rockId&&cursor.x<view.w*.5))
-  $('#drilling').hidden=!drill
-  if(drill){
-    const {heat}=game.mining
-    set('drill-model','Бур Mk '+['','I','II','III'][drill.mk])
-    set('drill-status',game.campaign.overheated?'Перегрев':!miningView.hover.rockId&&heat>.005?
-      'Нагрев '+Math.round(heat*100)+'%':Math.round(drill.range*20)+' м')
-    set('drill-fire',controls.label('fire'))
-    set('drill-scan',controls.label('alt'))
-  }
-  fleetHUD(p,set,bar,controls.label)
-  for(const [system,parts] of [['Тяга',p.engines],['Манёвр',p.rcs]]){
-    const working=parts.filter(part=>part.hp>0).length
-    if(working<parts.length)failures.push(system+' '+working+'/'+parts.length)
-  }
-  $('#failures').hidden=!failures.length
-  set('failures',failures.join(' · '))
-  const layout=dial.draw(view,p)
-  fx.draw(game,cursor,layout,!!move)
-  if(!fx.hideUI&&!move)instruments.draw(game,view,fx.ctx,layout,opts.damage)
-  if(game.sector)navigation(p,layout)
-  if(layout.contacts)fx.numbers.draw(fx.ctx,view,layout,layout.contacts,cursor)
-  bar('drive',p.boost/p.boostMax)
-  set('velocity',String(Math.round(Math.hypot(p.vx,p.vz)*20)).padStart(3,'0'))
-  set('azimuth',String((Math.round(180-p.angle*180/Math.PI)%360+360)%360).padStart(3,'0')+'°')
+  if(mode!=='arena'||key==='sound')save()
+  close()
+  renderHome(before)
 }
 
-dialog.oncancel=e=>{e.preventDefault();back()}
-dialog.onclick=e=>{
-  if(e.target===dialog) {
-    const r=dialog.getBoundingClientRect()
-    if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom) back()
-  }
-}
-for(const b of document.querySelectorAll('button[data-action]')){
-  b.addEventListener('click',()=>{b.blur();action(b.dataset.action)})
-  b.addEventListener('pointerenter',()=>audio.play('hover'))
-}
-function refreshBindings(){
-  const label=controls.label
-  button('chart').querySelector('kbd').textContent=label('map')
-  button('pause').querySelector('kbd').textContent=label('pause')
-  button('hold').querySelector('kbd').textContent=label('cargo')
-  button('journal').querySelector('kbd').textContent=label('map')
-  hangar.key=label
-  $('#chart-close kbd').textContent=label('map')
-  $('.boost').firstChild.textContent=label('boost')+' · Форсаж'
-  button('subject').querySelector('kbd').textContent=label('subject')
-  button('save').querySelector('kbd').textContent=label('capturePhoto')
-  button('exitPhoto').querySelector('kbd').textContent=label('pause')
-  const tips=document.querySelectorAll('.photo-tip span')
-  tips[2].textContent=label('subject')+' — смена цели'
-  tips[3].textContent=label('light')+' — свет'
-  tips[4].textContent=label('photoHud')+' — скрыть панель'
-  button('resetView').title='Сбросить ракурс ('+label('inspect')+')'
-  button('undock').title='Вылет ('+label('launch')+')'
-  const keys=['forward','reverse','left','right','port','starboard','boost','brake','pause',null,'fire','alt','primary','light','photo','hud','map','interact','alt','fire','capture','cargo']
-  dialog.querySelectorAll('.bindings kbd').forEach((node,i)=>{if(keys[i])node.textContent=label(keys[i])})
-}
-refreshBindings()
-const textField=el=>el?.closest?.('input:not([type=checkbox]):not([type=range]),textarea,select,[contenteditable=true]')
-function execute(id){
-  if(id==='light'){switchOrbit();return}
-  if(photo){
-    if(id==='pause'||id==='photo')togglePhoto()
-    if(id==='photoHud')$('#photo').hidden=!$('#photo').hidden
-    if(id==='subject')photo.next()
-    if(id==='capturePhoto')photo.save()
-    return
-  }
-  if(hangar.open){
-    if(id==='launch'&&!hangar.cancel())action('undock')
-    if(id==='inspect')action('resetView')
-    if(!hangar.unloading&&!hangar.confirm&&!hangar.fleet){
-      if(id==='cargo')action('hold')
-      if(id==='map'){resetInput();chart.show(game)}
-    }
-    return
-  }
-  if(!active()||phase<1||game.end&&!move)return
-  if(id==='pause'){showPanel('pause');return}
-  if(id==='photo'&&!move){togglePhoto();return}
-  if(id==='interact'&&game.sector){
-    if(move)dockCommand()
-    else if(!chart.interact(game,resetInput,dockCommand,()=>puzzles.show(game,game.archive))&&!dockCommand()){
-      if(game.call&&distance(game.call,game.player)<game.player.extent+8)game.radioPanel(game.call)
-    }
-    return
-  }
-  if(move)return
-  if(id==='hud')fx.hideUI=document.body.classList.toggle('cinematic')
-  if(['radar','narrow','wide'].includes(id)){
-    radar.act(id)
-    notice((opts.radar.north?'Север сверху':'По камере')+' · '+Math.round(scanner.radius*20)+' м')
-  }
-  if(id==='layers')action(id)
-  if(!game.sector)return
-  const c=game.campaign
-  switch(id){
-    case 'map':action('chart');break
-    case 'cargo':resetInput();miningView.toggle(game);break
-    case 'signals':action('signals');break
-    case 'offer':case 'confirm':case 'decline':if(signals.action(id)&&signals.open)resetInput();break
-    case 'radio':resetInput();game.radioPanel();break
-    case 'drone':
-      if(game.remote)notice('Сборщик вне зоны обслуживания')
-      else if(!installedDrone(c)||!game.mining.collect||!commandDrone(game)){resetInput();industry.show(game,c.port,'drone')}
-      break
-    case 'pin':{
-      const rock=game.mining.rocks.get(miningView.hover.rockId)
-      const sample=rock&&c.scanned[rock.id]
-      const draft=sample?{...atPin(rock),kind:'ore',source:rock.id,name:rock.id,seenAt:c.surveyTime[rock.field]}:{...atPin(game.player),kind:'via'}
-      if(game.pins.some(p=>p.kind===draft.kind&&distance(p,draft)<1)){
-        action('chart');chart.markers.edit(draft);break
-      }
-      const pin=setPin(game,draft)
-      if(!pin){action('chart');chart.markers.list();break}
-      notice(pin.name,controls.label('undoPin')+' · отменить')
-      save();break
-    }
-    case 'undoPin':if(undoPin(game)){save();notice('Изменение отменено')}break
-    case 'auto':case 'stop':
-      if(game.autopilot){disengage(game,'Команда пилота');break}
-      if(id==='stop')break
-      if(!game.target){action('chart');break}
-      {
-        const plan=planRoute(game,game.target,c.route)
-        if(plan.anomalies.length){action('chart');break}
-        const message=engage(game,game.target,plan)
-        if(message)notice(message)
-        else notice('Автопилот · '+game.target.id,controls.label('stop')+' · перехват')
-      }
-  }
-}
-function down(code){
-  if(!photo&&!hangar.open&&phase<1)return false
-  const context=photo?'photo':hangar.open?'dock':'flight'
-  const id=controls.start(code,context)
-  if(!id)return false
-  execute(id)
-  return true
-}
-function moveCursor(x,y){
-  cursor.x=x;cursor.y=y
-}
-addEventListener('pointermove',e=>{
-  if(photo){
-    if(draggingPhoto)photo.turn(e.clientX-photo.dragX,e.clientY-photo.dragY)
-    photo.dragX=e.clientX;photo.dragY=e.clientY;return
-  }
-  if(screen==='home'||active())moveCursor(e.clientX,e.clientY)
-})
-addEventListener('wheel',e=>{
-  const code=e.deltaY>0?'WheelDown':'WheelUp'
-  if(bindings.open&&bindings.inputEvent(code,true)){e.preventDefault();bindings.inputEvent(code,false);return}
-  if(photo){
-    e.preventDefault()
-    photo.zoom(e.deltaY*(e.deltaMode===1?15:1))
-  }else if(active()&&phase===1&&!move){
-    const id=resolve(controls.map,code,'flight')
-    if(!id)return
-    e.preventDefault()
-    execute(id)
-  }
-},{passive:false})
-const mouseCode=e=>(e.altKey&&e.button===0?'Alt+':'')+'Mouse'+e.button
-addEventListener('mousedown',e=>{
-  audio.start()
-  if(bindings.open&&!e.target.closest('button,input,select')&&bindings.inputEvent(mouseCode(e),true)){e.preventDefault();return}
-  if(photo){
-    if(!e.target.closest('button,label,input')){
-      photo.dragX=e.clientX;photo.dragY=e.clientY;draggingPhoto=true;e.preventDefault()
-    }
-    return
-  }
-  if(phase<1||!active()||e.target.closest?.('button'))return
-  moveCursor(e.clientX,e.clientY)
-  if(down(mouseCode(e)))e.preventDefault()
-})
-addEventListener('mouseup',e=>{
-  controls.release('Mouse'+e.button);controls.release('Alt+Mouse'+e.button)
-  if(bindings.open)bindings.inputEvent(mouseCode(e),false)
-  draggingPhoto=false
-})
-addEventListener('pointercancel',resetInput)
-addEventListener('contextmenu',e=>e.preventDefault())
-// macOS opens the collapsed native picker on the first arrow. Make every
-// arrow choose one design, just like the horizontal D-pad on a narrow HUD.
-function stepYardSelect(select,direction){
-  if(!hangar.fleet||!select?.matches('#fleet select[data-select]'))return false
-  const next=select.selectedIndex+direction
-  if(select.options[next]&&!select.options[next].disabled){
-    select.selectedIndex=next
-    select.dispatchEvent(new Event('change',{bubbles:true}))
-  }
-  return true
-}
-addEventListener('keydown',e=>{
-  if(e.repeat||e.altKey||e.metaKey||e.ctrlKey||e.isComposing)return
-  audio.start()
-  if(textField(e.target)){
-    if((e.key==='ArrowDown'||e.key==='ArrowUp')&&stepYardSelect(e.target,e.key==='ArrowDown'?1:-1))e.preventDefault()
-    if(e.code==='Escape'){e.preventDefault();e.target.blur()}
-    return
-  }
-  if(bindings.open){if(bindings.inputEvent(e.code,true))e.preventDefault();return}
-  const focused=e.target.closest?.('button')
-  if(signals.open){
-    const cmd=resolve(controls.map,e.code,'flight')
-    if(['offer','confirm','decline'].includes(cmd)&&signals.action(cmd))e.preventDefault()
-    return
-  }
-  if(archive.open||radio.open||radar.open||chart.markers.open)return
-  if(miningView.open||puzzles.open)return
-  if(e.target.closest('.trade-ui')){industry.key(e);return}
-  if(chart.open){
-    if(controls.map.map.includes(e.code)){e.preventDefault();chart.close();resetInput()}
-    return
-  }
-  if(consoleOpen())return
-  const choices=dialog.open?dialog.querySelector('section:not([hidden]).choices,section:not([hidden]) .choices'):
-    screen==='home'&&!hangar.open?$('.menu nav'):null
-  if(choices){
-    const current=choices.querySelector('.on')
-    if(e.key==='ArrowDown'||e.key==='ArrowUp'){
-      e.preventDefault()
-      const items=[...choices.querySelectorAll('button:enabled')].filter(b=>!b.hidden)
-      items[(items.indexOf(current)+(e.key==='ArrowDown'?1:-1)+items.length)%items.length].focus()
-      return
-    }
-    if(e.key==='Enter'&&(!focused||choices.contains(e.target))){e.preventDefault();current?.click();return}
-  }
-  if(dialog.open)return
-  if(screen==='home'){if(controls.map.light.includes(e.code))switchOrbit();return}
-  if(e.code==='Tab'&&(e.shiftKey||hangar.open||photo||focused))return
-  if(focused&&['Space','Enter'].includes(e.code))return
-  if(down(e.code))e.preventDefault()
-})
-addEventListener('keyup',e=>{
-  controls.release(e.code)
-  if(e.code.startsWith('Alt'))controls.release('Alt+Mouse0')
-  if(bindings.open)bindings.inputEvent(e.code,false)
-})
-let nextFocus=0
-function focusedPanel(){
-  const modal=document.activeElement?.closest?.('dialog[open]')
-  return modal||[...document.querySelectorAll('dialog[open]')].at(-1)||
-    (hangar.open?$('#hangar'):photo?$('#photo'):$('#home'))
-}
-function focusStep(step){
-  const root=focusedPanel()
-  const buttons=[...root.querySelectorAll('button:enabled,input:not([type=hidden]),select,[tabindex="0"]')].filter(n=>n.getClientRects().length)
-  if(!buttons.length)return
-  const i=buttons.indexOf(document.activeElement)
-  buttons[(i<0?0:(i+step+buttons.length)%buttons.length)].focus()
-}
-function padButton(index,pressed){
-  const code='Pad'+index
-  if(bindings.open&&bindings.inputEvent(code,pressed))return
-  if(!pressed){controls.release(code);return}
-  audio.start()
-  if(active()){down(code);return}
-  if((index===14||index===15)&&stepYardSelect(document.activeElement,index===14?-1:1))return
-  if([4,5,12,13,14,15].includes(index))return focusStep([4,12,14].includes(index)?-1:1)
-  if(index===1||index===9||index===8){
-    const root=focusedPanel()
-    if(root.matches('dialog')){if(root.dispatchEvent(new Event('cancel',{cancelable:true})))root.close()}
-    else if(hangar.open)execute('launch')
-    else if(photo)togglePhoto()
-    return
-  }
-  if(index===0||index===7){
-    if(!focusedPanel().contains(document.activeElement))focusStep(1)
-    const focused=document.activeElement
-    if(focused.matches('svg [role=button]'))focused.dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,key:'Enter'}))
-    else focused.click?.()
-  }
-  if(index===2&&hangar.open)action('hold')
-  if(index===3&&hangar.open)action('journal')
-}
-function padMove(left,right,dt){
-  if(active()&&phase===1&&!move){
-    if(controls.held('aim')){
-      moveCursor(Math.max(1,Math.min(view.w-1,cursor.x+right.x*dt*680)),Math.max(1,Math.min(view.h-1,cursor.y+right.y*dt*680)))
-    }
-    return
-  }
-  if(chart.open&&right.y)chart.zoom(Math.exp(-right.y*dt*1.7))
-  else if(hangar.open){hangar.turnTo+=right.x*dt*2;hangar.zoom=Math.min(1.65,Math.max(.7,hangar.zoom-right.y*dt))}
-  else if(photo)photo.turn(right.x*dt*280,right.y*dt*170)
-  const d=left.y||left.x
-  if(Math.abs(d)>.4&&performance.now()>nextFocus){focusStep(Math.sign(d));nextFocus=performance.now()+200}
-}
-addEventListener('blur',()=>{
-  resetInput()
-  save()
-  if(active() && (!game.end||move)) showPanel('pause')
-})
-addEventListener('pagehide',save)
-document.addEventListener('visibilitychange',()=>{
-  last=performance.now()
-  if(document.hidden){resetInput();radio.silence();save();audio.ctx?.suspend()}
-  else if(audio.ctx) audio.start()
-})
-addEventListener('resize',()=>{
-  if(!view) return
-  cursor.x*=innerWidth/view.w
-  cursor.y*=innerHeight/view.h
-  view.resize();fx.resize()
-  if(photo){photo.dirty=true;photo.render();return}
-  if(game&&!hangar.open) {
-    if(phase<1)return
-    view.fight(game,{x:0,z:0})
-    drawHud()
-  }
-})
-function fly(dt) {
-  const light=lighting.warmth
-  const delta=Number(opts.orbit==='amber')-light.value
-  light.value+=Math.sign(delta)*Math.min(Math.abs(delta),1.31*dt)
-  if(phase<1) {
-    phase=Math.min(1,phase+dt/1.06)
-    if(phase<1) {
-      departure(phase)
-      return
-    }
-    phase=1
-    view.fight(game,{x:0,z:0})
-  }
-  if($('#instruments').hidden)$('#instruments').hidden=false
-  if(move){
-    const finished=move.step(game,dt,view)
-    if(game.towHeight!=null)game.resultTime+=dt
-    else{
-      // The ship follows the docking path. Everyone else keeps flying.
-      game.step(dt,{docking:true})
-      game.mining.step(dt)
-    }
-    fx.update(dt)
-    view.fight(game,{x:0,z:0},dt)
-    drawHud()
-    if(finished)arrive()
-    return
-  }
-  const input={...controls.motion(),...view.aim(cursor,game.player,game.enemies),
-    primary:controls.press('primary'),interact:controls.press('interact'),capture:controls.press('capture'),
-    ...miningView.pick(game,cursor),fire:controls.press('fire'),alt:controls.press('alt')}
-  const frameTime=dt
-  controls.taps.clear()
-  let actual=input
-  while(dt>0){
-    const step=Math.min(dt,1/120)
-    actual=game.sector?assist(game,input):input
-    fx.update(step)
-    game.step(step,actual)
-    if(game.sector&&!game.end){
-      questStep(game,step,actual)
-      advanceFleet(game.campaign,step)
-      stepLife(game,step,actual)
-      stepIndustry(game,step,actual)
-      stepFrontier(game,step)
-    }
-    game.mining?.step(step,actual)
-    input.primary=controls.held('primary')
-    input.interact=controls.held('interact')
-    input.fire=controls.held('fire')
-    input.alt=controls.held('alt')
-    dt-=step
-    if(pendingArchive)break
-  }
-  if(!game.end)instruments.predict(game,actual)
-  settle()
-  view.fight(game,fx.shake(opts.shake&&!view.reducedMotion),frameTime)
-  drawHud()
-  if(pendingArchive){
-    puzzles.show(game,pendingArchive)
-    pendingArchive=null
-  }
-  if(game.end&&game.resultTime>1.14){
-    screen='result'
-    showPanel(game.sector?'recovery':game.end)
-  }
-}
-let last=performance.now()
-function run(t){
-  if(document.hidden){last=t;requestAnimationFrame(run);return}
-  const dt=Math.max(0,Math.min((t-last)/1000,.085))
-  controls.poll(padButton,(left,right)=>padMove(left,right,dt),()=>{
-    resetInput();if(active()){showPanel('pause');notice('Геймпад отключён')}
+function setupInput(){
+  const offerStep={ArrowUp:-1,ArrowDown:1,ArrowLeft:-1,ArrowRight:1}
+  $('#desk').addEventListener('input',e=>{
+    if(e.target.id==='enemies')updateEnemies(e.target)
   })
-  bindings.tick()
-  if(!dialog.open&&(screen==='home'||(active()&&phase===1)))view.adapt((t-last)/1000)
-  last=t
-  if(screen==='home') view.menu(t/1000,cursor,demo)
-  else if(hangar.open&&!chart.open&&!miningView.open)view.fight(game,{x:0,z:0},dt,hangar.viewport())
-  else if(photo)photo.render()
-  else if(active()) fly(dt)
-  signals.update(active()&&!move&&phase===1&&!fx.hideUI)
-  radio.update(active()&&!move&&phase===1&&!fx.hideUI)
-  audio.tick(active(),game?.player,game,view.bearing,hangar.open)
-  requestAnimationFrame(run)
+  document.addEventListener('click',e=>{
+    const b=e.target.closest('[data-action]')
+    if(!b||b.disabled)return
+    audio.start()
+    const picker=b.closest('.chapter-picker')
+    const action=b.dataset.action
+    if(!picker&&!action.startsWith('take:')&&action!=='next')audio.play('click')
+    if(e.detail&&picker)b.blur()
+    changeAction(action,b)
+  })
+  dialog.addEventListener('cancel',e=>{e.preventDefault();back()})
+  dialog.addEventListener('pointermove',e=>{
+    if(!previews||e.pointerType!=='mouse'||(!e.movementX&&!e.movementY))return
+    const card=e.target.closest('.perk')
+    if(card&&card!==document.activeElement)card.focus({preventScroll:true})
+  })
+  dialog.addEventListener('input',e=>{
+    const el=e.target,key=el.dataset.option
+    if(!Object.hasOwn(opts,key))return
+    opts[key]=el.type==='checkbox'?el.checked:el.valueAsNumber
+    audio.volume()
+    rayState.tracing.value=opts.tracing
+    save()
+    if(!combat.game&&key==='enabled')renderHome()
+  })
+  document.addEventListener('keydown',e=>{
+    if(e.metaKey||e.altKey||e.ctrlKey)return
+    const code=e.code
+    if(dialog.open){
+      if(e.repeat&&(code==='Space'||code==='Enter'&&dialog.dataset.page==='settings')){e.preventDefault();return}
+      if(!e.repeat&&dialog.dataset.page==='offer'&&/^Digit[123]$/.test(code)){
+        const pick=offer(profile().run)[Number(code.at(-1))-1]
+        changeAction('take:'+pick)
+      }else if(dialog.dataset.page==='offer'&&offerStep[code]){
+        const cards=[...dialog.querySelectorAll('.perk')]
+        const i=cards.indexOf(document.activeElement)
+        if(i>=0){
+          e.preventDefault()
+          cards[(i+offerStep[code]+cards.length)%cards.length].focus()
+        }
+      }else if(!e.repeat&&code==='KeyP'&&dialog.dataset.page==='pause')close()
+      return
+    }
+    if(combat.game){
+      if(code==='KeyP'||code==='Escape'){
+        e.preventDefault()
+        if(!e.repeat)changeAction('pause')
+      }else if(e.repeat||controls.start(code))e.preventDefault()
+      return
+    }
+    if(e.repeat)return
+    if(code==='Escape')menu()
+    if(carousel&&['ArrowLeft','ArrowRight'].includes(code)){
+      e.preventDefault()
+      carousel.move(code==='ArrowLeft'?-1:1)
+    }
+    if(code==='Enter'&&mode!=='bay'&&!e.target.closest('button')){
+      e.preventDefault()
+      audio.start()
+      start()
+    }
+  })
+  window.addEventListener('keyup',e=>controls.release(e.code))
+  document.addEventListener('contextmenu',e=>e.preventDefault())
+  // Mouse events report each button independently, including a left release
+  // while another button is still held.
+  window.addEventListener('mousedown',e=>{
+    if(combat.game&&!dialog.open&&e.button===0&&!e.target.closest('button'))controls.start('Mouse0')
+  })
+  window.addEventListener('mouseup',e=>{
+    if(e.button===0)controls.release('Mouse0')
+  })
+  window.addEventListener('pointerdown',e=>{
+    if(!dialog.open&&e.button===0&&e.target.closest('.turntable')){
+      drag=e.clientX
+      e.target.setPointerCapture(e.pointerId)
+    }
+  })
+  window.addEventListener('pointermove',e=>{
+    cursor.x=e.clientX
+    cursor.y=e.clientY
+    if(drag!==null){pose.rotation+=(cursor.x-drag)*.012;drag=cursor.x}
+  })
+  window.addEventListener('pointerup',()=>{drag=null})
+  window.addEventListener('pointercancel',()=>{controls.release('Mouse0');drag=null})
+  window.addEventListener('wheel',e=>{
+    if(!dialog.open&&e.target.closest('.turntable'))
+      pose.zoom=Math.min(1.35,Math.max(.7,pose.zoom*Math.exp(-e.deltaY*.001)))
+  },{passive:true})
+  function pause(){
+    controls.clear()
+    drag=null
+    if(!dialog.open&&combat.game)changeAction('pause')
+  }
+  window.addEventListener('blur',pause)
+  // History navigation can restore an entire live document from bfcache.
+  window.addEventListener('pagehide',()=>{if(profile().run)menu()})
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden){pause();audio.ctx?.suspend()}
+    else if(audio.ctx)audio.start()
+  })
 }
+function resize(){
+  document.documentElement.style.setProperty('--scale',Math.min(innerWidth/1920,innerHeight/1080))
+  combat.resize()
+}
+let last=performance.now(),nextEnergyUpdate=0
+function tick(t){
+  const elapsed=(t-last)/1000
+  last=t
+  if(!document.hidden){
+    const {view,game}=combat
+    if((!game||dialog.dataset.page==='result')&&t>=nextEnergyUpdate){
+      updateEnergy(profile())
+      nextEnergyUpdate=t+1000
+    }
+    if(!dialog.open){
+      view.adapt(elapsed)
+      if(game)combat.step(Math.max(0,Math.min(.085,elapsed)))
+      else view.menu(view.reducedMotion?2.2:t/1000,cursor,loadout,mode==='campaign'?null:pose,carousel?.position??0)
+    }else if(previews)previews(t/1000,view.reducedMotion)
+    audio.tick(!!game&&!dialog.open,game?.player,game,view.cameraBearing??view.bearing)
+  }
+  requestAnimationFrame(tick)
+}
+
 try{
-  view=new View()
-  fx=new Effects(view)
-  miningView=new MiningView(view)
-  miningView.sheet.current=dockMenu.current
-  hangar.storage=miningView.sheet.storage={
-    retry:save,export:()=>archive.exportPending(),
-    get pending(){return profiles.pending},
-    get conflict(){return profiles.conflict===profiles.id},
-    get message(){return profiles.message}
-  }
-  miningView.sheet.changed=operation=>{
-    if(operation)audio.play(operation==='jettison'?'release':'trade',0,0,operation)
-    if(hangar.open)hangar.render()
-    return save()
-  }
-  view.prepareWorld()
-  menuStatus()
-  requestAnimationFrame(run)
-} catch(error){
-  $('#error').hidden=false
-  $('#error').textContent='Не удалось запустить 3D. Нужен браузер с WebGL 2 и включённым аппаратным ускорением.'
+  rayState.tracing.value=opts.tracing
+  combat=flight({controls,audio,cursor,opts,
+    onEnd(game){if(game.run){settle(profile(),game);save()}},
+    onJump(){combat.launch(profile(),false,true)},
+    onResult(game){
+      if(game.end==='cleared')advance()
+      else show('result')
+    }
+  })
+  resize()
+  window.addEventListener('resize',resize)
+  setupInput()
+  menu()
+  requestAnimationFrame(tick)
+}catch(error){
+  warn('Не удалось запустить игру. Нужен WebGL 2 с аппаратным ускорением.')
   console.error(error)
 }

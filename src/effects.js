@@ -3,6 +3,9 @@ import {drawContacts} from './contacts.js'
 import {DamageNumbers} from './damage-numbers.js'
 import { RADIUS } from './battle.js'
 import { partAt } from './systems.js'
+import {FIELD_RADIUS} from './perks.js'
+import {muzzle} from './traverse.js'
+import {rayLimit} from './arsenal.js'
 const TAU=Math.PI*2
 const cyan='#37dfff', pink='#ff274a'
 const bitmaps=new Map()
@@ -33,6 +36,113 @@ function ring(c,x,y,r,col,width,opacity=1,h=r) {
   c.strokeStyle=col;c.lineWidth=width;c.globalAlpha=opacity
   c.beginPath();c.ellipse(x,y,r,h,0,0,TAU);c.stroke()
   c.globalAlpha=1
+}
+
+// Project the actual firing lanes onto the arena. The end of a lane is
+// clipped against the same asteroid that will stop the pulse.
+function drawVolley(c,game,project){
+  const salvo=game.flagship?.volley
+  if(!salvo||!game.flagship.hp||game.end)return
+  const u=(game.time-salvo.start)/salvo.duration
+  c.save()
+  for(const {x,z,angle,range,hot} of salvo.paths){
+    const dx=Math.sin(angle)*range,dz=Math.cos(angle)*range
+    const a=project(x,z,.46),b=project(x+dx,z+dz,.46)
+    if(a.behind||b.behind)continue
+    const tint=hot?'#ff993d':'#ff435f'
+    const r=Math.max(4,a.px*(hot?.47:.29))
+    c.setLineDash([7,6])
+    line(c,a.x,a.y,b.x-a.x,b.y-a.y,tint,hot?2:1.3,.25+.45*u)
+    c.setLineDash([])
+    dot(c,a.x,a.y,r*(1.5+u),tint,.7+u*.3)
+    ring(c,a.x,a.y,r*(1.65-u),tint,1.3,.9)
+  }
+  c.restore()
+}
+
+function drawPerks(c,game,project){
+  const p=game.player,{perks}=p.loadout
+  if(!perks?.size||game.end)return
+  c.save()
+  if(perks.has('field')){
+    c.beginPath()
+    for(let i=0;i<=96;i++){
+      const a=i*TAU/96
+      const q=project(p.x+FIELD_RADIUS*Math.sin(a),p.z+FIELD_RADIUS*Math.cos(a),.1)
+      if(i)c.lineTo(q.x,q.y)
+      else c.moveTo(q.x,q.y)
+    }
+    c.fillStyle='#695fff0b'
+    c.fill()
+    c.strokeStyle='#ad93ff75'
+    c.lineWidth=1.5
+    c.setLineDash([7,7])
+    c.stroke()
+    c.setLineDash([])
+  }
+  if(perks.has('reflect')){
+    for(const t of p.turrets){
+      if(!t.hp||t.blocked)continue
+      const origin=muzzle(p,t),item=p.loadout.turrets[t.index]
+      if(item.kind==='missile')continue
+      const {range,blocker}=rayLimit(game,origin,origin.angle,item.speed*(item.kind==='laser'?1.38:1.48),.04)
+      if(!blocker)continue
+      const dx=Math.sin(origin.angle),dz=Math.cos(origin.angle)
+      const x=origin.x+dx*range,z=origin.z+dz*range
+      const nx=(x-blocker.x)/(blocker.r+.04),nz=(z-blocker.z)/(blocker.r+.04)
+      const k=2*(nx*dx+nz*dz)
+      const a=project(x,z,.5),b=project(x+3*(dx-k*nx),z+3*(dz-k*nz),.5)
+      if(a.behind||b.behind)continue
+      dot(c,a.x,a.y,9,'#74ffc5')
+      line(c,a.x,a.y,b.x-a.x,b.y-a.y,'#74ffc5',1.5,.7)
+    }
+  }
+  if(perks.has('wings')){
+    for(const b of game.shots){
+      if(!b.bend)continue
+      const dir=Math.atan2(b.vx,b.vz),radius=Math.hypot(b.vx,b.vz)/b.bend
+      let last=project(b.x,b.z,b.height)
+      for(let i=1;i<=12;i++){
+        const angle=dir-b.bend*Math.min(b.age,.24)*i/12
+        const q=project(b.x+radius*(Math.cos(dir)-Math.cos(angle)),b.z+radius*(Math.sin(angle)-Math.sin(dir)),b.height)
+        if(!last.behind&&!q.behind)line(c,q.x,q.y,last.x-q.x,last.y-q.y,'#ffe893',3,(13-i)/15)
+        last=q
+      }
+    }
+  }
+  for(const {from,to,electric,until} of game.links??[]){
+    const a=project(from.x,from.z,.7),b=project(to.x,to.z,.7)
+    if(a.behind||b.behind)continue
+    const dx=b.x-a.x,dy=b.y-a.y
+    const color=electric?'#6acbff':'#ffbc72'
+    c.beginPath()
+    c.moveTo(a.x,a.y)
+    for(let i=1;i<10;i++){
+      const jitter=electric ? .036*Math.sin(i*13.7+until*8) : 0
+      c.lineTo(a.x+dx*i/10-dy*jitter,a.y+dy*i/10+dx*jitter)
+    }
+    c.lineTo(b.x,b.y)
+    c.strokeStyle=color
+    c.globalAlpha=(until-game.time)/.16
+    c.lineWidth=2
+    c.stroke()
+    c.globalAlpha*=.23
+    c.lineWidth=7
+    c.stroke()
+  }
+  for(const e of game.enemies){
+    if(!(e.burnUntil>game.time||e.coldUntil>game.time))continue
+    const q=project(e.x,e.z,.6)
+    if(q.behind)continue
+    const r=q.px*(e.r+.35)
+    if(e.coldUntil>game.time)ring(c,q.x,q.y,r,'#82eaff',2,.78,r*.78)
+    if(e.burnUntil>game.time)dot(c,q.x,q.y,r*1.45,'#ff701c',.78)
+  }
+  if(p.rushTime>0||p.glideTime>0){
+    const q=project(p.x,p.z,.4)
+    ring(c,q.x,q.y,q.px*3.2,p.rushTime>0?'#ffc86a':'#72ffbc',2,.5,q.px*2.4)
+  }
+  c.restore()
 }
 export class Effects {
   canvas=document.querySelector('#effects')
@@ -126,6 +236,27 @@ export class Effects {
     c.clearRect(0,0,w,h)
     c.globalCompositeOperation='lighter'
     c.lineCap='round'
+    if(game.gate){
+      // Keep the direction readable even if the portal is off camera or
+      // behind the gauges. Leave the aperture and the bow unobstructed.
+      const q=project(game.gate.x,game.gate.z)
+      const a=Math.atan2(q.y-py,q.x-px)+(q.behind?Math.PI:0)
+      const span=Math.min(center.px*5.3,Math.hypot(q.x-px,q.y-py)*.54)
+      c.save()
+      c.globalCompositeOperation='source-over'
+      c.translate(px,py)
+      c.rotate(a)
+      c.shadowColor='#016bdb'
+      c.shadowBlur=7
+      for(const d of [-1,1]){
+        line(c,span,0,-9,d*8,'#8fffff',2.8)
+        line(c,span-9,0,-8,d*7,'#49eaff',2,.7)
+      }
+      c.restore()
+      return
+    }
+    drawVolley(c,game,project)
+    drawPerks(c,game,project)
     for(const e of game.enemies) {
       if(e.group==='Y6'&&!this.view.reducedMotion){
         // A broken wake of crystal dust points back along the actual

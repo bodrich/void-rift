@@ -193,7 +193,10 @@ function addPrimary(b,{kind,color,heavy}){
   }
 }
 
-function generator(b,{kind,color,level},z){
+// The deck has room for three banks of fins, even on level X equipment.
+const banks=item=>Math.min(3,Math.max(item.level,item.moduleLevel??1))
+function generator(b,item,z){
+  const {kind,color}=item,level=banks(item)
   const repair=z>-2
   const emit=[color,1]
   const n=({aegis:6,prism:3,flux:12,nano:8,field:4})[kind]
@@ -228,7 +231,7 @@ export function addFittings(b,loadout){
   if(!loadout.shield.empty)generator(b,loadout.shield,-2.22)
   if(!loadout.repair.empty)generator(b,loadout.repair,-1.09)
   if(loadout.drill)addDrillFrame(b)
-  const {color,level,nozzles}=loadout.engine
+  const {color,nozzles}=loadout.engine,level=banks(loadout.engine)
   if(spec.ringDrive){
     for(const side of [-1,1])for(let i=1;i<level;i++){
       const x=side*(.735+i*.185)

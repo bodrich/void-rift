@@ -1,6 +1,7 @@
 const el=id=>document.getElementById(id)
 
 function gunStatus(gun){
+  if(gun.empty)return {state:'',ready:0}
   let state='',ready=1-gun.cooldown/gun.cycle
   if(gun.kind==='gatling'){
     ready=1-gun.heat
@@ -14,7 +15,7 @@ function gunStatus(gun){
   }else if(gun.heavy){
     state=gun.cooldown>0?(Math.ceil(gun.cooldown*10)/10).toFixed(1).replace('.',',')+' с':gun.kind==='swarm'?'Захват · 2 с':'Готово'
   }
-  return {state,ready:gun.empty?0:ready}
+  return {state,ready}
 }
 
 export function fleetHUD(p,set,bar,label){
@@ -25,7 +26,7 @@ export function fleetHUD(p,set,bar,label){
     const suffix=i?'-2':''
     const {state,ready}=gunStatus(gun)
     bar('primary'+suffix,ready)
-    set('gun-name'+suffix,(dual?(i?'П · ':'Л · '):'')+(gun.empty&&dual?'—':gun.name))
+    set('gun-name'+suffix,(dual?(i?'П · ':'Л · '):'')+(gun.empty?(dual?'—':'Нет орудия'):gun.name))
     set('gun-state'+suffix,state)
     el('gun-state'+suffix).classList.toggle('warning',!!gun.overheated)
   })

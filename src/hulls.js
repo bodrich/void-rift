@@ -3,6 +3,7 @@ import {projectHull} from './patrol-project-yard.js'
 import {patrolProjects} from './patrol-profiles.js'
 import {patrolDetails} from './patrol-yard.js'
 import * as T from 'three'
+import {splitHull} from './fracture.js'
 import {bakeSurface,rayState} from './rays.js'
 import {shipSpec} from './fleet.js'
 import {buildFrame} from './fleet-yard.js'
@@ -667,6 +668,7 @@ export function planPositions(fit){
 // One shared entry per model and detail level. Active entries are pinned by
 // the scene, so a close-up cannot evict a neighbour's textures mid-frame.
 const patrolCache=new Map(),patrolGeometry=new WeakMap()
+const geometryBytes=geo=>Object.values(geo.attributes).reduce((n,a)=>n+a.array.byteLength,0)
 const byteLimit=76*1024*1024
 let used=0
 function reserveModel(id,fine){
@@ -678,7 +680,7 @@ function reserveModel(id,fine){
     projectHull(b,patrolProjects[id],fine)
     entry=b.finish(fine?384:192)
     patrolGeometry.set(entry.geo,entry)
-    entry.bytes=entry.depth.image.data.byteLength+Object.values(entry.geo.attributes).reduce((n,a)=>n+a.array.byteLength,0)
+    entry.bytes=entry.depth.image.data.byteLength+geometryBytes(entry.geo)
     entry.pins=0
     used+=entry.bytes
   }
@@ -702,6 +704,30 @@ function trimModels(keep){
 export function releasePatrol(model){
   if(model?.pins)model.pins--
   trimModels()
+}
+// Only build the cut mesh on the first loss. It shares the source hull's
+// cache budget and lifetime but never changes the intact ship.
+const wrecks=new WeakMap()
+export function wreckGeometry(geo,scale){
+  if(scale<.75)return geo
+  let variants=wrecks.get(geo)
+  if(!variants){
+    variants=new Map()
+    wrecks.set(geo,variants)
+    geo.addEventListener('dispose',()=>{for(const wreck of variants.values())wreck.dispose()})
+  }
+  if(!variants.has(scale)){
+    const wreck=splitHull(geo,scale)
+    variants.set(scale,wreck)
+    const entry=patrolGeometry.get(geo)
+    if(entry){
+      const bytes=geometryBytes(wreck)
+      entry.bytes+=bytes
+      used+=bytes
+      trimModels(entry)
+    }
+  }
+  return variants.get(scale)
 }
 // Debris can outlive the pooled ship. Capture the original entry, never
 // the reassigned mesh. A release is harmless for legacy geometry and replays.
@@ -813,6 +839,10 @@ export function ship(kind,fit=standard) {
     data.mounts.push(gun)
   }
   syncMounts(mesh)
+  if(kind==='player'){
+    const plane=mesh.material.uniforms.warpPlane
+    mesh.traverse(o=>{if(o.material?.uniforms?.warpPlane)o.material.uniforms.warpPlane=plane})
+  }
   return mesh
 }
 export function poseMount(mount,yaw,elevation=0,kick=0){
@@ -864,7 +894,10 @@ export function syncDamage(mesh,body){
 }
 function makeMesh(model){
   const material=new T.ShaderMaterial({
-    uniforms:{coverage:{value:1},hit:{value:0},scars:{value:Array.from({length:6},()=>new T.Vector4())},scarCount:{value:0},
+    uniforms:{warpPlane:{value:new T.Vector3()},coverage:{value:1},hit:{value:0},scarCount:{value:0},
+      scars:{value:Array.from({length:6},()=>new T.Vector4())},
+      scarFaces:{value:Array.from({length:6},()=>new T.Vector4())},
+      scarAxes:{value:Array.from({length:6},()=>new T.Vector4())},
       drive:{value:new T.Vector2()},engineCount:{value:model.engines.length},
       damaged:{value:new Float32Array(15)},disabled:{value:0},exhaustTint:{value:new T.Color(0xff1333)},
       inspection:{value:new T.Vector4(0,0,0,0)},valveLight:{value:new T.Vector4(0,0,0,0)},hotSocket:{value:new T.Vector4(0,0,0,0)},

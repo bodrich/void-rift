@@ -1,31 +1,32 @@
-import {QuestScene} from './quest-scene.js'
-import {prepareCraft} from './civilian-hulls.js'
-import {fitPatrolModel,preparePatrol,freePatrolModel} from './patrol-model.js'
-import {signalLeaders} from './patrol-alert.js'
+import {fitPatrolModel,freePatrolModel} from './patrol-model.js'
 import {DEFAULT_VIEW,advanceReturn,setFlightView} from './flight-camera.js'
-import {turn} from './flight.js'
-import {Traffic,cameraFrustum,inFrame} from './traffic.js'
-import {SignalScene} from './signal-scene.js'
+import {berthRing,engineLights} from './berth.js'
 import {titleDocks} from './yard.js'
 import * as T from 'three'
 import {Resolution} from './resolution.js'
 import {belt} from './belt.js'
-import {ship,syncMounts,syncDamage,poseMount,warmProject} from './hulls.js'
+import {ship,syncMounts,syncDamage,poseMount} from './hulls.js'
+import {companionDrone,flyDrone} from './drone.js'
 import {Optics} from './optics.js'
 import {rayState} from './rays.js'
 import {exhaust,driveOrigin} from './drive.js'
 import {PassingLight} from './passing-light.js'
 import {Plumes} from './plumes.js'
-import {Atlas} from './atlas.js'
-import {POINTS,createRocks} from './sector.js'
 import {Orbit} from './orbit.js'
+import {WarpView} from './warp-view.js'
 import {Ordnance} from './ordnance.js'
 import {ripple,shield,REFRACTION_LAYER} from './shield.js'
-import {scarLocation} from './impacts.js'
+import {updateScars} from './impacts.js'
 import {shipSpec} from './fleet.js'
 import {rcsLayout,rcsAxis} from './systems.js'
 import {pickHull} from './targeting.js'
-import skyURL from './orbit.png'
+import {CHAPTERS} from './chapters.js'
+import {lighting} from './lighting.js'
+import atlas from './orbit.png'
+import solveig from './skies/solveig.webp'
+import cinnabar from './skies/cinnabar.webp'
+
+const skyArt={atlas,solveig,cinnabar}
 
 const rad = Math.PI/180
 function glowTexture(){
@@ -121,7 +122,6 @@ export class View {
   renderer=new T.WebGLRenderer({antialias:true,alpha:true,powerPreference:'high-performance'})
   optics=new Optics(this.renderer)
   scene=new T.Scene()
-  questScene=new QuestScene(this.scene)
   menuCamera=new T.OrthographicCamera(-1,1,1,-1,.1,300)
   passingLight=new PassingLight()
   camera=new T.PerspectiveCamera(44,1,.36,1800)
@@ -139,26 +139,32 @@ export class View {
   dust=stars()
   pointer={x:0,y:0}
   enemies=new Map()
-  traffic=new Traffic()
-  signalScene=new SignalScene()
+  ring=berthRing()
+
   pool={scout:[],heavy:[]}
   glow=glowTexture()
+  drone=companionDrone(this.glow)
+  droneTime=0
   backdrop=titleDocks(this.glow)
   fire=new Ordnance(this.glow)
   bg=document.querySelector('#space')
   constructor(){
     this.motionPreference.addEventListener('change',event=>{this.reducedMotion=event.matches})
-    this.bg.style.backgroundImage='url('+skyURL+')'
+    this.skies=CHAPTERS.map(({system})=>{
+      const sky=new Image()
+      sky.alt=''
+      sky.dataset.system=system
+      sky.src=skyArt[system]
+      this.bg.append(sky)
+      return sky
+    })
     this.renderer.domElement.id='flight'
     this.renderer.setClearColor(0x000000,0)
     document.querySelector('#universe').append(this.renderer.domElement)
-    this.scene.add(this.backdrop,this.hero,this.dust,this.bubble,this.fire,this.trails)
-    this.scene.add(this.traffic,this.signalScene)
+    this.scene.add(this.ring,this.backdrop,this.hero,this.drone,this.dust,this.bubble,this.fire,this.trails)
     this.fire.useDepth(this.optics)
-    this.signalScene.visible=false
     lights(this.hero,this.glow)
-    this.fire.rockFor=(id,rock)=>this.atlas?.stones.get(id)??
-      this.orbit?.rocks.find(m=>m.position.x===rock?.x&&m.position.z===rock?.z)
+    this.fire.rockFor=(id,rock)=>this.orbit?.rocks.find(m=>m.position.x===rock?.x&&m.position.z===rock?.z)
     this.fire.camera=this.camera
     this.fire.shipFor=body=>body.kind==='player'?this.hero:this.enemies.get(body)
     this.resize()
@@ -172,12 +178,13 @@ export class View {
     fire.emit('muzzle',sample)
     fire.blasts.ignite(sample,1,.5)
     fire.wreckage.destroy({kind:'scout',scale:.46,pitch:0,angle:0,bank:0,x:0,z:0,vx:0,vz:0})
-    fire.impacts.flakes.addChip(0,new T.Vector3(),new T.Vector3(1,0,0),true,.21,.6)
+    fire.impacts.flakes.emit(0,new T.Vector3(),new T.Vector3(1,0,0),.6,.21,.5,1,17)
+    fire.impacts.stone({...sample,time:0,rock:{x:0,z:-1,r:1}},null)
     const rocket={...sample,kind:'missile',x:1}
     const beam={...sample,kind:'beam',endX:-2,endZ:1,endHeight:.4,power:.72,color:0xff285c}
     fire.update({time:.05,resultTime:0,shots:[sample,rocket],beams:[beam]})
-    fire.impacts.cuts.write(new T.Vector3(),new T.Vector3(0,1,0),new T.Vector3(1,0,0),.3,.01,1,false,[.4,.8,.8],1)
-    fire.impacts.cuts.finish()
+    fire.impacts.flashes.write(new T.Vector3(),new T.Vector3(0,1,0),new T.Vector3(1,0,0),1,.01,[.4,.8,.8],1)
+    fire.impacts.flashes.finish()
     const hit={kind:'player',scale:.36,pitch:0,angle:0,bank:0,x:0,z:0,hp:1,impact:0}
     ripple(hit,0,true,sample)
     bubble.userData.update(this.hero,hit,.05)
@@ -240,17 +247,12 @@ export class View {
   clearBattle(){
     this.passingLight.clear()
     rayState.passAxis.value.w=0
-    this.traffic.clearTraffic()
-    this.signalScene.visible=false
-    for(const mesh of this.signalSeams??[])mesh.visible=false
-    this.questScene.clear()
-    this.atlas?.civilians?.clear()
     this.pick=null
-    this.miningView?.clear()
     this.orbit?.sector(false)
     this.camera.clearViewOffset()
     for(const [e,obj] of this.enemies)this.recycle(e,obj)
     this.enemies.clear()
+    if(this.warp)this.warp.visible=false
     if(this.worldGroup)this.worldGroup.visible=false
     rayState.inSector.value=false
     rayState.takeoff.value=0
@@ -270,12 +272,14 @@ export class View {
       g.position.fromArray(shipSpec(this.hero.userData).mounts[i])
     })
     syncMounts(this.hero)
+    this.ring.visible=true
     this.dust.visible=true
     this.bubble.visible=false
     this.hero.visible=true
+    this.hero.material.uniforms.warpPlane.value.set(0,0,0)
     this.hero.material.uniforms.valveLight.value.w=0
     this.hero.material.uniforms.hit.value=0
-    this.hero.material.uniforms.scarCount.value=0
+    updateScars(this.hero,[],0)
   }
   enemy(kind){
     const obj=ship(kind)
@@ -299,7 +303,7 @@ export class View {
       }
     })
   }
-  cameraUpdate(p,dt,shake={x:0,z:0}){
+  cameraUpdate(p,dt,shake={x:0,z:0},gate){
     const c=this.camera
     advanceReturn(this,dt)
     if(this.shiftX||this.shiftY)c.setViewOffset(this.w,this.h,this.shiftX*this.w,this.shiftY*this.h,this.w,this.h)
@@ -307,18 +311,20 @@ export class View {
     const zoom=T.MathUtils.damp(this.range,this.targetRange,10,dt)
     this.range=T.MathUtils.clamp(zoom,this.range*.955,this.range*1.045)
     this.hullScale=p.scale/.505
-    const radius=this.range*this.hullScale*Math.max(1,1/c.aspect)
-    const a=this.inclination*rad,arm=radius*Math.cos(a)
     const lead=this.towHeight?0:this.reducedMotion?.035:.18
     const offset=new T.Vector3(p.vx*lead,0,p.vz*lead).clampLength(0,this.hullScale*1.95)
     this.lead.lerp(offset,1-Math.exp(-3.7*dt))
     this.center.set(p.x+shake.x,this.towHeight||0,p.z+shake.z).add(this.lead)
-    c.position.set(arm*Math.sin(this.bearing),radius*Math.sin(a),arm*Math.cos(this.bearing)).add(this.center)
+    const warp=gate&&!this.reducedMotion?this.warp.frame(gate,p,this.center):null
+    this.optics.warp.value=warp?.flash??0
+    const radius=this.range*this.hullScale*Math.max(1,1/c.aspect)*(warp?.scale??1)
+    const a=(this.inclination+(warp?.tilt??0))*rad,arm=radius*Math.cos(a)
+    const bearing=this.cameraBearing=this.bearing+(warp?.bearing??0)
+    c.position.set(arm*Math.sin(bearing),radius*Math.sin(a),arm*Math.cos(bearing)).add(this.center)
     c.lookAt(this.center)
     c.updateMatrixWorld()
     this.zoom=this.h/(2*radius*Math.tan(22*rad))
   }
-  inView(point){return inFrame(cameraFrustum(this.camera,this.traffic.planes),point)}
   project(x,z,y=0){
     const a=new T.Vector3(x,y,z).applyMatrix4(this.camera.matrixWorldInverse)
     const d=-a.z
@@ -354,109 +360,53 @@ export class View {
     this.scene.add(this.hero,this.trails)
     rayState.driveTint.value.setHex(loadout.engine.color)
   }
-  inspect(selected){
-    const {mounts,fittings}=this.hero.userData
-    for(const [i,m] of mounts.entries()){
-      const active=selected==='turret'+i
-      m.material.uniforms.inspection.value.set(0,.21,-.3,active?1.31:0)
-      m.userData.barrel.material.uniforms.inspection.value.set(0,0,-.71,active?1.26:0)
-    }
-    if(this.hero.userData.drill?.material?.uniforms?.inspection){
-      this.hero.userData.drill.material.uniforms.inspection.value.set(0,.23,0,selected==='drill'?2:0)
-    }
-    const mark=fittings.material.uniforms.inspection.value
-    if(selected==='gun'||selected==='gun2'){
-      const guns=shipSpec(this.hero.userData).guns
-      mark.set(guns[selected==='gun'?0:1],.48,-6.5,guns.length===1?1.91:1.17)
-    }
-    else if(selected==='shield')mark.set(0,1,-2.22,.95)
-    else if(selected==='repair')mark.set(0,1,-1.09,.85)
-    else mark.w=0
-    this.hero.material.uniforms.inspection.value.set(0,0,5.63,selected==='engine'?3.25:0)
+  inspect(){
     this.bubble.visible=false
   }
-  markSlot(slot,camera=this.menuCamera){
-    const pin=document.getElementById('location')
-    const turret=this.hero.userData.mounts.find((_,i)=>slot==='turret'+i)
-    const anchor=turret||this.hero,guns=shipSpec(this.hero.userData).guns
-    const v=turret?new T.Vector3(0,.35,0):new T.Vector3(...{
-      drill:[0,1.75,-2.8],gun:[guns[0],.48,-6.5],gun2:[guns[1],.48,-6.5],shield:[0,1,-2.22],repair:[0,1,-1.09],engine:[0,0,5.4]
-    }[slot])
-    v.applyMatrix4(anchor.matrixWorld).project(camera)
-    pin.hidden=false
-    pin.style.transform='translate3d('+((v.x+1)*this.w*.5)+'px,'+((1-v.y)*this.h*.5)+'px,0) rotate(45deg)'
-  }
   prepareWorld(){
-    // Allocate the unloaded sector before the first menu gesture. The
-    // construction data has no pilot, combat state or campaign timers.
     const world=this.worldGroup=new T.Group()
-    const orbit=this.orbit=new Orbit(this.glow)
-    const atlas=this.atlas=new Atlas({points:POINTS,rocks:createRocks()},orbit,this.glow)
+    const orbit=this.orbit=new Orbit(this.glow,this.fire.impacts.rocks.uniforms)
     this.belt=belt()
-    world.add(orbit,this.belt,atlas)
+    this.warp=new WarpView(this.glow)
+    world.add(orbit,this.belt,this.warp)
     world.visible=false
     this.scene.add(world)
-    for(const [kind,count] of [['scout',6],['heavy',4]]){
-      while(this.pool[kind].length<count)this.pool[kind].push(this.enemy(kind))
+    for(const [kind,count] of [['scout',4],['heavy',2]]){
+      for(let i=0;i<count;i++)this.pool[kind].push(this.enemy(kind))
     }
-    // Draw offscreen with the same target as flight, uploading each unique
-    // mesh once. Share the actual resources with the first visible pass.
-    const batch=new T.Group(),seen=new Set()
-    for(const root of [atlas,orbit.station,this.pool.scout[0],this.pool.heavy[0]]){
-      root.traverse(o=>{
-        if(!o.isMesh||seen.has(o.geometry))return
-        seen.add(o.geometry)
-        const m=o.isInstancedMesh?new T.InstancedMesh(o.geometry,o.material,1):new T.Mesh(o.geometry,o.material)
-        m.frustumCulled=false
-        batch.add(m)
-      })
-    }
-    const lights=orbit.children.filter(o=>o.isLight).map(o=>o.clone())
-    this.warmCombat(lights)
-    batch.add(...lights)
-    this.miningView.prepare(batch)
-    prepareCraft(batch)
-    preparePatrol(batch)
-    // Instancing with colour selects a different program. The scanner
-    // barrier and signal lights deliberately share a cube but use separate
-    // materials, so do not deduplicate this pass by geometry alone.
-    const tint=new T.Color()
-    for(const source of [...this.signalScene.children,...Object.values(this.traffic.batches)]){
-      const sample=new T.InstancedMesh(source.geometry,source.material,1)
-      sample.setColorAt(0,tint)
-      sample.frustumCulled=false
-      batch.add(sample)
-    }
-    const {renderer:r,camera}=this,frame=this.optics.frame
-    frame.viewport.set(0,0,32,32)
-    r.setRenderTarget(frame)
-    r.render(batch,camera)
-    r.setRenderTarget(null)
-    frame.viewport.set(0,0,frame.width,frame.height)
-    for(const mesh of batch.children)if(mesh.isInstancedMesh)mesh.dispose()
-    batch.clear()
+    this.warmCombat(orbit.children.filter(o=>o.isLight).map(o=>o.clone()))
   }
-  depart(game){
+  depart(game,keepCamera=false){
+    this.skyPosition=null
+    lighting.preview.value.set(0,0)
     this.equip(game.player.loadout)
-    this.inspect(null)
+    this.inspect()
     const {hero,w,h}=this
     const oldPos=hero.position.clone(),oldRot=hero.rotation.clone()
     const px=this.zoom||Math.min(w/21,h/12)
     const elevation=this.elevation||33
     const yaw=game.player.angle-Math.PI-oldRot.y
     const delta=Math.atan2(Math.sin(yaw),Math.cos(yaw))
-    this.orbit.sector(!!game.sector)
-    this.orbit.location(game.campaign?.system)
-    this.belt.visible=!game.sector
-    this.atlas.visible=!!game.sector
+    this.orbit.sector(false)
+    this.orbit.location(game.system)
+    this.orbit.placeRocks(game.obstacles())
+    this.ring.visible=false
+    if(hero.userData.halo)hero.userData.halo.visible=false
     this.dust.visible=false
     this.worldGroup.visible=true
     this.backdrop.visible=false
-    this.lead.set(0,0,0)
-    setFlightView(this,game.campaign)
+    if(!keepCamera){
+      this.lead.set(0,0,0)
+      setFlightView(this,game.campaign)
+    }
     this.towHeight=0
     this.cameraUpdate(game.player,0)
+    if(game.gate){
+      this.bg.style.opacity=0
+      return null
+    }
     const c=this.camera.clone(),p=game.player
+    const start=this.droneTime
     const target=this.center.clone()
     const finalHeight=2*this.range*this.hullScale*Math.tan(22*rad)
     // Match the orthographic title composition with a long lens, then
@@ -474,11 +424,12 @@ export class View {
         -oldPos.z*px*Math.sin(elevation*rad)*(1-k)*this.h/h,this.w,this.h)
       c.updateMatrixWorld()
       this.orbit.animate(phase-1,c)
-      if(game.sector)this.atlas.update(game,c,game.time,false,this.h,this.reducedMotion)
       hero.position.copy(target)
       hero.rotation.set(oldRot.x*(1-k),oldRot.y+k*delta+this.bearing*(k-1)*k,oldRot.z*(1-k)+delta*thrust*.32,'YXZ')
       hero.scale.setScalar(p.scale)
       jets(hero,1.77*thrust+.72*(1-k)+.14*k,phase)
+      this.droneTime=start+phase
+      flyDrone(this.drone,hero,this.droneTime,p,k)
       this.bg.style.opacity=1-T.MathUtils.smoothstep(k,0,.38)
       this.optics.arrival.value=T.MathUtils.smoothstep(k,.13,.798)
       rayState.takeoff.value=T.MathUtils.smoothstep(k,.04,.891)
@@ -491,13 +442,9 @@ export class View {
     obj.position.set(pose.x,0,pose.z)
     obj.scale.setScalar(data.scale)
     obj.rotation.set(data.pitch,pose.angle+Math.PI,data.bank,'YXZ')
-    obj.material.uniforms.hit.value=data.flash*1.39
     const uniforms=obj.material.uniforms
-    uniforms.scarCount.value=data.burns.length
-    data.burns.forEach((b,i)=>{
-      const {x,z}=scarLocation(b)
-      uniforms.scars.value[i].set(x,z,t<b.when?0:b.radius,Math.max(0,t-b.when))
-    })
+    uniforms.hit.value=data.flash*(data.shield>0?1.39:.32)
+    updateScars(obj,data.burns,t)
     const throttle=Math.max(0,data.thrust)
     const cruise=Math.min(1,Math.hypot(data.vx,data.vz)/7.55)
     const {mounts,rcs,charges}=obj.userData
@@ -542,133 +489,98 @@ export class View {
     }
     bubble.userData.update(obj,data,t)
   }
-  updateTraffic(game,projection,berth){
-    const ships=this.traffic.update(projection,game)
-    signalLeaders(this,game,ships)
+  updateTraffic(game){
     for(const [e,obj] of this.enemies){
-      if(!ships.get(e)?.full){
+      if(!game.enemies.includes(e)){
         this.recycle(e,obj)
         this.enemies.delete(e)
       }
     }
-    let prepared=false
-    for(const [e,{full,fade,pose,pixels}] of ships){
-      // Predict one approaching model per frame, outside each transition.
-      if(!prepared&&e.projectId&&pixels>19&&(!full||pixels>68&&pixels<119)){
-        prepared=warmProject(e,full)
-      }
-      if(!full)continue
+    for(const e of game.enemies){
       let obj=this.enemies.get(e)
-      const old=obj?.userData.patrol
-      const fine=!e.projectId||pixels>(old?.fine?98:119)
-      const refit=!obj||old?.fine!==fine||old?.projectId!==e.projectId
       if(!obj){
         obj=this.pool[e.kind].pop()||this.enemy(e.kind)
         this.scene.add(obj,obj.userData.bubble)
         this.enemies.set(e,obj)
+        fitPatrolModel(obj,e,true)
       }
-      if(refit)fitPatrolModel(obj,e,fine)
-      // Keep the assignment through the hysteresis band, but never draw
-      // the pooled hull or its additive lights over the distant silhouette.
-      obj.visible=fade>0
-      this.drawShip(game,obj,e,obj.userData.bubble,pose,berth,fade)
-      if(!fade)obj.userData.bubble.visible=false
-      if(refit||obj.material.uniforms.coverage.value!==fade)obj.traverse(child=>{
-        const coverage=child.material?.uniforms?.coverage
-        if(coverage)coverage.value=fade
-      })
+      obj.visible=true
+      this.drawShip(game,obj,e,obj.userData.bubble)
     }
   }
-  fight(game,shake,dt=0,berth){
+  fight(game,shake,dt=0){
     const p=game.player,t=game.time
-    this.towHeight=game.towHeight||0
-    if(berth){
-      this.equip(berth.loadout)
-      const {x,y,width:w,height:h,rotation,zoom}=berth
-      const c=this.camera
-      const k=1-Math.exp(-6*Math.min(dt,.034))
-      const limit=Math.min(.034,dt)*1.65
-      const base=berth.camera??(this.reducedMotion?this.pilotView:{bearing:-.55,inclination:35})
-      this.bearing+=T.MathUtils.clamp(turn(this.bearing,base.bearing-rotation)*k,-limit,limit)
-      this.inclination=T.MathUtils.lerp(this.inclination,base.inclination,k)
-      this.targetRange=Math.max(8,this.h*10/Math.max(1,Math.min(w*.74,h)*zoom)/Math.max(1,1/c.aspect))
-      this.shiftX=T.MathUtils.lerp(this.shiftX,((this.w-w)/2-x)/this.w,k)
-      this.shiftY=T.MathUtils.lerp(this.shiftY,((this.h-h)/2-y)/this.h,k)
-    }
     this.optics.arrival.value=1
     this.dust.visible=false
     this.worldGroup.visible=true
-    this.cameraUpdate(p,dt,shake)
+    this.cameraUpdate(p,dt,shake,game.gate)
     this.orbit.haze.value=T.MathUtils.damp(this.orbit.haze.value,game.fog?1:0,4,dt)
     this.orbit.animate(t,this.camera,this.reducedMotion?null:p)
-    if(game.sector){
-      this.atlas.update(game,this.camera,t+game.resultTime,false,this.h,this.reducedMotion)
-      this.questScene.update(game)
-    }
     this.hero.visible=p.hp>0
-    this.drawShip(game,this.hero,berth?.pilot??p,this.bubble,undefined,berth)
-    if(berth)this.inspect(berth.selected)
-    if(game.sector&&!berth)this.miningView?.update(game)
+    const submerged=game.gate?.offset< -2.8||game.gate?.phase==='exit'&&game.gate.offset<2.8
+    this.drawShip(game,this.hero,p,this.bubble,p,null,submerged?0:1)
     driveOrigin(this.hero,rayState.driveSource.value,rayState.exhaustAxis.value)
-    this.updateTraffic(game,this,berth)
-    this.signalScene.update(game,this)
+    this.updateTraffic(game)
     this.trails.update(this.hero,p,t)
     rayState.inSector.value=true
     rayState.takeoff.value=1
     this.fire.reducedMotion=this.reducedMotion
     this.fire.viewportHeight=this.h
     this.fire.update(game)
-    if(game.sector)this.atlas.deckLights(game,t)
     this.passingLight.update(this,game,rayState)
+    this.warp.update(game,this,rayState)
+    if(!this.reducedMotion)this.droneTime+=dt
+    flyDrone(this.drone,this.hero,this.droneTime,p)
     this.optics.update(this,p,game.time+game.resultTime)
-    this.optics.render(this.scene,this.camera,!berth&&!game.free&&!document.body.classList.contains('cinematic'))
-    if(berth&&berth.selected)this.markSlot(berth.selected,this.camera)
+    this.optics.render(this.scene,this.camera,!game.free&&!document.body.classList.contains('cinematic'))
   }
-  menu(t,cursor,loadout,hangar){
+  previewSky(position){
+    if(this.skyPosition===position)return
+    this.skyPosition=position
+    const base=Math.floor(position),n=this.skies.length
+    const first=(base%n+n)%n,second=(first+1)%n,t=position-base
+    // The lower sky must remain opaque during a dissolve, also on the
+    // return from the last world to the first. Match the hull light to it.
+    const light=lighting.preview.value
+    this.skies.forEach((sky,i)=>{
+      const weight=i===first?1-t:i===second?t:0
+      sky.style.opacity=weight&&i===Math.min(first,second)?1:weight
+      if(sky.dataset.system==='solveig')light.x=weight
+      if(sky.dataset.system==='cinnabar')light.y=weight
+    })
+  }
+  menu(t,cursor,loadout,hangar,position=0){
+    this.previewSky(position)
     this.equip(loadout)
-    this.inspect(hangar?.selected)
+    this.inspect()
     const {w,h,hero}=this
     const p=this.pointer
     p.x+=(cursor.x/w-.5-p.x)*.045
     p.y+=(cursor.y/h-.5-p.y)*.045
-    const narrow=w/h<.93
-    if(hangar){
-      const width=hangar.width??hangar.w,height=hangar.height??hangar.h
-      const rotation=hangar.rotation||0
-      const angle=-1.026+rotation
-      const px=Math.max(1,Math.min(width/15.65,height/11.4)*(hangar.zoom||1))
-      this.setup(px,41)
-      this.backdrop.visible=false
-      const left=hangar.x+(width-w)*.5,top=hangar.y+(height-h)*.5
-      hero.position.set(left/px,0,top/px/this.foreshorten)
-      hero.rotation.set(.042,angle,-.048,'YXZ')
-      hero.scale.setScalar(1)
-      jets(hero,hangar.selected==='engine'?.62:.18,t)
-      // A diagnostic pulse shows the installed field colour, wavefront and
-      // lattice while leaving the ship unobscured between demonstrations.
-      if(hangar.selected==='shield'&&loadout){
-        const sample=this.sample??={kind:'player',scale:1,hp:1,angle:0,pitch:0,bank:0,impact:0}
-        sample.loadout=loadout
-        const age=this.reducedMotion?.18:t%2.62
-        ripple(sample,t-age,false,{scatter:{x:.43,y:.94,z:-.41}})
-        this.bubble.userData.update(hero,sample,t)
-      }
-    }else{
-      const compact=narrow&&h<=620
-      const px=Math.min(w*(narrow?.071:.0408),h*(compact?.027:narrow?.038:.074))
-      const elevation=33+Math.sin(t*.41)*1.6+p.y*7
-      this.setup(px,elevation)
-      this.backdrop.visible=!narrow
-      this.backdrop.userData.update(t,p.x,p.y,w/px,h/px,elevation*rad)
-      const y=compact?-.303:narrow?-.26:.012
-      hero.position.set((narrow?.013:.174)*w/px,0,(y*h/px+.092*Math.sin(t*.81))/this.foreshorten)
-      hero.scale.setScalar(1)
-      hero.rotation.set(.076+.018*Math.sin(t),-1.01+Math.sin(t*.287)*.064+p.x*.2,-.073+.035*Math.cos(t*.52),'YXZ')
-      jets(hero,.72,t)
-    }
+    const frame=Math.min(w,h*16/9)
+    const px=frame*(hangar?.zoom??1)*(hangar?.size??.0435)
+    const elevation=hangar?40:23+p.y*2
+    this.setup(px,elevation)
+    this.backdrop.visible=true
+    this.backdrop.userData.update(t,p.x,p.y,w/px,h/px,elevation*rad)
+    const [a,b]=this.backdrop.children
+    a.position.set(.35*w/px,-.035*h/px,-36)
+    b.position.set(-.39*w/px,-.321*h/px,-28)
+    const axis=hangar?0:-.161
+    hero.position.set(axis*frame/px,0,((hangar?-.105:-.077)*frame*9/16/px+.065*Math.sin(t*.81))/this.foreshorten)
+    hero.scale.setScalar(1)
+    hero.rotation.set(.123,hangar?hangar.rotation-1.05:-.863+Math.sin(t*.27)*.021+p.x*.042,.021+.009*Math.cos(t),'YXZ')
+    jets(hero,hangar?.28:.72,t)
+    this.droneTime=t
+    if(hangar)this.drone.visible=false
+    else flyDrone(this.drone,hero,t)
+    engineLights(hero,this.glow)
+    this.ring.visible=!!hangar
+    this.ring.rotation.x=-elevation*rad
+    this.ring.position.set(axis*frame/px,-.086*frame*9/16/px-9*this.foreshorten,-9*Math.cos(elevation*rad))
+    this.ring.scale.setScalar((hangar?.195:.234)*frame/px)
     this.dust.position.set(-p.x*1.85-t%80*.033,0,p.y+t%80*.013)
     this.bg.style.transform='translate('+(-p.x*12)+'px,'+(-p.y*12)+'px) scale(1.022)'
     this.optics.render(this.scene,this.menuCamera)
-    if(hangar)this.markSlot(hangar.selected)
   }
 }

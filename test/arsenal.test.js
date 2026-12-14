@@ -1,7 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Battle,integrate,turn} from '../src/battle.js'
-import {CATALOG,createFit,install,resolveLoadout,tune} from '../src/equipment.js'
+import {fullFit} from './loadout.js'
+import {PRIMARY} from '../src/arsenal.js'
+import {install,resolveLoadout,tune,itemFor} from '../src/equipment.js'
 import {intercept,fromLocal} from '../src/flight.js'
 import {partAt} from '../src/systems.js'
 
@@ -9,7 +11,7 @@ const dt=1/120
 function run(game,seconds,input={}){
   for(let i=0;i<Math.round(seconds/dt);i++)game.step(dt,{ax:0,az:-30,...input})
 }
-function range(gun='gatling',positions=[],fit=createFit()){
+function range(gun='gatling',positions=[],fit=fullFit([gun])){
   if(gun!=='gatling')assert.ok(install(fit,'gun',gun))
   const events=[]
   const game=new Battle((type,data)=>events.push({type,data}),true,resolveLoadout(fit))
@@ -28,7 +30,7 @@ function range(gun='gatling',positions=[],fit=createFit()){
 }
 
 test('all eleven bow weapons answer exclusively to their fitted weight class',()=>{
-  const guns=CATALOG.filter(item=>item.type==='gun')
+  const guns=Object.keys(PRIMARY).map(id=>itemFor(fullFit(),id))
   assert.equal(guns.length,11)
   for(const item of guns){
     const {game,eventsOf}=range(item.kind,[[0,-10]])
@@ -199,16 +201,18 @@ test('unguided rockets form a forward salvo, homing rockets require a continuous
   assert.ok(eventsOf('impact').length>=5)
 })
 
-test('turrets use fitted stats and rarity, RMB isolates the aft missile with launch velocity',()=>{
-  const fit=createFit()
+test('turret trigger includes aft but never the fixed gun, RMB is inert',()=>{
+  const fit=fullFit(['bullet-2'])
   install(fit,'port','bullet-2')
   tune(fit,'bullet-2','damageLevel',3)
   tune(fit,'bullet-2','rateLevel',3)
   const {game,p}=range('gatling',[],fit)
   p.vx=3
   run(game,dt,{alt:true,az:30})
-  assert.equal(game.shots.length,1)
-  const [rocket]=game.shots
+  assert.equal(game.shots.length,0)
+  run(game,dt,{fire:true,az:30})
+  assert.equal(game.shots.some(s=>s.kind==='gatling'),false)
+  const rocket=game.shots.find(s=>s.kind==='missile')
   assert.ok(rocket.kind==='missile'&&rocket.vx>2.8&&rocket.vx<3.2)
   const speed=Math.hypot(rocket.vx,rocket.vz)
   run(game,.5,{fire:true})
@@ -274,11 +278,11 @@ test('disabled drives and steering jets impair motion, delayed repair restores t
 })
 
 test('different engines, shield types and their upgrades affect the actual flight',()=>{
-  const fit=createFit()
+  const fit=fullFit(['twin','aegis','octa','prism'])
   install(fit,'engine','twin')
   install(fit,'shield','aegis')
-  tune(fit,'twin','level',3)
-  tune(fit,'aegis','level',3)
+  tune(fit,'twin','moduleLevel',3)
+  tune(fit,'aegis','moduleLevel',3)
   const a=range('gatling',[],fit)
   install(fit,'engine','octa')
   install(fit,'shield','prism')

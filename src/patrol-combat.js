@@ -11,7 +11,8 @@ const bows={scout:[.47,.06,-3.48],frigate:[0,.18,-5.18],corvette:[1.83,0,-4.04],
 const arc=[[-56,132],[-132,56],[88,272],[23,164],[-164,-23]]
 const elevate=()=>.046
 export function configureRaider(body,blueprint,projectId=blueprint.projectId){
-  const {classId,role,guns}=blueprint,{scale,shield,hp,cost}=frames[classId]
+  const {classId,role,guns}=blueprint,{scale:baseScale,shield,hp,cost}=frames[classId]
+  const scale=blueprint.scale??baseScale
   const profile=patrolProfile({classId,projectId})
   const mass=cost**2*.6+1,sections=profile.contact.map(q=>q.map(n=>n*scale))
   const extent=Math.max(...sections.map(([d,r,x=0])=>Math.hypot(d,x)+r))
@@ -81,7 +82,7 @@ function ray(game,gun,origin,angle,dt,e){
     endX:origin.x+d*dx,endZ:origin.z+d*dz,endHeight:.5,vx:dx*30,vz:dz*30}
   game.beams.push(shot)
   if(!gun.duration)game.emit('muzzle',shot)
-  rayContact(game,shot,limit.blocker,hit<Infinity)
+  rayContact(game,shot,limit.blocker,hit<Infinity?game.player:null)
   // Apply nine pulses per sweep. Damage and audio cues stay independent
   // of the simulation frequency, even across a mid-beam save.
   const pulse=.08

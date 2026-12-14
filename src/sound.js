@@ -283,6 +283,14 @@ export class Sound {
         this.lastHover=this.ctx.currentTime
         b.play('relay',.059,vary(1.18),0,0,.076,3220,.06)
         break
+      case 'glide':
+        if(!this.permit('glide',.29))return
+        // The first gesture can initialise the audio graph and select a
+        // chapter in the same event, before the PCM buffers are installed.
+        b.synthReady.then(()=>{
+          if(this.options.enabled&&!document.hidden)b.play('glide',.065,1,pan*.11,0,.32,1350,.075)
+        })
+        break
       case 'click':
         b.play('relay',.158,.84,0,0,.12,4000,.05)
         b.play('latch',.087,1.29,.087,.013,.217,2900,.19)
@@ -353,6 +361,29 @@ export class Sound {
         b.play(sounds.plate,.56,vary(.67),-.22)
         b.play('strain',.289,.96,.261,.04,1.32,2800,.61)
         this.duck(.48)
+        break
+      case 'gate':
+        b.play('wash',.29,.68,-.22,0,1.8,3500,.65)
+        b.play(sounds.arc,.19,.71,.26,.18,.84,5400,.68)
+        ping(73,147,1.38,.17,.13)
+        ping(440,442,.95,.072,.49,-.28)
+        ping(660,663,1.12,.064,.61,.28)
+        break
+      case 'warp':
+        b.play('tension',.34,1.07)
+        b.play('wash',.39,1.22,-.2,.25,.8,7200,.6)
+        ping(96,380,1.24,.16)
+        this.duck(.45)
+        break
+      case 'emerge':
+        b.play('lowFrequency_explosion_001',.32,.78,0,0,1.4,1160,.41)
+        b.play('wash',.48,.89,.23,0,1.2,4300,.62)
+        ping(224,55,.91,.17)
+        break
+      case 'seal':
+        b.play(sounds.arc,.17,.81,-.23,.14,.71,4200,.77)
+        ping(330,74,.74,.14,.19)
+        ping(880,879,.91,.052,.42,.24)
         break
       case 'launch':
         b.play('wash',.416,.882,-.24,.027)

@@ -5,6 +5,7 @@ import {fitTurrets,stow} from './traverse.js'
 import {RADIUS,ROCKS,distance,heading,clamp,turn,intercept,resolve,integrate,pilotDrive,toLocal} from './flight.js'
 import {primaryState,primary,aimAt,turrets,hostileFire,guide} from './arsenal.js'
 import {Afterglow,rocket,sampleTrail} from './afterglow.js'
+import {reflectShot} from './perk-effects.js'
 
 export {MOUNTS} from './systems.js'
 export {RADIUS,ROCKS,covers,resolve,turn,integrate} from './flight.js'
@@ -17,6 +18,13 @@ function wave(size,heavy){
   })
 }
 export const WAVES=[wave(12,0),wave(14,2),wave(15,4)]
+export const WAVE_SIZE=Math.max(...WAVES.map(w=>w.length))
+
+export function waveCount(count){
+  if(count===null)return WAVES.length
+  if(!Number.isSafeInteger(count)||count<0)throw new RangeError('Некорректное число врагов')
+  return Math.ceil(count/WAVE_SIZE)
+}
 
 export function hull(kind,x,z,angle,loadout){
   const spec=kind==='player'&&shipSpec(loadout)
@@ -29,7 +37,7 @@ export function hull(kind,x,z,angle,loadout){
 export function pilotHull(loadout,x,z,angle){
   const boost=loadout.engine.boost??BOOST
   const spec=shipSpec(loadout)
-  const primaries=[loadout.gun,loadout.gun2].filter(Boolean).map(primaryState)
+  const primaries=[loadout.gun,loadout.gun2].filter(Boolean).map(gun=>primaryState(gun,loadout.perks))
   // Angular acceleration and top speed scale together, preserving the
   // 0.562 s ramp to cruise yaw of the unmodified engine.
   const yawRate=spec.key==='frigate'?1:Math.PI/1.09/(spec.turn-1.09/(2*1.94))
@@ -62,7 +70,11 @@ function scar(e,shot,direct,shielded,time){
     point.x+=radius*Math.sin(angle)
     point.z+=radius*Math.cos(angle)
   }
-  const mark={...point,radius:shot.kind==='plasma'?1.84:1.18,when:time}
+  // Scale the area of the burn with the energy of the hit. Splash singes
+  // the paint and plasma spreads out over a wider patch of plating.
+  const size=Math.min(1.42,.23+.085*Math.sqrt(shot.damage))
+  const radius=size*(direct?1:.62)*(shot.kind==='plasma'?1.24:1)
+  const mark={...point,radius,when:time}
   e.burns.push(mark)
   if(e.burns.length>6)e.burns.shift()
   return mark
@@ -88,17 +100,25 @@ export class Battle {
   kills=0
   end=''
   resultTime=0
-  constructor(emit=()=>{},free=false,loadout=defaultLoadout()){
+  constructor(emit=()=>{},free=false,loadout=defaultLoadout(),enemyCount=null){
     this.emit=emit
-    this.free=free
+    this.free=free||enemyCount===0
+    this.waveCount=waveCount(enemyCount)
+    this.enemyCount=enemyCount
     this.player=pilotHull(loadout,0,4,2.59)
-    if(!free)this.nextWave()
+    if(!this.free)this.nextWave()
   }
   nextWave() {
     const p=this.player
     this.wave++
     this.between=0
-    for(const [i,[kind,dx,dz]] of WAVES[this.wave-1].entries()){
+    // Build only the current formation, even for a very large exercise.
+    let formation=WAVES[this.wave-1]
+    if(this.enemyCount!==null){
+      const size=Math.min(WAVE_SIZE,this.enemyCount-(this.wave-1)*WAVE_SIZE)
+      formation=wave(size,Math.floor(size/5))
+    }
+    for(const [i,[kind,dx,dz]] of formation.entries()){
       let x,z
       for(let attempt=0;attempt<120;attempt++){
         const a=attempt*.58
@@ -137,18 +157,19 @@ export class Battle {
     this.shots=this.shots.filter(b=>b.life>0)
     this.enemies=this.enemies.filter(e=>e.hp>0)
     if(this.player.hp<=0)this.end='lost'
-    else if(!this.free&&!this.sector&&!this.enemies.length){
-      if(this.wave===WAVES.length)this.end='won'
-      else if(!this.between){
-        this.between=4.8
-        this.emit('clear',this.player)
-      }else if((this.between-=dt)<=0)this.nextWave()
-    }
+    else if(!this.free&&!this.sector&&!this.enemies.length)this.onClear(dt)
     if(this.end){
       this.shots.length=this.beams.length=0
       this.traces.clear()
       this.emit(this.end,this.player)
     }else this.traces.advance(this.time,this.beams)
+  }
+  onClear(dt){
+    if(this.wave===this.waveCount)this.end='won'
+    else if(!this.between){
+      this.between=4.8
+      this.emit('clear',this.player)
+    }else if((this.between-=dt)<=0)this.nextWave()
   }
   pilot(dt,input){
     const p=this.player
@@ -267,15 +288,15 @@ export class Battle {
     }
     const ships=b.friend?(this.targets??this.enemies):[this.player]
     for(const e of ships){
-      if(e.hp<=0)continue
+      if(e.hp<=0||e===b.ignore)continue
       const hit=intercept(b,dx,dz,e,b.r,limit)
       if(hit<first){target=e;first=hit;stone=undefined}
     }
     const travelled=Math.min(first,range)
     b.x+=dx*travelled;b.z+=dz*travelled
+    if(b.course||b.departure!==undefined)b.travel=(b.travel||0)+travelled
     if(b.departure!==undefined){
       // Clear the deck along the bore, then settle onto the combat plane.
-      b.travel=(b.travel||0)+travelled
       const t=clamp((b.travel-2.7)/3,0,1)
       const h=b.departure+b.travel*b.slope
       const height=h+(.41-h)*t*t*(3-2*t)
@@ -294,12 +315,21 @@ export class Battle {
       }
       return
     }
+    if(stone&&!stone.safe&&b.friend&&b.mount!=null&&!b.reflected&&this.player.loadout.perks?.has('reflect')){
+      const spark={...b,time:this.time,surface:'rock',rock:stone,eventId:++this.impactId}
+      if(reflectShot(b,stone)){
+        this.emit('spark',spark)
+        return
+      }
+    }
     b.life=0
     if(stone?.safe)return
+    if(b.focusRange)b.damage*=1+.35*Math.min(1,b.travel/b.focusRange)
     const blast=b.blast??(b.kind==='plasma'?5.3:0)
     if(stone||blast){
       const point={...b,time:this.time,eventId:++this.impactId}
       if(stone)Object.assign(point,{surface:'rock',rock:stone,rockId:stone.id??stone.x+'/'+stone.z})
+      else if(target)point.surface='ship'
       this.emit(blast?'blast':'spark',point)
     }
     for(const e of ships){

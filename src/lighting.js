@@ -10,6 +10,7 @@ export const lighting={
   starPosition:{value:sunlight},
   bounceSource:{value:globe},
   region:{value:0},
+  preview:{value:new T.Vector2()},
   warmth:{value:0}
 }
 
@@ -18,21 +19,28 @@ export const lighting={
 export const lightShader=`
   uniform vec3 starPosition;
   uniform float warmth,region;
+  uniform vec2 preview;
+  vec3 menuLight(vec3 base,vec3 ice,vec3 lava){
+    return base+(ice-base)*preview.x+(lava-base)*preview.y;
+  }
   vec3 fromStar(vec3 point){
     return normalize(starPosition-point);
   }
   vec3 directSun(){
     if(region<-.5)return mix(vec3(1.21,1.34,1.47),vec3(1.5,1.35,1.14),warmth);
     if(region>.5)return mix(vec3(1.8,.81,.51),vec3(1.9,.73,.35),warmth);
-    return mix(vec3(1.36,1.149,.866),vec3(1.7,1.067,.473),warmth);
+    vec3 base=mix(vec3(1.36,1.149,.866),vec3(1.7,1.067,.473),warmth);
+    return menuLight(base,vec3(.978,1.36,1.43),vec3(1.74,.881,.64));
   }
   vec3 planetBounce(){
     if(region<-.5)return vec3(.156,.721,.89);
     if(region>.5)return vec3(.623,.206,.155);
-    return mix(vec3(.266,.528,.896),vec3(.75,.367,.153),warmth);
+    vec3 base=mix(vec3(.266,.528,.896),vec3(.75,.367,.153),warmth);
+    return menuLight(base,vec3(.146,.724,.862),vec3(.735,.214,.183));
   }
   vec3 voidLight(){
-    return mix(vec3(.031,.067,.139),vec3(.083,.044,.052),warmth);
+    vec3 base=mix(vec3(.031,.067,.139),vec3(.083,.044,.052),warmth);
+    return menuLight(base,vec3(.021,.096,.128),vec3(.108,.031,.062));
   }
 `
 

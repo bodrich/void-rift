@@ -1,99 +1,265 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {SLOTS,CATALOG,defaultLoadout,createFit,fits,cargo,itemFor,install,resolveLoadout,tune} from '../src/equipment.js'
+import {SLOTS,LEVELS,defaultLoadout,createFit,fits,cargo,itemFor,install,remove,resolveLoadout,tune,
+  chapterLoot,merge,mergePlan} from '../src/equipment.js'
+import {PRIMARY} from '../src/arsenal.js'
+import {Battle} from '../src/battle.js'
+import {encounterRandom} from '../src/sector.js'
+import {restoreProfile,upgrade,quote} from '../src/profile.js'
+import {ChapterBattle,newRun,settle,offer} from '../src/chapters.js'
+import {fullFit} from './loadout.js'
+import {itemPower} from '../src/power.js'
 
 const slot=key=>SLOTS.find(item=>item.key===key)
-const ids=fit=>[...Object.values(fit.installed),...cargo(fit).map(item=>item.id)].sort()
+const carried=fit=>cargo(fit).reduce((sum,m)=>sum+m.count,0)
+const reload=fit=>createFit(JSON.parse(JSON.stringify(fit)))
 
-test('the frigate has seven occupied sockets and a unique cargo entry for every spare',()=>{
-  const fit=createFit(),equipment=defaultLoadout()
-  assert.equal(Object.keys(fit.installed).length,7)
-  assert.deepEqual(equipment.turrets.map(t=>t.size),['L','L','L'])
-  assert.equal(equipment.shield.size,'L')
-  assert.equal(equipment.engine.size,'M')
-  assert.equal(equipment.repair.size,'L')
-  assert.equal(new Set(ids(fit)).size,CATALOG.length)
-  for(const item of CATALOG){
-    assert.ok(['S','M','L'].includes(item.size))
-    assert.ok(SLOTS.some(slot=>fits(slot,item)))
+test('a new profile owns only a level I port machine gun and engine, both installed',()=>{
+  const fit=createFit(),gear=defaultLoadout()
+  assert.deepEqual(fit.installed,{port:'bullet-0',starboard:null,aft:null,gun:null,shield:null,engine:'quad',repair:null})
+  assert.deepEqual(fit.inventory,{'bullet-0':1,quad:1})
+  assert.deepEqual(cargo(fit),[])
+  assert.deepEqual(reload(fit),fit)
+  assert.equal(gear.turrets[0].level,1)
+  assert.equal(gear.engine.level,1)
+  for(const m of [gear.shield,gear.repair,gear.gun,...gear.turrets.slice(1)])assert.ok(m.empty)
+  const p=restoreProfile()
+  p.run=newRun(0,41)
+  for(const game of [new Battle(),new ChapterBattle(p)]){
+    const h=game.player
+    assert.equal(h.shieldMax,0)
+    assert.equal(h.parts.filter(m=>m.type==='turret').length,1)
+    h.hp--
+    h.sinceHit=50
+    game.step(1/120,{fire:true,primary:true,ax:Math.sin(h.angle)*18,az:Math.cos(h.angle)*18})
+    assert.deepEqual(game.shots.map(s=>s.kind),['bullet'])
+    assert.equal(h.shield,0)
+    assert.equal(h.hp,h.max-1)
   }
-  assert.equal(cargo(fit).length,21)
-  assert.equal(cargo(fit,slot('gun')).length,10)
-  assert.equal(cargo(fit,slot('aft')).length,6)
 })
 
-test('slot and size constraints prevent incompatible or duplicate installations',()=>{
+test('slot, size and ownership checks prevent incompatible or duplicate installations',()=>{
   const fit=createFit(),before=structuredClone(fit)
-  assert.equal(install(fit,'port','gatling'),false)
-  assert.equal(install(fit,'aft',fit.installed.port),false)
-  assert.equal(install(fit,'shield','octa'),false)
-  assert.equal(install(fit,'missing','rail'),false)
-  assert.equal(install(fit,'repair','missing'),false)
+  for(const [key,id] of [['port','gatling'],['aft','bullet-0'],['shield','octa'],['missing','rail'],
+    ['repair','missing'],['gun','rail'],['port','bullet-0']])assert.equal(install(fit,key,id),false)
+  assert.equal(remove(fit,'port'),false)
+  assert.equal(remove(fit,'engine'),false)
   assert.deepEqual(fit,before)
   assert.equal(fits(slot('shield'),{type:'shield',size:'M'}),false)
   assert.equal(fits({...slot('gun'),size:'S'},itemFor(fit,'flak')),false)
   assert.equal(fits({...slot('gun'),size:'M'},itemFor(fit,'gatling')),true)
   assert.equal(fits(slot('gun'),{type:'gun',size:'XL'}),false)
+  fit.inventory['bullet-0']++
+  assert.ok(install(fit,'aft','bullet-0'))
+  assert.equal(install(fit,'starboard','bullet-0'),false)
+  assert.deepEqual(reload(fit),fit)
+  assert.ok(remove(fit,'port'))
+  assert.equal(carried(fit),1)
+  assert.deepEqual(reload(fit),fit)
 })
 
-test('all eleven course weapons can be mounted, one at a time, with cargo conserved',()=>{
-  const fit=createFit(),all=ids(fit)
-  const options=cargo(fit,slot('gun')).concat(itemFor(fit,fit.installed.gun))
+test('all eleven course weapons can be mounted one at a time, conserving every copy',()=>{
+  const fit=createFit()
+  for(const id of Object.keys(PRIMARY))fit.inventory[id]=1
+  const options=cargo(fit,slot('gun'))
   for(const item of options){
-    assert.equal(install(fit,'gun',item.id),true)
-    assert.deepEqual(resolveLoadout(fit).gun,item)
-    assert.deepEqual(ids(fit),all)
-    assert.equal(cargo(fit,slot('gun')).length,10)
+    assert.ok(install(fit,'gun',item.id))
+    assert.deepEqual(resolveLoadout(fit).gun,itemFor(fit,item.id))
+    assert.equal(carried(fit),10)
   }
   assert.equal(options.filter(g=>g.heavy).length,6)
   assert.equal(new Set(options.map(g=>g.kind)).size,11)
 })
 
-test('damage and fire rate can change independently, stay with each turret and survive save / restore',()=>{
-  const fit=createFit(),id=fit.installed.port,base=itemFor(fit,id)
-  assert.ok(tune(fit,id,'damageLevel',2))
-  const power=itemFor(fit,id)
-  assert.ok(power.damage>base.damage)
-  assert.equal(power.interval,base.interval)
-  assert.ok(tune(fit,id,'rateLevel',3))
-  const tuned=itemFor(fit,id)
-  assert.equal(tuned.damage,power.damage)
-  assert.ok(tuned.interval<base.interval)
-  assert.ok(install(fit,'port','missile-2'))
-  assert.equal(resolveLoadout(fit).turrets[0].level,1)
-  assert.deepEqual(cargo(fit).find(item=>item.id===id),tuned)
-  const restored=createFit(JSON.parse(JSON.stringify(fit)))
-  assert.ok(install(restored,'aft',id))
-  assert.deepEqual(resolveLoadout(restored).turrets[2],tuned)
-  assert.equal(defaultLoadout().turrets[0].level,1)
+test('loot always contains 3–7 pieces, allows repeats and gives level II about 20% of the time',()=>{
+  const fit=createFit(),random=encounterRandom(56,'drops'),kinds=new Set(),sizes=new Set()
+  let total=0,rare=0
+  for(let i=0;i<2000;i++){
+    const loot=chapterLoot(fit,random)
+    sizes.add(loot.length)
+    assert.ok(new Set(loot.map(m=>m.kind)).size>=2)
+    for(const m of loot){
+      assert.ok([1,2].includes(m.level))
+      assert.ok(SLOTS.some(s=>fits(s,m)))
+      kinds.add(m.kind)
+      rare+=Number(m.level===2)
+      total++
+    }
+  }
+  assert.equal(kinds.size,22)
+  assert.deepEqual([...sizes].sort(),[3,4,5,6,7])
+  assert.ok(Math.abs(rare/total-.2)<.015)
+  assert.equal(carried(fit),total)
+  assert.deepEqual(reload(fit),fit)
 })
 
-test('engine, shield and repair levels affect the actual stats exposed to battle',()=>{
-  const fit=createFit(),base=resolveLoadout(fit)
-  for(const key of ['shield','engine','repair'])assert.ok(tune(fit,fit.installed[key],'level',3))
-  const raised=resolveLoadout(fit)
-  assert.ok(raised.engine.thrust>base.engine.thrust)
-  assert.ok(raised.engine.speed>base.engine.speed)
-  assert.ok(raised.engine.handling>base.engine.handling)
-  assert.ok(raised.shield.regen>base.shield.regen)
-  assert.ok(raised.shield.capacity>base.shield.capacity)
-  assert.ok(raised.repair.regen>base.repair.regen)
-  const options=type=>CATALOG.filter(item=>item.type===type)
-  assert.deepEqual(options('engine').map(e=>e.nozzles),[2,4,8])
-  assert.equal(new Set(options('shield').map(e=>e.kind)).size,3)
-  assert.equal(new Set(options('turret').filter(t=>t.kind==='laser').map(t=>t.color)).size,3)
+test('only completed campaign runs pay loot, once per win, including repeat clears',()=>{
+  const p=restoreProfile()
+  for(const end of ['cleared','lost','won','won']){
+    const run=p.run=newRun(0,931)
+    if(end==='won')run.room=15
+    const b=new ChapterBattle(p)
+    b.end=end
+    const before=carried(p.fit)
+    settle(p,b)
+    assert.equal(settle(p,b),0)
+    assert.equal(carried(p.fit),before+(end==='won'?b.loot.length:0))
+    if(end!=='won')assert.equal(b.loot,undefined)
+    assert.deepEqual(restoreProfile(p).fit,p.fit)
+  }
+  const trial=new Battle()
+  trial.end='won'
+  const before=structuredClone(p.fit)
+  assert.equal(settle(p,trial),0)
+  assert.deepEqual(p.fit,before)
 })
 
-test('invalid saves cannot inject stats, duplicate items or bypass level limits',()=>{
+test('three identical copies advance exactly one level for all models, never past X',()=>{
+  const base=['bullet-0','laser-0','missile-0',...Object.keys(PRIMARY),'flux','aegis','prism','twin','quad','octa','field','nano']
+  for(const start of base){
+    let fit=createFit(),id=start
+    const type=itemFor(fit,id).type
+    const key=SLOTS.find(s=>s.type===type).key
+    fit.inventory[id]=3
+    if(fit.installed[key]!==id)assert.ok(install(fit,key,id))
+    for(let level=1;level<=10;level++){
+      const gear=itemFor(fit,id)
+      assert.equal(gear.level,level)
+      assert.ok(gear.name.endsWith(' '+LEVELS[level-1]))
+      assert.ok(fits(slot(key),gear))
+      fit.inventory[id]=3
+      if(level===10){
+        assert.equal(merge(fit,id,key),false)
+        assert.equal(fit.inventory[id],3)
+        break
+      }
+      assert.equal(merge(fit,id,key),true)
+      assert.equal(fit.inventory[id],undefined)
+      id=fit.installed[key]
+      assert.equal(fit.inventory[id],1)
+      fit=reload(fit)
+      const next=itemFor(fit,id)
+      assert.equal(next.kind,gear.kind)
+      assert.ok(itemPower(next)>itemPower(gear),id)
+      const stats={turret:['damage'],gun:['damageFactor'],shield:['capacity','regen'],engine:['thrust','speed','handling'],repair:['regen']}
+      for(const k of stats[type])assert.ok(next[k]>gear[k])
+      if(type==='turret')assert.ok(next.interval<gear.interval)
+    }
+  }
+})
+
+test('stock and socket merges spend exactly the indicated copies, preserving other gear',()=>{
   const fit=createFit()
-  fit.installed.port=fit.installed.aft
-  fit.upgrades.quad={level:99,speed:Infinity,name:'<injected>'}
-  fit.upgrades.gatling={level:3}
-  fit.upgrades['laser-0']={damageLevel:-2,rateLevel:2.5}
+  Object.assign(fit.inventory,{'laser-0':2,'laser-1':1,'missile-0':1,rail:4})
+  const before=structuredClone(fit)
+  assert.equal(merge(fit,'laser-0'),false)
+  assert.equal(merge(fit,'rail','port'),false)
+  assert.equal(merge(fit,'unknown'),false)
+  assert.deepEqual(fit,before)
+  assert.ok(merge(fit,'rail'))
+  assert.equal(fit.inventory.rail,1)
+  assert.equal(fit.inventory['rail-1'],1)
+  assert.equal(fit.installed.gun,null)
+  fit.inventory['laser-0']=5
+  for(const key of ['port','starboard','aft'])assert.ok(install(fit,key,'laser-0'))
+  assert.equal(merge(fit,'laser-0'),false)
+  assert.deepEqual(mergePlan(fit,'laser-0','aft').clear,[])
+  assert.ok(merge(fit,'laser-0','aft'))
+  assert.equal(fit.installed.aft,'laser-1')
+  assert.equal(fit.inventory['laser-1'],2)
+  assert.equal(fit.installed.port,fit.installed.starboard)
+  fit.inventory['laser-0']++
+  assert.deepEqual(mergePlan(fit,'laser-0','port').clear,[slot('starboard')])
+  assert.ok(merge(fit,'laser-0','port'))
+  assert.equal(fit.installed.port,'laser-1')
+  assert.equal(fit.installed.starboard,null)
+  assert.deepEqual(reload(fit),fit)
+})
+
+test('module ranks are shared across sockets, levels, future drops and saves only within a model',()=>{
+  const p=restoreProfile()
+  p.credits=1200
+  const fit=p.fit
+  Object.assign(fit.inventory,{'laser-0':4,'laser-1':1})
+  assert.ok(install(fit,'starboard','laser-0'))
+  assert.ok(install(fit,'aft','laser-1'))
+  const base=resolveLoadout(fit)
+  assert.ok(upgrade(p,'aft','damageLevel'))
+  assert.equal(quote(p,'starboard','damageLevel').price,300)
+  assert.ok(upgrade(p,'starboard','damageLevel'))
+  assert.ok(upgrade(p,'aft','rateLevel'))
+  assert.equal(upgrade(p,'aft','damageLevel'),false)
+  assert.equal(p.credits,600)
+  assert.ok(merge(fit,'laser-0','starboard'))
+  const restored=reload(fit),gear=resolveLoadout(restored)
+  assert.deepEqual(gear.turrets[0],base.turrets[0])
+  for(const laser of [...gear.turrets.slice(1),itemFor(restored,'laser-9'),...cargo(restored)]){
+    assert.equal(laser.damageLevel,3)
+    assert.equal(laser.rateLevel,2)
+    assert.ok(laser.damage>base.turrets[1].damage)
+    assert.ok(laser.interval<base.turrets[1].interval)
+  }
+  assert.equal(itemFor(createFit(),'laser-1').damageLevel,1)
+})
+
+test('a merged course weapon stacks its module and run bonuses in combat',()=>{
+  const p=restoreProfile()
+  p.fit.inventory.gatling=3
+  assert.ok(install(p.fit,'gun','gatling'))
+  assert.ok(upgrade(p,'gun','damageLevel'))
+  assert.ok(merge(p.fit,'gatling','gun'))
+  p.run={...newRun(0),picks:['doubleDamage']}
+  const b=new ChapterBattle(p)
+  b.step(1/120,{primary:true})
+  const damage=b.shots.find(s=>s.course).damage
+  assert.ok(Math.abs(damage-PRIMARY.gatling.damage*1.16*1.12*2)<.01)
+})
+
+test('new offers exclude course weapon perks without a gun and survive refitting',()=>{
+  const p=restoreProfile()
+  for(let seed=0;seed<80;seed++){
+    const r=p.run=newRun(0,seed)
+    p.fit.installed.gun=null
+    settle(p,{run:r,room:1,end:'cleared',kills:2,player:{x:0,z:0,angle:0,hp:1,max:1}})
+    const hand=offer(r)
+    assert.equal(hand.length,3)
+    assert.ok(hand.every(id=>!['twin','multi','heavy','cryo','focus','fan','wings'].includes(id)))
+    p.fit.inventory.gatling=1
+    assert.ok(install(p.fit,'gun','gatling'))
+    assert.deepEqual(offer(restoreProfile(p).run),hand)
+  }
+})
+
+test('old profiles retain fitted gear and paid spares, taking the best module ranks per model',()=>{
+  const installed={port:'laser-0',starboard:'laser-1',aft:'missile-0',gun:'gatling',shield:'flux',engine:'quad',repair:'nano'}
+  assert.deepEqual(restoreProfile({fit:{installed,upgrades:{}}}).fit,createFit())
+  const fit=restoreProfile({kills:10,fit:{installed,upgrades:{
+    'laser-0':{damageLevel:2,rateLevel:3},'laser-1':{damageLevel:3},'laser-2':{rateLevel:2},quad:{level:2}
+  }}}).fit
+  assert.deepEqual(fit.installed,installed)
+  assert.deepEqual(fit.upgrades.laser,{damageLevel:3,rateLevel:3})
+  assert.equal(itemFor(fit,'quad').moduleLevel,2)
+  assert.deepEqual(cargo(fit).map(m=>m.id),['laser-2'])
+  assert.deepEqual(reload(fit),fit)
+})
+
+test('invalid saves cannot inject stats, duplicate mounts or bypass level limits',()=>{
+  const fit=createFit()
+  fit.installed.starboard=fit.installed.port
+  fit.installed.shield='rail'
+  Object.assign(fit.inventory,{'laser-10':1,'laser-01':1,unknown:5,rail:-1,prism:1.5,flux:'1',twin:0})
+  fit.upgrades.quad={moduleLevel:99,speed:Infinity,name:'<injected>'}
+  fit.upgrades.bullet={damageLevel:-2,rateLevel:2.5}
   assert.deepEqual(createFit(fit),createFit())
   assert.deepEqual(createFit({installed:{gun:'beam'}}),createFit())
-  for(const value of [0,4,-1,2.4,'2',null,NaN])assert.equal(tune(fit,'quad','level',value),false)
-  assert.equal(tune(fit,'laser-0','level',3),false)
-  assert.equal(tune(fit,'gatling','rateLevel',3),false)
+  for(const value of [0,4,-1,2.4,'2',null,NaN])assert.equal(tune(fit,'quad','moduleLevel',value),false)
+  assert.equal(tune(fit,'bullet-0','level',3),false)
   assert.equal(tune(fit,'missing','damageLevel',3),false)
+  const loaded=fullFit()
+  for(const key of ['engine','repair','shield']){
+    const id=loaded.installed[key]
+    assert.ok(tune(loaded,id,'moduleLevel',3))
+    assert.equal(itemFor(loaded,id).level,1)
+    assert.equal(itemFor(loaded,id).moduleLevel,3)
+  }
 })

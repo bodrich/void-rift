@@ -46,9 +46,10 @@ export const stoneLight=lightShader+`
     return color;
   }
 `
-export function rockMaterial(map){
+export function rockMaterial(map,scars){
   return new T.ShaderMaterial({
-    uniforms:{...lighting,...driveLamp,localLights:rayState.localLights,lightTint:rayState.lightTint,field:{value:map}},
+    uniforms:{...lighting,...driveLamp,...scars,localLights:rayState.localLights,lightTint:rayState.lightTint,field:{value:map}},
+    defines:{PIT_LIMIT:scars.pits.value.length},
     vertexShader:`
       varying vec3 p,w,N;
       void main(){
@@ -61,6 +62,9 @@ export function rockMaterial(map){
       varying vec3 p,w,N;
       uniform vec4 localLights[8];
       uniform vec3 lightTint[8];
+      uniform int pitCount;
+      uniform vec4 pits[PIT_LIMIT];
+      uniform vec2 wear[PIT_LIMIT];
       void main(){
         vec3 d=normalize(N);
         float ridge=fbm(p*5.);
@@ -68,6 +72,23 @@ export function rockMaterial(map){
         float mineral=1.-smoothstep(.0,.058,fissure);
         float grit=noise(p*42.+ridge*4.);
         float h=ridge*.187+grit*.024-.046*mineral;
+        // Cut the depression into the same height field used for lighting.
+        // The fracture follows the existing mineral seams across facets.
+        float bowl=0.,lip=0.,molten=0.;
+        for(int i=0;i<pitCount;i++){
+          vec3 offset=w-pits[i].xyz;
+          float radius=pits[i].w;
+          if(dot(offset,offset)>radius*radius*2.25)continue;
+          float split=noise(p*13.+ridge);
+          float r=length(offset)/radius+(grit-.5)*.23+(split-.5)*.46+(ridge-.5)*.45;
+          float crater=1.-smoothstep(.09,.82,r);
+          float wall=(1.-smoothstep(.02,.24,abs(r-.67)))*smoothstep(.16,.78,split);
+          float crack=mineral*(1.-smoothstep(.45,1.29,r));
+          bowl=max(bowl,(crater+.24*crack)*wear[i].x);
+          lip=max(lip,wall*wear[i].x);
+          molten=max(molten,(wall*.38+crack*.91+crater*(.19+grit*.67))*wear[i].y);
+        }
+        h+=lip*.042-bowl*.13;
         vec3 pt=w+h*d;
         vec3 n=normalize(cross(dFdx(pt),dFdy(pt))+.00005*d);
         float veins=smoothstep(.51,.74,ridge)*mineral;
@@ -85,6 +106,9 @@ export function rockMaterial(map){
           float lit=smoothstep(-.13,.17,dot(d,delta));
           col+=tint*(.02+.89*main)*lit*level*(.41+ridge)/(1.+1.71*r2);
         }
+        col*=1.-.81*bowl;
+        col+=vec3(.113,.128,.154)*lip*(.24+grit);
+        col+=vec3(1.41,.24,.032)*molten+vec3(.41,.71,.38)*molten*molten;
         float fog=smoothstep(43.,117.,distance(cameraPosition,w));
         gl_FragColor=vec4(mix(col,voidLight(),fog*.78),1.);
       }`

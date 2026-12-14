@@ -64,7 +64,7 @@ function stream(){
   return mesh
 }
 export class Streams extends T.Group{
-  update(beams=[],time=0){
+  update(beams=[],time=0,marks=[]){
     while(this.children.length<beams.length)this.add(stream())
     this.children.forEach((mesh,i)=>{
       const shot=beams[i]
@@ -72,12 +72,15 @@ export class Streams extends T.Group{
       if(!shot)return
       const {kind}=shot,u=mesh.material.uniforms
       mesh.position.set(shot.x,shot.height,shot.z)
-      u.endpoint.value.set(shot.endX,shot.endHeight,shot.endZ)
+      const contact=shot.surface==='rock'&&marks.findLast(m=>m.source===shot.source&&m.rockId===shot.rockId)
+      if(contact)u.endpoint.value.copy(contact.point)
+      else u.endpoint.value.set(shot.endX,shot.endHeight,shot.endZ)
       u.span.value=u.endpoint.value.distanceTo(mesh.position)
       u.tint.value.setHex(shot.color)
       u.mode.value=kind==='cutter'?2:kind==='rail'?1:0
       u.level.value=shot.power
       u.width.value=kind==='cutter'?2.44:kind==='rail'?1.69:.97
+      u.width.value*=shot.widthFactor??1
       u.openEnd.value=Number(shot.surface==='free'||shot.surface==='barrier')
       u.power.value=beamPower(shot,time)
       if(shot.released!==undefined)u.width.value*=.27+.73*u.power.value

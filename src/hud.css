@@ -4,6 +4,7 @@
 @font-face{font-family:"Rift Digits";src:url(./rift-digits.woff2) format("woff2");font-display:swap;unicode-range:U+0030-0039}
 
 .flying{cursor:none}
+.flying.approach{cursor:auto}
 .flying #flight{mask:none}
 .flying #shade,.cinematic #instruments{display:none}
 .flying:has(#panel[open]){cursor:auto}

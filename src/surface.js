@@ -45,69 +45,66 @@ export function noiseFor(id,event){
   return ()=>((seed=Math.imul(seed,1664525)+1013904223)>>>0)/4294967296
 }
 
-// A single instanced batch holds the short-lived facet cuts and their cooling
-// edges. Centres follow local coordinates. Ejected particles do not.
+// Only the first instant of the impact blooms. The core moves with the
+// contact and the oblique glints follow the projected direction of the cut.
 const limit=128
-export class Scoring extends T.Mesh{
+export class ContactFlashes extends T.Mesh{
   constructor(){
     const base=new T.PlaneGeometry(2,2),geo=new T.InstancedBufferGeometry()
     geo.setIndex(base.index)
     geo.setAttribute('position',base.attributes.position)
-    for(const name of ['anchor','along','across','tint']){
+    for(const name of ['anchor','along','tint']){
       geo.setAttribute(name,new T.InstancedBufferAttribute(new Float32Array(limit*4),4).setUsage(T.DynamicDrawUsage))
     }
     geo.instanceCount=0
     super(geo,new T.ShaderMaterial({
-      transparent:true,blending:T.AdditiveBlending,depthWrite:false,side:T.DoubleSide,forceSinglePass:true,
+      transparent:true,blending:T.AdditiveBlending,depthWrite:false,
       vertexShader:`
-        attribute vec4 anchor,along,across,tint;
+        attribute vec4 anchor,along,tint;
         varying vec2 coord;
-        varying vec3 edge;
-        varying float age,peak,metal,power;
+        varying vec3 hue;
+        varying float phase,power;
         void main(){
-          edge=tint.xyz;
-          power=tint.w;
           coord=position.xy;
-          age=anchor.w;
-          peak=along.w;
-          metal=across.w;
-          vec3 p=anchor.xyz+along.xyz*coord.x+across.xyz*coord.y;
-          gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
+          hue=tint.rgb;
+          power=tint.w;
+          phase=anchor.w;
+          vec4 p=modelViewMatrix*vec4(anchor.xyz,1.);
+          vec2 dir=normalize((mat3(modelViewMatrix)*along.xyz).xy+vec2(1e-5));
+          float scale=max(.43*along.w,-p.z*.016);
+          p.xy+=mat2(dir,vec2(-dir.y,dir.x))*coord*scale*(.8+.42*phase);
+          gl_Position=projectionMatrix*p;
         }`,
       fragmentShader:`
         varying vec2 coord;
-        varying vec3 edge;
-        varying float age,peak,metal,power;
+        varying vec3 hue;
+        varying float phase,power;
         void main(){
-          float x=coord.x;
-          float seam=abs(coord.y+.12*sin(11.*x)+.07*sin(23.*x+1.2));
-          float width=clamp(fwidth(coord.y),.06,.42);
-          float span=1.-smoothstep(.72,1.,abs(x)+.72*smoothstep(.09,.48,age));
-          float glow=exp(-seam*3.3);
-          float cut=exp(-seam/max(.115,width*.58));
-          float cool=(1.-smoothstep(.09,.48,age));
-          float glint=exp(-abs(x+1.-age*19.)*5.)*metal;
-          vec3 white=mix(vec3(1.91,2.07,2.33),vec3(2.35,1.47,1.82),metal);
-          vec3 heat=vec3(1.,.235,.048)*cut*(.56+.44*metal)*cool;
-          vec3 light=peak*(white*cut+edge*glow)+glint*cut*vec3(1.3,.4,.52)+heat;
-          gl_FragColor=vec4(light*span*power,1.);
+          vec2 p=coord;
+          float r=length(p);
+          float a=atan(p.y,p.x+.00001);
+          float rays=pow(max(0.,cos(9.*a+1.3*sin(a*5.))),14.);
+          float lip=exp(-abs(p.y+.027*sin(16.*p.x))*43.-abs(p.x)*4.);
+          float halo=exp(-r*r*11.);
+          float core=exp(-r*r*72.);
+          vec3 arc=mix(vec3(.16,.57,1.86),hue,.19);
+          vec3 light=vec3(2.85,3.4,4.2)*core+arc*(halo*.88+rays*exp(-r*5.)*1.31+lip);
+          gl_FragColor=vec4(light*power*(1.-smoothstep(.06,1.,phase))*(1.-smoothstep(.65,1.,r)),1.);
         }`
     }))
     this.frustumCulled=this.visible=false
     this.renderOrder=2
   }
   begin(){this.geometry.instanceCount=0}
-  write(p,n,axis,width,age,peak,metal,tint,power){
-    if(this.geometry.instanceCount===limit||age<0||age>=.48)return
+  write(p,n,axis,scale,age,tint,power){
+    if(this.geometry.instanceCount===limit)return
     const i=this.geometry.instanceCount++,a=this.geometry.attributes
-    const cross=new T.Vector3().crossVectors(n,axis).multiplyScalar(metal?.084:.119)
-    a.anchor.setXYZW(i,p.x+n.x*.016,p.y+n.y*.016,p.z+n.z*.016,age)
-    a.along.setXYZW(i,axis.x*width,axis.y*width,axis.z*width,peak)
-    a.across.setXYZW(i,cross.x,cross.y,cross.z,Number(metal))
+    a.anchor.setXYZW(i,p.x+n.x*.04,p.y+n.y*.04,p.z+n.z*.04,age/.082)
+    a.along.setXYZW(i,axis.x,axis.y,axis.z,scale)
     a.tint.setXYZW(i,...tint,power)
   }
   finish(){
     this.visible=this.geometry.instanceCount>0
-    if(this.visible)for(const key of ['anchor','along','across','tint'])this.geometry.attributes[key].needsUpdate=true
+    if(this.visible)for(const key of ['anchor','along','tint'])this.geometry.attributes[key].needsUpdate=true
   }
 }
