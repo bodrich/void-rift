@@ -21,6 +21,7 @@ import {shipSpec} from './fleet.js'
 import {rcsLayout,rcsAxis} from './systems.js'
 import {pickHull} from './targeting.js'
 import {CHAPTERS} from './chapters.js'
+import {defaults} from './profile.js'
 import {lighting} from './lighting.js'
 import atlas from './orbit.png'
 import solveig from './skies/solveig.webp'
@@ -28,7 +29,7 @@ import cinnabar from './skies/cinnabar.webp'
 
 const skyArt={atlas,solveig,cinnabar}
 
-const rad = Math.PI/180
+const rad = Math.PI/180,menuDistance=100
 function glowTexture(){
   const c = document.createElement('canvas')
   c.width=c.height=128
@@ -134,8 +135,12 @@ export class View {
   backdrop=titleDocks(this.glow)
   fire=new Ordnance(this.glow)
   bg=document.querySelector('#space')
-  constructor(){
-    this.motionPreference.addEventListener('change',event=>{this.reducedMotion=event.matches})
+  constructor(options=defaults){
+    this.setGraphics(options)
+    this.motionPreference.addEventListener('change',event=>{
+      this.reducedMotion=event.matches
+      this.setGraphics(options)
+    })
     this.skies=CHAPTERS.map(({system})=>{
       const sky=new Image()
       sky.alt=''
@@ -154,6 +159,12 @@ export class View {
     this.fire.camera=this.camera
     this.fire.shipFor=body=>body.kind==='player'?this.hero:this.enemies.get(body)
     this.resize()
+  }
+  setGraphics(options){
+    rayState.tracing.value=options.tracing
+    this.optics.setEffects(options,this.reducedMotion)
+    // The menu's planet is an image behind the 3D docks.
+    this.bg.style.filter=options.blur?`blur(${options.blur*.05}px)`:''
   }
   warmCombat(lights){
     // Some drivers defer specialisation until the first actual draw. Run a
@@ -227,7 +238,7 @@ export class View {
     c.bottom=-c.top
     c.left=-c.right
     c.updateProjectionMatrix()
-    c.position.set(x,100*this.foreshorten,100*Math.cos(angle*rad)+z)
+    c.position.set(x,menuDistance*this.foreshorten,menuDistance*Math.cos(angle*rad)+z)
     c.lookAt(x,0,z)
   }
   clearBattle(){
@@ -519,6 +530,9 @@ export class View {
     this.passingLight.update(this,game,rayState)
     this.warp.update(game,this,rayState)
     this.optics.update(this,p,game.time+game.resultTime)
+    this.renderBattle(game)
+  }
+  renderBattle(game){
     this.optics.render(this.scene,this.camera,!game.free&&!document.body.classList.contains('cinematic'))
   }
   previewSky(position){
@@ -536,7 +550,7 @@ export class View {
       if(sky.dataset.system==='cinnabar')light.y=weight
     })
   }
-  menu(t,cursor,loadout,hangar,position=0,compact=null){
+  menu(t,cursor,loadout,hangar,position=0,layout=null){
     this.previewSky(position)
     this.equip(loadout)
     this.inspect()
@@ -544,7 +558,7 @@ export class View {
     const p=this.pointer
     p.x+=(cursor.x/w-.5-p.x)*.045
     p.y+=(cursor.y/h-.5-p.y)*.045
-    const frame=compact?compact.scale*(hangar?1250:960):Math.min(w,h*16/9)
+    const frame=layout?.frame??Math.min(w,h*16/9)
     const px=frame*(hangar?.zoom??1)*(hangar?.size??.0435)
     const elevation=hangar?40:23+p.y*2
     this.setup(px,elevation)
@@ -553,20 +567,23 @@ export class View {
     const [a,b]=this.backdrop.children
     a.position.set(.35*w/px,-.035*h/px,-36)
     b.position.set(-.39*w/px,-.321*h/px,-28)
-    const axis=hangar||compact?0:-.161
-    const offset=compact?compact.y-h/2:(hangar?-.105:-.077)*frame*9/16
-    hero.position.set(axis*frame/px,0,(offset/px+.065*Math.sin(t*.81))/this.foreshorten)
+    const x=layout?layout.x-w/2:hangar?0:-.161*frame
+    const offset=layout?layout.y-h/2:(hangar?-.105:-.077)*frame*9/16
+    hero.position.set(x/px,0,(offset/px+.065*Math.sin(t*.81))/this.foreshorten)
     hero.scale.setScalar(1)
     hero.rotation.set(.123,hangar?hangar.rotation-1.05:-.863+Math.sin(t*.27)*.021+p.x*.042,.021+.009*Math.cos(t),'YXZ')
     jets(hero,hangar?.28:.72,t)
     engineLights(hero,this.glow)
     this.ring.visible=!!hangar
     this.ring.rotation.x=-elevation*rad
-    this.ring.position.set(axis*frame/px,(compact?offset:-.086*frame*9/16)/px-9*this.foreshorten,-9*Math.cos(elevation*rad))
+    this.ring.position.set(x/px,(layout?offset:-.086*frame*9/16)/px-9*this.foreshorten,-9*Math.cos(elevation*rad))
     this.ring.scale.setScalar((hangar?.195:.234)*frame/px)
     this.dust.material.uniforms.clock.value=t
     this.dust.position.set(-p.x*1.85,0,p.y)
     this.bg.style.transform='translate('+(-p.x*12)+'px,'+(-p.y*12)+'px) scale(1.022)'
+    // Vertical placement in the orthographic menu moves the hull along Z.
+    // Keep it in focus even when the controls sit below the preview.
+    this.optics.focus.value=menuDistance-hero.position.z*Math.cos(elevation*rad)
     this.optics.render(this.scene,this.menuCamera)
   }
 }

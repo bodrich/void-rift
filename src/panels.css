@@ -141,14 +141,70 @@
 .detail:disabled{opacity:.62}
 .stat{min-height:2.35em;display:flex;align-items:center;justify-content:space-between;gap:1em;color:#c5d6ef;border-bottom:1px solid #4c689b6e;padding:.37em 0}
 .stat b{font:500 1em var(--mono);color:white;text-align:right}
-.stat input{accent-color:var(--cyan);width:36%;cursor:pointer;margin:0 0 0 auto}
-#panel[data-page=settings] label{min-height:3.15em;gap:.65em;cursor:pointer}
+.stat input{accent-color:var(--cyan);cursor:pointer;margin:0 0 0 auto}
 .stat input[type=checkbox]{appearance:none;display:grid;align-items:center;width:2.8em;height:1.5em;
   font:inherit;border:1px solid #7b93b8;background:#243857;border-radius:1em;padding:0 .2em}
 .stat input[type=checkbox]::after{content:'';display:block;width:1em;height:1em;border-radius:50%;background:#eef5ff}
 .stat input[type=checkbox]:checked{background:var(--cyan);border-color:var(--cyan)}
 .stat input[type=checkbox]:checked::after{justify-self:end;background:var(--ink)}
-.volume{font:500 .88em var(--mono);color:white;min-width:4ch;text-align:end}
+.setting-value{font:500 .88em var(--mono);color:white;min-width:4ch;text-align:end}
+
+/* Leave the scene unobscured beside the controls, including on pause. */
+body:has(#panel[open][data-page=settings]) :is(#frame,#combat){visibility:hidden}
+body.flying:has(#panel[open][data-page=settings]) #universe{translate:max(-23.5vw,-280px) 0}
+#panel[data-page=settings]{
+  width:min(560px,47vw);max-height:94vh;margin:clamp(3vh,50vh - 20.6em,14vh) 3vw auto auto;
+  padding:clamp(16px,3.5vh,34px) clamp(18px,2.5vw,38px);font-size:clamp(14px,min(1.52vw,2.09vh),18px);
+  background:linear-gradient(128deg,#0f2140,#080f24 58%,#0a142d);border-color:#82bbe764;border-top-color:var(--cyan)
+}
+#panel[data-page=settings]::backdrop{backdrop-filter:none;background:linear-gradient(90deg,transparent 35%,#02071b55 58%,#02071b 94%)}
+#panel[data-page=settings] h2{margin:.17em 0 .52em}
+.settings-tabs,.presets{display:flex}
+.settings-tabs{border-bottom:1px solid var(--line)}
+.settings-tabs button{display:flex;align-items:center;gap:.52em;justify-content:center;flex:1;
+  font-weight:600;color:#b8c8e3;min-height:2.7em}
+.settings-tabs .i{height:1.25em;width:1.25em}
+.settings-tabs button[aria-pressed=true]{color:var(--cyan);background:linear-gradient(transparent,#26ceff1c);box-shadow:inset 0 -2px var(--cyan)}
+.settings-tabs button:hover{color:white}
+.presets{margin:1.25em 0 .65em;gap:.38em;font-size:.89em}
+.presets button{flex:auto;min-height:2.45em;padding:.32em;color:#d8e7ff;font-weight:500;border:1px solid #587aa969;background:#152749}
+.presets button:hover{background:#213d61}
+.presets button[aria-pressed=true]{color:var(--ink);background:var(--cyan);border-color:var(--cyan)}
+#panel[data-page=settings] label{min-height:2.9em;gap:.62em;cursor:pointer;font-size:.97em}
+#panel[data-page=settings] label:is(:hover,:focus-within){color:white}
+#panel[data-page=settings] label:is(:hover,:focus-within) .setting-value{color:var(--cyan)}
+#panel[data-page=settings] input:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}
+.stat input[type=range]{
+  appearance:none;font:inherit;flex:0 0 35%;width:35%;min-width:0;height:1.5em;
+  background:linear-gradient(90deg,var(--cyan) var(--level),#344967 var(--level)) 50%/100% 4px no-repeat
+}
+.stat input[type=range]::-webkit-slider-thumb{
+  appearance:none;background:var(--cyan);border-radius:50%;width:.88em;height:.88em;box-shadow:0 0 .65em #37d4ff66
+}
+.stat input[type=range]::-moz-range-thumb{
+  background:var(--cyan);border:0;border-radius:50%;width:.88em;height:.88em;box-shadow:0 0 .65em #37d4ff66
+}
+.camera-options{margin-top:.56em}
+.camera-options label:last-child,#audio label:last-child{border:0}
+.motion-note{font-size:.83em;display:none}
+@media(prefers-reduced-motion:reduce){.motion-note{display:block}}
+@media(max-width:980px){
+  #panel[data-page=settings]{width:max(47vw,390px);margin-right:2vw;padding:16px 20px}
+  #panel[data-page=settings] label{gap:.5em;min-height:2.75em}
+  .stat input[type=range]{flex-basis:32%}
+}
+@media(max-height:650px){
+  #panel[data-page=settings]{padding-block:12px}
+  #panel[data-page=settings] label{min-height:2.48em}
+  #panel[data-page=settings] h2{font-size:1.5em;margin:.08em 0 .32em}
+  .presets{margin:.85em 0 .45em}
+}
+@media(max-width:870px) and (orientation:portrait),(max-width:660px){
+  #panel[data-page=settings]{margin:auto auto 0;width:100%;max-width:100%;height:63vh;max-height:63vh;padding:16px max(16px,4vw)}
+  #panel[data-page=settings]::backdrop{background:linear-gradient(transparent 29%,#02071b 40%)}
+  body.flying:has(#panel[open][data-page=settings]) #universe{translate:0 -31.5vh}
+  .presets{gap:.27em;font-size:.84em}
+}
 #panel[data-page=controls]{width:min(46em,94vw)}
 .bindings{display:grid;grid-template-columns:1fr 1fr;gap:1.25em 2.25em;margin-bottom:1.4em}
 .bindings section:first-child{grid-row:span 2}

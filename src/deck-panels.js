@@ -15,7 +15,8 @@ export function patch(b,strip,start,end,offset=0,width=1){
     const j=Math.min(rows.length-1,Math.max(1,rows.findLastIndex(q=>q[0]<z)+1))
     const a=rows[j-1],c=rows[j],t=(z-a[0])/(c[0]-a[0])
     const x=a[4]+(c[4]-a[4])*t,w=a[1]+(c[1]-a[1])*t
-    return [x+w*(offset+width*u),a[3]+(c[3]-a[3])*t+h,z]
+    const rise=typeof h==='function'?h(v):h
+    return [x+w*(offset+width*u),a[3]+(c[3]-a[3])*t+rise,z]
   }
   function loft(path,m,bevel=.32){
     const stations=[]
@@ -61,10 +62,14 @@ const digits=[
   [[1,0],[4,0],[5,1],[5,6],[4,7],[1,7],[0,6],[0,1],[1,0]],
   [[.6,1.5],[2.9,0],[2.9,7]],
   [[0,1],[1,0],[4,0],[5,1],[5,2.8],[0,6.5],[0,7],[5,7]],
-  [[0,0],[4,0],[5,1],[5,2.5],[4,3.5],[2,3.5],[4,3.5],[5,4.5],[5,6],[4,7],[0,7]],
-  [[3,0],[0,4.4],[5.7,4.4],[4.3,4.4],[4.3,0],[4.3,7]],
+  [[0,0],[4,0],[5,1],[5,2.5],[4,3.5],[5,4.5],[5,6],[4,7],[0,7],null,[2,3.5],[4,3.5]],
+  [[3,0],[0,4.4],[5.7,4.4],null,[4.3,0],[4.3,7]],
   [[5,0],[0,0],[0,3.4],[4,3.4],[5,4.4],[5,6],[4,7],[0,7]],
-  [[4.8,0],[1,0],[0,1],[0,6],[1,7],[4,7],[5,6],[5,4.3],[4,3.3],[0,3.3]]
+  [[4.8,0],[1,0],[0,1],[0,6],[1,7],[4,7],[5,6],[5,4.3],[4,3.3],[0,3.3]],
+  [[0,0],[5,0],[5,1],[1.2,7]],
+  [[1,0],[4,0],[5,1],[5,2.5],[4,3.5],[1,3.5],[0,2.5],[0,1],[1,0],
+    null,[1,3.5],[0,4.5],[0,6],[1,7],[4,7],[5,6],[5,4.5],[4,3.5]],
+  [[5,3.6],[1,3.6],[0,2.6],[0,1],[1,0],[4,0],[5,1],[5,6],[4,7],[.2,7]]
 ]
 export function stencil(zone,id,level,material=ink,width=1){
   const code=String(Number(id.slice(2))).padStart(2,'0')
@@ -79,6 +84,7 @@ export function stencil(zone,id,level,material=ink,width=1){
   for(let i=0;i<2;i++){
     const points=digits[code[i]]
     for(let j=1;j<points.length;j++){
+      if(!points[j-1]||!points[j])continue
       const [x,y]=points[j-1],[a,c]=points[j]
       const mag=.53/Math.hypot(a-x,c-y)
       const u=(a-x)*mag,v=(c-y)*mag

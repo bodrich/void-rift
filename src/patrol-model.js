@@ -33,25 +33,47 @@ function beacon(mesh){
 const gunPart=kind=>patrolPart('bow/'+kind,bowBarrel,kind)
 const cargo=()=>patrolPart('crates',transportCrates)
 
-// Keep the pierced lights in the metalwork. Only the halo is a sprite.
-// Each position is relative to the ship, including in the rotating viewer.
+// Lens centres are part of the metalwork. Expand the soft halos in view
+// space so that they all face the camera and cost one draw per ship.
+const lens=new T.PlaneGeometry(1,1)
+function halos(map){
+  return new T.ShaderMaterial({
+    uniforms:{glow:{value:map}},depthWrite:false,blending:T.AdditiveBlending,transparent:true,
+    vertexShader:`
+      varying vec3 tint;
+      varying vec2 coord;
+      void main(){
+        vec4 center=modelViewMatrix*instanceMatrix[3];
+        center.xy+=position.xy*instanceMatrix[0].x*length(modelViewMatrix[0].xyz);
+        gl_Position=projectionMatrix*center;
+        tint=instanceColor;
+        coord=uv;
+      }`,
+    fragmentShader:`
+      uniform sampler2D glow;
+      varying vec3 tint;
+      varying vec2 coord;
+      void main(){gl_FragColor=texture2D(glow,coord)*vec4(tint,.72);}`
+  })
+}
 function runningLights(mesh,pool,model){
-  const sample=pool.lamps[0]
-  if(!sample)return
-  for(const [i,{x,y,z,size,color}] of model.lamps.entries()){
-    const key='navigation/'+i
-    if(!pool.parts.has(key)){
-      const flare=new T.Sprite(sample.material.clone())
-      flare.material.opacity=.72
-      pool.parts.set(key,flare)
-    }
-    const flare=pool.parts.get(key)
-    flare.material.color.setHex(color)
-    flare.position.set(x,y+size*.27,z)
-    flare.scale.setScalar(size*7)
-    pool.extra.push(flare)
-    mesh.userData.running.push(flare)
+  const n=model.lamps.length
+  if(!n||!pool.lamps.length)return
+  if(!pool.lights||pool.lights.instanceMatrix.count<n){
+    const material=pool.lights?.material??halos(pool.lamps[0].material.map)
+    pool.lights?.dispose()
+    pool.lights=new T.InstancedMesh(lens,material,n)
   }
+  const {lights}=pool,matrix=new T.Matrix4(),tint=new T.Color()
+  lights.count=n
+  model.lamps.forEach(({x,y,z,size,color},i)=>{
+    lights.setMatrixAt(i,matrix.makeScale(size*7,size*7,1).setPosition(x,y+size*.27,z))
+    lights.setColorAt(i,tint.setHex(color))
+  })
+  lights.instanceMatrix.needsUpdate=lights.instanceColor.needsUpdate=true
+  lights.computeBoundingSphere()
+  pool.extra.push(lights)
+  mesh.userData.running.push(lights)
 }
 function insignia(b,key){
   const white=[0xd6f4ff,1],gold=[0xffb250,1],steel=[0x617585,3]

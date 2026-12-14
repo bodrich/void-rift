@@ -95,17 +95,35 @@ export function towingYoke(b,short=false,rescue=false,detail=false){
   }
 }
 const craft=new Map()
+// Station shuttle. The pilot sits ahead of the pressure hatch. The short
+// folded fins stay inside the service corridor between the moving rings.
+function shuttle(b){
+  b.cabin(0,0,.13,.294)
+  b.box(0,-.047,-.08,.58,.173,.51,steel)
+  b.box(0,-.12,-.037,.348,.101,.607,dark)
+  b.box(0,.064,-.197,.292,.147,.306,snow)
+  b.cylinder(0,.142,-.202,.116,.039,.116,steel)
+  b.cylinder(0,.168,-.202,.089,.019,.089,dark)
+  b.cylinder(0,.177,-.202,.063,.021,.063,amber)
+  for(const s of [-1,1]){
+    b.engine(s*.217,0,-.472,.105,true)
+    b.box(s*.235,.064,-.125,.116,.12,.39,snow)
+    b.box(s*.234,.128,-.154,.092,.018,.263,amber)
+    b.beam([s*.261,.086,-.006],[s*.314,.214,-.342],.053,steel)
+    b.beam([s*.314,.214,-.342],[s*.289,.048,-.284],.064,snow)
+    b.box(s*.314,.234,-.323,.036,.02,.072,s===1?ice:0xff4626,1.58)
+    b.beam([s*.313,.014,-.178],[s*.198,-.062,.284],.076,snow)
+    b.beam([s*.311,.043,-.204],[s*.248,.011,.139],.022,amber)
+    for(let i=0;i<4;i++)b.box(s*.298,-.034,-.247+i*.067,.027,.098,.034,dark)
+    b.beam([s*.146,.137,.159],[s*.18,.036,.395],.023,steel)
+    b.box(s*.097,-.061,.432,.072,.034,.024,ice,1.73)
+  }
+}
 export function serviceCraft(kind){
   if(!craft.has(kind)){
     const b=new Craft()
-    if(kind==='shuttle'){
-      b.cabin(0,0,.13,.294)
-      b.box(0,-.047,-.08,.58,.173,.51,steel)
-      for(const s of [-1,1]){
-        b.engine(s*.217,0,-.472,.105)
-        b.box(s*.256,.097,-.125,.08,.042,.39,amber)
-      }
-    }else towingYoke(b,true,kind==='rescue')
+    if(kind==='shuttle')shuttle(b)
+    else towingYoke(b,true,kind==='rescue')
     const geo=b.finish()
     geo.computeBoundingBox()
     const size=1/(geo.boundingBox.max.z-geo.boundingBox.min.z)

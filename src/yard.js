@@ -1,19 +1,48 @@
 import * as T from 'three'
-import {Fabricator} from './fabricator.js'
-import {Structure} from './port-architecture.js'
+import {Dock,dish} from './dock-works.js'
 import {surfaceMap} from './finish.js'
 import {lighting,lightShader} from './lighting.js'
 
 const iron=0x202d3e,frame=0x405164,armour=0x607489,porcelain=0xb0b7b1
 const brass=0xb37b43,black=0x0e1825
 const warm=[0xffb650,1],cold=[0x37caff,1],runway=[0x02bbef,2]
+const oxide=0xcf642f,glaze=0x153959
+
+// The carriage rides inside a pair of box girders. Leave the triangular
+// webs open, including the gap below the suspended spreader.
+function crane(g,x,h,z,s){
+  const tip=s*5.54
+  g.box(z,h*.35,.416,h*1.28,.931,brass,x,.064)
+  g.box(z,1.03,.76,1.14,1.22,iron,x,.118)
+  g.box(z,1.61,.69,.177,1.11,oxide,x)
+  g.box(z,h-.126,.93,.52,1.16,armour,x,.096)
+  g.box(z+s*.59,h,.86,.697,.84,iron,x,.127)
+  g.box(z+s*1.02,h,.64,.141,.091,warm,x)
+  g.box(tip,h-.16,.76,.78,.63,armour,x,.082)
+  g.box(tip,h+.171,.551,.223,.468,oxide,x)
+  g.box(tip,h-.799,.96,.17,.521,brass,x)
+  g.box(tip,h-.893,.617,.059,.273,cold,x)
+  const length=(z-tip)/6
+  for(const sign of [-1,1]){
+    const a=x+.277*sign
+    for(const b of [-1,1])g.box((z+tip)/2,h+b*.173,.114,.103,Math.abs(tip-z),armour,a)
+    for(let j=0;j<6;j++){
+      const dy=j%2?.171:-.171
+      g.rod([a,h+dy,tip+j*length],[a,h-dy,tip+(j+1)*length],.069,j%3?porcelain:brass)
+    }
+    g.rod([a,h-.14,z],[a,1.21,z+s*.51],.096,frame)
+    g.rod([a,h-.441,tip],[a,h-.781,tip],.058,porcelain)
+    g.box(tip,h-.847,.186,.37,.451,iron,x+.436*sign)
+  }
+  g.rod([x,h*.546,z],[x,h-.253,z-s*.99],.161,armour)
+}
 
 // A spine with two open building slips and staggered pressure hulls. Use
 // actual recesses between the ribs: stars and the planet show through them.
 function works(){
   let seed=6741
   const rand=()=> (seed=seed*16807%2147483647)/2147483647
-  const g=new Structure(),lights=[],signals=[]
+  const g=new Dock(),lights=[],signals=[]
   const block=(x,y,z,w,h,l,c=iron,b=.14)=>g.box(z,y,w,h,l,c,x,b)
   const lamp=(x,y,z,k=1,size=1)=>{
     lights.push(x,y,z)
@@ -32,9 +61,17 @@ function works(){
     block(x,y+h*.91,z,s*.71,.22*h,s,porcelain)
     block(x,y+h*1.097,z,.072,h*.36,.072,armour,0)
     lamp(x,y+h*1.28,z,4,1.28)
+    block(x,y+h*.778,z,1.32*s,.127,1.52*s,brass,.044)
+    block(x,y+h*.856,z,1.33*s,.183,1.51*s,porcelain,.068)
+    block(x,y+h*1.027,z,.46*s,.137,.629*s,iron,.032)
     for(const sign of [-1,1]){
       cabins(x,y+h*.813,z+sign*s*.697,s*1.15,.25,1)
       block(x+s*.394*sign,y+h*.52,z+.04,.127,h*.58,.577,brass,.01)
+      const a=x+sign*.531*s
+      g.rod([a,y+.71,z],[a,y+.74*h,z],.12*s,armour)
+      g.rod([a,y+.428*h,z],[a,y+.615*h,z+.59*s],.114*s,porcelain)
+      block(a,y+.646*h,z+.498*s,.113*s,.267*h,.212*s,frame,0)
+      block(a,y+.638*h,z+.608*s,.077*s,.099*h,.054,sign===1?cold:warm,0)
     }
   }
   block(0,-.72,0,53.6,2.07,5.82,iron,.72)
@@ -46,6 +83,13 @@ function works(){
     block(x,y+.23,0,width,1.73,5.16,frame,.27)
     block(x,y+1.06,0,width*.79,rise,3.83,i%4?armour:brass,.287)
     block(x+.23,y+rise*.5+1.096,0,width*.5,.13,2.3,i%3?iron:porcelain,.057)
+    const roof=Math.max(1.775,y+rise*.5+1.161)
+    if(i===4||i===13){
+      g.place(x,roof,0,()=>dish(g,0,0,0,1.584,1.046),{yaw:i===4?-.811:1.476})
+    }else if(i%4===0||i%4===3){
+      block(x,roof+.012,0,width*.786,.19,2.381,black,.074)
+      for(let j=0;j<7;j++)block(x,roof+.13,j*.294-.882,width*.59,.134,.171,j===2?brass:armour,0)
+    }
     for(const sign of [-1,1]){
       const z=sign*2.933
       block(x,-.34,z,2.94,1.596,.59,black,.12)
@@ -53,6 +97,11 @@ function works(){
       cabins(x,.057,z+sign*.308,2.79,.242,i%5?1:2)
       block(x-1.47,.017,z,.374,2.5,.846,armour,.089)
       block(x+.36,y+1.18,z*.71,1.38,.294,.964,iron)
+      block(x+.338,y+1.357,z*.71,1.211,.106,.718,i%3?porcelain:oxide,.042)
+      g.stripe(x+.3,y+1.413,z*.71,.741,.323,frame)
+      block(x,.417,z,2.651,.481,.54,i%4?frame:armour,.095)
+      g.pane(x,.458,z+sign*.276,1.881,.16,glaze)
+      for(let k=-1;k<=1;k++)g.pane(x+k*.576,.458,z+sign*.287,.319,.069,(i+k)%5?armour:warm)
       lamp(x-1.47,1.284,z,2,.68)
       if(i%3===0)block(x-.24,.82,z,1.34,.09,.114,cold,0)
     }
@@ -76,6 +125,14 @@ function works(){
       if(i%2)g.brace(sign*5.8,-1.22,x-sign*4.69,x,5.45,.173,iron)
       block(x,.01,edge,2.55,2.02,2.23,frame,.34)
       block(x,.6,edge,1.55,h,1.85,i%4?armour:porcelain,.25)
+      const roof=.6+h*.5
+      block(x,roof-.346,edge,1.722,.37,2.008,black,.067)
+      g.pane(x,roof-.324,edge+sign*1.012,1.427,.163,glaze)
+      for(let j=-2;j<=2;j++)g.pane(x+j*.273,roof-.321,edge+sign*1.023,.172,.109,(i+j)%4?armour:cold)
+      for(const a of [-1,1]){
+        block(x+a*.723,roof-.321,edge, .173,.842,1.697,i%3===0?oxide:frame,.064)
+        g.rod([x+a*1.18,.157,edge+sign*.99],[x+a*.647,roof-.61,edge+sign*.93],.174,armour)
+      }
       block(x+.11,.61+h*.5,edge-.22,.81,.22,.87,i%4?black:brass)
       block(x,.19,edge+sign*1.29,1.51,.442,.65,iron)
       block(x,.451,edge+sign*1.48,.9,.097,.13,i%3?warm:cold,0)
@@ -84,13 +141,19 @@ function works(){
       if(i<4)cabins(x+2.33,.42,edge+sign*.765,2.65,.411,2)
       lamp(x,.5,edge+sign*1.51,i%3?1:2,1.22)
       cabins(x,.98,edge+sign*.91,1.26,.264,1)
-      if(i<4)cabins(x+2.32,-.35,edge+sign*1.341,1.84,.31,i%3===0?2:1)
+      if(i<4){
+        cabins(x+2.32,-.35,edge+sign*1.341,1.84,.31,i%3===0?2:1)
+        const a=edge-sign*.66
+        g.rod([x+.94,.39,a],[x+2.39,1.462,a],.144,armour)
+        g.rod([x+2.39,1.462,a],[x+3.74,.39,a],.144,armour)
+        block(x+2.39,.696,edge,.493,1.749,1.644,iron,.101)
+        block(x+2.39,1.536,edge,.679,.256,1.712,brass,.087)
+        g.stripe(x+2.39,1.668,edge,.359,.859,porcelain)
+      }
       // Paired loading cranes and suspended approach rails over the slip.
       if(i%2===0){
         const H=3.25+rand()*1.18
-        block(x-1.32,H*.35,edge,.416,H*1.28,.931,brass,.064)
-        block(x-1.32,H,sign*7.44,.55,.566,4.01,frame,.126)
-        block(x-1.32,H-.16,sign*5.54,.46,.78,.63,armour)
+        crane(g,x-1.32,H,edge,sign)
         lamp(x-1.32,H+.31,edge,4,1.18)
         lamp(x-1.32,H-.57,sign*5.54,3,1.36)
       }
@@ -170,10 +233,14 @@ const cladding=lightShader+`
   varying vec3 p,w;
   varying vec4 coat;
   void main(){
-    vec3 n=normalize(cross(dFdx(w),dFdy(w)));
+    vec3 dx=dFdx(w),dy=dFdy(w);
+    vec3 n=normalize(cross(dx,dy));
     vec3 axes=abs(normalize(cross(dFdx(p),dFdy(p))));
     vec2 uv=axes.y>max(axes.x,axes.z)?p.xz:(axes.x>axes.z?p.zy:p.xy);
     vec4 plate=texture2D(metal,uv*.14);
+    float near=1.-smoothstep(.063,.261,max(length(dx),length(dy)));
+    vec3 slope=normalize(dx)*dFdx(plate.g)+normalize(dy)*dFdy(plate.g);
+    n=normalize(n-.85*near*slope);
     vec3 eye=normalize(cameraPosition-w);
     vec3 sun=fromStar(w);
     vec3 key=normalize(vec3(.31,.48,-.84));
@@ -184,10 +251,18 @@ const cladding=lightShader+`
     float sky=pow(max(0.,dot(reflect(-eye,n),key)),23.);
     float glint=pow(max(0.,dot(reflect(-eye,n),sun)),39.);
     float cavity=smoothstep(-1.3,2.4,p.y);
-    vec3 albedo=coat.rgb*(.28+.866*plate.r);
+    vec3 albedo=coat.rgb*(.192+1.01*plate.r+.14*plate.a);
     vec3 col=albedo*(directSun()*lit+planetBounce()*(k*.546+rim*.19)+voidLight());
     col+=plate.r*(planetBounce()*(sky*.481+.12*rim)+directSun()*glint*.61);
+    // Cool work light falls across the upper slip and the edges of its
+    // girders. Keep the distant menu background well below the hero ship.
+    vec3 work=normalize(vec3(-.55,.894,.28));
+    vec3 fill=mix(vec3(.651,.744,.954),planetBounce(),.33);
+    float steel=pow(max(0.,dot(reflect(-eye,n),work)),32.);
+    float strength=isOrthographic?.163:.841;
+    col+=fill*strength*(albedo*(.236+max(0.,dot(work,n)))+steel*plate.r*.75+plate.b*.121);
     col*=.54+.64*cavity;
+    col+=vec3(.144,.062,.029)*strength*exp(-abs(abs(p.z)-2.456)*1.12-abs(p.y-.83)*.81);
     col+=vec3(.047,.119,.214)*smoothstep(.72,4.14,-p.y)*(.45+plate.r);
     float side=exp(-abs(abs(p.z)-8.79)*1.032)*(.52+.41*sin(2.678*p.x));
     col+=vec3(.034,.098,.186)*side*(.69+plate.r)*exp(-abs(p.y-.91)*.826);
@@ -258,17 +333,27 @@ function cluster(clock){
 // Industrial tugs fly on clear circuits above and under the loading cranes.
 // Align both hull and illuminated thrusters with the derivative of the path.
 function tug(){
-  const g=new Fabricator()
+  const g=new Dock()
   g.box(0,0,.66,.508,1.71,iron,0,.136)
   g.box(.579,.119,.627,.365,.71,porcelain,0,.145)
   g.box(.784,.25,.481,.112,.28,black,0,.09)
   g.box(.905,.247,.387,.056,.071,cold)
+  g.box(.135,.274,.565,.127,.672,frame,0,.064)
+  for(let i=0;i<4;i++)g.stripe(0,.342,.27-.106*i,.399,.067,i===3?brass:armour)
   for(const sign of [-1,1]){
     g.box(-.129,.03,.393,.313,1.06,armour,sign*.411,.072)
     g.box(-.085,.189,.232,.047,.693,brass,sign*.419)
     g.box(-.224,0,.158,.131,.683,black,sign*.584)
-    g.box(-.659,0,.191,.191,.43,frame,sign*.411,.068)
-    g.box(-.891,0,.192,.163,.078,warm,sign*.411)
+    g.rod([sign*.28,.11,.669],[sign*.548,.103,.114],.08,porcelain)
+    g.box(-.515,.21,.061,.314,.244,porcelain,sign*.539,.037)
+    g.box(-.537,.352,.07,.054,.167,brass,sign*.539)
+    g.place(sign*.411,0,-.785,()=>{
+      g.cylinder(0,.158,.197,.363,frame,12)
+      g.cylinder(.033,.182,.17,.092,porcelain,12)
+      g.cylinder(.164,.168,.156,.099,black,12)
+      g.cylinder(.217,.114,.136,.034,warm,12)
+      g.cylinder(.237,.063,.063,.027,iron,10)
+    },{pitch:-Math.PI/2})
   }
   return g.geometry()
 }
@@ -282,7 +367,7 @@ function traffic(site,glow){
     for(const sign of [-1,1]){
       const flare=new T.Sprite(mat)
       flare.scale.set(1.23,1.23,1)
-      flare.position.set(sign*.411,0,-.962)
+      flare.position.set(sign*.411,0,-1.053)
       car.add(flare)
     }
     site.add(car)

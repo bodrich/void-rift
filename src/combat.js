@@ -11,7 +11,7 @@ import {distance} from './flight.js'
 const $=selector=>document.querySelector(selector)
 
 export function flight({controls,audio,cursor,opts,onEnd,onResult,onJump}){
-  const view=new View(),fx=new Effects(view)
+  const view=new View(opts),fx=new Effects(view)
   const scanner=new Scanner(),dial=new Dial()
   const instruments=new Instruments(()=>audio.play('denied'))
   let game,departure,phase,noticeUntil,settled
@@ -187,5 +187,9 @@ export function flight({controls,audio,cursor,opts,onEnd,onResult,onJump}){
     drawHud()
     if(game.end&&game.resultTime>.86)onResult(game)
   }
-  return {view,launch,step,clear,resize(){view.resize();fx.resize()},get game(){return game}}
+  function redraw(){
+    if(departure)departure(phase)
+    else view.renderBattle(game)
+  }
+  return {view,launch,step,clear,redraw,resize(){view.resize();fx.resize()},get game(){return game}}
 }

@@ -114,8 +114,14 @@ export function commandDeck(b,p,style,fine){
 
 // Only the stationary outer bearing is part of the hull. All details stop
 // at the rotating assembly's mounting plane.
-export function pedestal(b,x,y,z,style,fine){
-  b.hub(x,.035,z,.482,y-.155,style.frame,12)
+export function pedestal(b,[x,y,z],drives,style,fine){
+  // A seat on top of a short nacelle stops at its collar. Extending it
+  // all the way down to the keel would pierce the recessed throat.
+  let foot=.035
+  for(const [u,v,w,r] of drives){
+    if(Math.abs(u-x)<.482+r*.69&&Math.abs(w-z)<.482+r*.32)foot=Math.max(foot,v+r*.77)
+  }
+  b.hub(x,foot,z,.482,y-.12-foot,style.frame,12)
   b.hub(x,y-.141,z,.51,.083,steel,16)
   b.hub(x,y-.062,z,.467,.063,black,16)
   if(!fine)return

@@ -20,17 +20,37 @@ export const illumination={flashPoint:{value:new T.Vector3()},heat:{value:0}}
 // between armour plates without a shadow pass for each moving ship.
 function heightField(vertices,n=768) {
   const data=new Uint8Array(n*n)
-  const proj=(i)=>[(vertices[i]+vertices[i+1]*.97)*n/16+n/2,
-    (vertices[i+2]+vertices[i+1]*.42)*n/16+n/2,vertices[i+1]]
+  const scale=n/16,half=n/2
   for(let i=0;i<vertices.length;i+=9) {
-    const [ax,ay,az]=proj(i),[bx,by,bz]=proj(i+3),[cx,cy,cz]=proj(i+6)
+    const az=vertices[i+1],bz=vertices[i+4],cz=vertices[i+7]
+    const ax=(vertices[i]+az*.97)*scale+half,ay=(vertices[i+2]+az*.42)*scale+half
+    const bx=(vertices[i+3]+bz*.97)*scale+half,by=(vertices[i+5]+bz*.42)*scale+half
+    const cx=(vertices[i+6]+cz*.97)*scale+half,cy=(vertices[i+8]+cz*.42)*scale+half
     const det=(by-cy)*(ax-cx)+(cx-bx)*(ay-cy)
     if(Math.abs(det)<.001) continue
-    for(let y=Math.floor(Math.min(ay,by,cy));y<=Math.max(ay,by,cy);y++){
-      for(let x=Math.floor(Math.min(ax,bx,cx));x<=Math.max(ax,bx,cx);x++) {
-        const u=((by-cy)*(x+.5-cx)+(cx-bx)*(y+.5-cy))/det
-        const v=((cy-ay)*(x+.5-cx)+(ax-cx)*(y+.5-cy))/det
-        if(u<0||v<0||u+v>1) continue
+    // Walk the long edge and one short edge of the triangle together.
+    // Thin diagonal ribs can cover only a few samples inside a large box.
+    let x0=ax,y0=ay,x1=bx,y1=by,x2=cx,y2=cy
+    if(by<ay){x0=bx;y0=by;x1=ax;y1=ay}
+    if(cy<y1){
+      x2=x1;y2=y1
+      if(cy<y0){x1=x0;y1=y0;x0=cx;y0=cy}
+      else {x1=cx;y1=cy}
+    }
+    const lo=Math.max(0,Math.ceil(y0-.5)),hi=Math.min(n-1,y2-.5)
+    if(lo>hi)continue
+    const slope=(x2-x0)/(y2-y0)
+    const lower=y1===y0?0:(x1-x0)/(y1-y0),upper=y2===y1?0:(x1-x2)/(y1-y2)
+    for(let y=lo;y<=hi;y++){
+      const h=y+.5
+      const left=x0+slope*(h-y0)
+      const right=h<y1?x0+lower*(h-y0):x1+upper*(h-y1)
+      const start=Math.max(0,Math.floor(Math.min(left,right))),end=Math.min(n-1,Math.max(left,right))
+      const du=(cx-bx)*(h-cy),dv=(ax-cx)*(h-cy)
+      for(let x=start;x<=end;x++){
+        const u=((by-cy)*(x+.5-cx)+du)/det
+        const v=((cy-ay)*(x+.5-cx)+dv)/det
+        if(u<0||v<0||u+v>1)continue
         const k=x+y*n
         data[k]=Math.min(255,Math.max(data[k],(u*az+v*bz+(1-u-v)*cz+2)*63.75))
       }
@@ -44,8 +64,7 @@ function heightField(vertices,n=768) {
 
 class Yard {
   pos = []
-  paint = []
-  margins = []
+  faces = []
   seams = []
   engines = []
   lamps = []
@@ -62,11 +81,6 @@ class Yard {
     build()
     this.seams.splice(start,this.seams.length-start,this.pos.length)
   }
-  tri(a,b,c,mat) {
-    this.pos.push(...a,...b,...c)
-    const [col,mode=0]=Array.isArray(mat) ? mat : [mat]
-    for(let i=0;i<3;i++) this.paint.push((col>>16)/255,((col>>8)&255)/255,(col&255)/255,mode)
-  }
   surface(path,m) {
     // Keep metric distances to the physical sides of a plate so the shader
     // can scuff its edges without outlining the triangles in the middle.
@@ -75,14 +89,34 @@ class Yard {
     const width=path.length===4?(span(a,b)+span(c,d))*.5:0
     const height=path.length===4?(span(a,d)+span(b,c))*.5:0
     for(let i=2;i<path.length;i++) {
-      this.tri(a,path[i-1],path[i],m)
-      if(Math.min(width,height)>.048){
-        for(const j of [0,i-1,i]){
-          const u=j===0||j===3?0:width,v=j<2?0:height
-          this.margins.push(u,v,width-u,height-v)
-        }
-      }else this.margins.push(1,1,1,1,1,1,1,1,1,1,1,1)
+      const p=path[i-1],q=path[i]
+      this.pos.push(a[0],a[1],a[2],p[0],p[1],p[2],q[0],q[1],q[2])
     }
+    // Store paint and edge distances once per face until the final
+    // vertex count is known. Large cruisers have over 100k vertices.
+    const swatch=Array.isArray(m)
+    this.faces.push(this.pos.length/3,swatch?m[0]:m,swatch?m[1]??0:0,width,height)
+  }
+  finishPaint(geo){
+    const count=this.pos.length/3
+    const paint=new Float32Array(count*4),margins=new Float32Array(count*4).fill(1)
+    let start=0
+    for(let i=0;i<this.faces.length;i+=5){
+      const end=this.faces[i]*4,col=this.faces[i+1],mode=this.faces[i+2]
+      const w=this.faces[i+3],h=this.faces[i+4]
+      const r=(col>>16)/255,g=((col>>8)&255)/255,b=(col&255)/255
+      for(let j=start;j<end;j+=4){
+        paint[j]=r;paint[j+1]=g;paint[j+2]=b;paint[j+3]=mode
+      }
+      // Triangle fan order of a four-corner plate is ABC, ACD.
+      if(Math.min(w,h)>.048)margins.set([
+        0,0,w,h, w,0,0,h, w,h,0,0,
+        0,0,w,h, w,h,0,0, 0,h,w,0
+      ],start)
+      start=end
+    }
+    geo.setAttribute('paint',new T.BufferAttribute(paint,4))
+    geo.setAttribute('margins',new T.BufferAttribute(margins,4))
   }
   connect(a,b,m) {
     for(let i=0;i<a.length;i++) {
@@ -187,14 +221,14 @@ class Yard {
   finish(size) {
     const geo = new T.BufferGeometry()
     geo.setAttribute('position',new T.Float32BufferAttribute(this.pos,3))
-    geo.setAttribute('paint',new T.Float32BufferAttribute(this.paint,4))
-    geo.setAttribute('margins',new T.Float32BufferAttribute(this.margins,4))
+    this.finishPaint(geo)
     geo.computeVertexNormals()
     // Keep a common pivot and a stable seed for each welded assembly.
     const parts=new Float32Array(this.pos.length/3*4)
     const center=new T.Vector3()
     let start=0
     for(const end of this.seams){
+      if(end===start)continue
       center.set(0,0,0)
       for(let i=start;i<end;i+=3){
         center.x+=this.pos[i];center.y+=this.pos[i+1];center.z+=this.pos[i+2]

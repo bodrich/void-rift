@@ -5,6 +5,7 @@ import {driveLamp} from './rays.js'
 import {Diffusion} from './diffusion.js'
 import {photometry,lens,apertureMeter} from './photometry.js'
 import {lighting,projectSun} from './lighting.js'
+import {effects,presets} from './graphics.js'
 
 // The scene uses display-referred ship shaders. Isolate light before the
 // reduction chain so fine running lights can contribute to the wider glow.
@@ -38,7 +39,16 @@ const composite=`
   uniform vec2 impact;
   uniform float angle,clock,arrival,pulseDepth,tailDepth,warp;
   uniform vec2 pixel,tail;
+  uniform float grain,grainFrame,blur,motionBlur,bloom,vignette,aberration,scanlines;
   ${lens}
+  // Two independent samples give the grain a soft, triangular distribution.
+  // Advance the film at 24 Hz, independently of the simulation and refresh rate.
+  float filmGrain(){
+    vec3 p=fract(vec3(gl_FragCoord.xy,grainFrame)*vec3(.1031,.1030,.0973));
+    p+=dot(p,p.yzx+33.33);
+    vec2 n=fract((p.xx+p.yz)*p.zy);
+    return n.x+n.y-1.;
+  }
   void main(){
     vec2 uv=coord;
     vec2 size=vec2(pixel.y/pixel.x,1.);
@@ -91,21 +101,25 @@ const composite=`
       uv+=bend;
       shift+=bend*(.23+.42*layer.b);
     }
+    vec2 radial=coord-.5;
+    float edge=2.*dot(radial,radial);
+    shift+=radial*(.032*aberration*edge);
     vec4 image=texture2D(frame,uv);
     if(dot(shift,shift)>1.e-9){
       image.r=texture2D(frame,uv+shift*.34).r;
       image.b=texture2D(frame,uv-shift*.27).b;
     }
-    if(!perspectiveView&&pixel.y/pixel.x>=.93){
+    if(!perspectiveView&&(pixel.y/pixel.x>=.93||blur>0.)){
       float z=mix(clipRange.x,clipRange.y,texture2D(zBuffer,uv).x);
-      if(z>111.){
-        vec2 dir=vec2(1.,0.);
+      float docks=max(111.,focus+8.);
+      if(z>docks){
+        vec2 dir=apertureAxis();
         vec4 sum=image;
         float weight=1.;
         for(int i=0;i<16;i++){
-          vec2 tap=uv+dir*sqrt(float(i)+.41)*.657*pixel;
+          vec2 tap=uv+dir*sqrt(float(i)+.41)*(.657+blur*.93)*pixel;
           float farZ=mix(clipRange.x,clipRange.y,texture2D(zBuffer,tap).x);
-          if(farZ>111.){sum+=texture2D(frame,tap);weight+=1.;}
+          if(farZ>docks){sum+=texture2D(frame,tap);weight+=1.;}
           dir=mat2(-.7373689,.6754903,-.6754903,-.7373689)*dir;
         }
         image=sum/weight;
@@ -114,9 +128,9 @@ const composite=`
       }
     }
     vec3 light=texture2D(incident,uv).rgb;
-    vec3 glow=texture2D(diffused,uv).rgb;
+    vec3 glow=bloom>0.?texture2D(diffused,uv).rgb*(2.*bloom):vec3(0.);
     vec2 screen=(coord-.5)*size;
-    vec3 c=defocus(uv,cameraBlur(uv,image.rgb));
+    vec3 c=cameraBlur(uv,image.rgb);
     c*=1.-light.r*vec3(.57,.53,.42)*(1.-smoothstep(.32,.91,max(max(c.r,c.g),c.b)));
     if(perspectiveView){
       float nearSurface=1.-smoothstep(58.,116.,depthAt(uv));
@@ -140,8 +154,8 @@ const composite=`
       c=mix(c,distant*vec3(.68,.70,.78)+vec3(.009,.008,.022),backdrop);
     }
     // Subtle dither keeps low-contrast gradients from banding at 8 bits.
-    float grain=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
-    c+=(vec3(.002,.004,.011)+(grain-.5)*.005)*image.a;
+    float dither=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
+    c+=(vec3(.002,.004,.011)+(dither-.5)*.005)*image.a;
     float opacity=image.a;
     if(arrival<1.){
       float background=smoothstep(3.2,4.7,abs(depthAt(uv)-focus));
@@ -165,6 +179,23 @@ const composite=`
       vec3 slip=mix(vec3(.023,.026,.135),vec3(.24,.66,1.),exp(-r*3.));
       slip+=vec3(.72,.91,1.)*exp(-r*8.)+vec3(.39,.61,1.)*streak;
       c=mix(c,slip,smoothstep(.25,.96,f))+vec3(.34,.62,1.)*streak*f;
+    }
+    // The hangar sky is behind the premultiplied WebGL canvas. Attenuate
+    // its share too, without baking the sky or the HUD into a new target.
+    if(grain>0.){
+      float n=filmGrain()*grain;
+      float y=clamp(dot(c,vec3(.26,.65,.09)),0.,1.);
+      c+=n*(.074+.36*y*(1.-y))*opacity+max(n,0.)*.069*(1.-opacity);
+      opacity+=max(-n,0.)*.48*(1.-opacity);
+    }
+    if(vignette>0.||scanlines>0.){
+      float shade=1.-.86*vignette*smoothstep(.04,1.,edge);
+      if(scanlines>0.){
+        float period=max(3.,floor(1./(pixel.y*320.)));
+        shade*=1.-.37*scanlines*(.5+.5*cos(gl_FragCoord.y*6.283185/period));
+      }
+      c*=shade;
+      opacity=1.-(1.-opacity)*shade;
     }
     gl_FragColor=vec4(c,opacity);
   }`
@@ -277,6 +308,7 @@ export class Optics {
     this.diffusion=new Diffusion(type,vertexShader)
     this.glare=this.diffusion.layers[0].read
     const uniforms={
+      ...Object.fromEntries(Object.keys(effects).map(key=>[key,{value:0}])),grainFrame:{value:0},
       threshold:{value:high?new T.Vector2(.63,1.21):new T.Vector2(.58,.99)},
       pulseDepth:this.pulseDepth,tailDepth:this.tailDepth,
       refraction:{value:this.refraction.texture},refractShield:this.refractShield,
@@ -299,8 +331,16 @@ export class Optics {
     this.exposure=pass(photometry)
     this.isolate=pass(isolate)
     this.mix=pass(composite)
+    this.setEffects(presets.standard.values)
     this.quad=new T.Mesh(new T.PlaneGeometry(2,2),this.mix)
     this.quad.frustumCulled=false
+  }
+  setEffects(options,reducedMotion=false){
+    this.reducedMotion=reducedMotion
+    this.effectsChanged=true
+    const uniforms=this.mix.uniforms
+    for(const key of Object.keys(effects))uniforms[key].value=options[key]/100
+    if(reducedMotion)uniforms.motionBlur.value=0
   }
   resize(){
     this.lastCamera=null
@@ -377,8 +417,23 @@ export class Optics {
     r.setRenderTarget(this.glare)
     this.quad.material=this.isolate
     r.render(this.quad,this.camera)
-    this.diffusion.render(r,this.camera,this.quad,cam.isPerspectiveCamera?this.step:0)
+    this.diffusion.downsample(r,this.camera,this.quad,cam.isPerspectiveCamera?this.step:0)
+    this.bloomPending=true
     this.step=0
+    this.present()
+  }
+  // Reuse the resolved colour, depth, light and camera motion on pause.
+  // Slider changes need only the last pass, not another simulation step.
+  present(force=true){
+    const r=this.renderer,u=this.mix.uniforms
+    const frame=this.reducedMotion||!u.grain.value?0:Math.floor(performance.now()*.024)%4096
+    if(!force&&!this.effectsChanged&&frame===u.grainFrame.value)return
+    this.effectsChanged=false
+    u.grainFrame.value=frame
+    if(this.bloomPending&&(u.bloom.value>0||this.contact.w>0)){
+      this.diffusion.expand(r,this.camera,this.quad)
+      this.bloomPending=false
+    }
     r.setRenderTarget(null)
     this.quad.material=this.mix
     r.render(this.quad,this.camera)

@@ -86,7 +86,9 @@ export class Diffusion {
       write.setSize(w,h)
     }
   }
-  render(renderer,camera,quad,dt){
+  // Exposure is measured even when the player switches bloom off. The
+  // reduction levels also let a paused preview turn the glow back on.
+  downsample(renderer,camera,quad,dt){
     const U=this.uniforms
     const draw=(program,out)=>{
       renderer.setRenderTarget(out)
@@ -109,6 +111,11 @@ export class Diffusion {
       this.meter.write=read
       this.exposure.value=write.texture
     }
+  }
+  expand(renderer,camera,quad){
+    const U=this.uniforms
+    let src=this.layers.at(-1).read
+    quad.material=this.spread
     for(let i=this.layers.length-2;i>=0;i--){
       U.stepSize.value.set(1.13/src.width,1.13/src.height)
       U.source.value=src.texture
@@ -116,7 +123,8 @@ export class Diffusion {
       U.weight.value=this.weights[i]
       U.sourceWeight.value=i===this.layers.length-2?this.weights[i+1]:1
       src=this.layers[i].write
-      draw(this.spread,src)
+      renderer.setRenderTarget(src)
+      renderer.render(quad,camera)
     }
   }
 }

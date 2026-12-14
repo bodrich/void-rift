@@ -109,18 +109,37 @@ export const lens=`
     float a=clipRange.x,b=clipRange.y;
     return a*b/(b-z*(b-a));
   }
-  vec3 defocus(vec2 uv,vec3 center){
-    if(aperture<.001)return center;
-    float z=depthAt(uv);
+  // Decorrelate neighbouring sample discs so pin lights blur into soft
+  // spots instead of repeating the same spiral around every lamp.
+  vec2 apertureAxis(){
+    if(blur==0.)return vec2(1.,0.);
+    float a=6.283185*fract(dot(gl_FragCoord.xy,vec2(.754877,.56984)));
+    return vec2(cos(a),sin(a));
+  }
+  float focusRadius(vec2 uv,float z){
     float radius=clamp(abs(focus/z-1.)-.15,0.,1.)*aperture*pixel.y*9.;
-    if(radius<pixel.y*.47)return center;
-    vec2 axis=vec2(1.,0.);
+    // Keep the flight plane and nearby silhouettes in focus. The cinematic
+    // focus pull on departure and at gates has its own aperture.
+    float distant=smoothstep(.15,.79,1.-focus/z);
+    if(flightPlane.x>0.){
+      float height=flightPlane.x+z*(flightPlane.y+flightPlane.z*(uv.y-.5));
+      distant*=smoothstep(2.,9.,-height);
+    }
+    return max(radius,distant*blur*min(.0056,6.*pixel.y));
+  }
+  vec3 defocus(vec2 uv,vec3 center,float z,float radius,vec2 travel){
+    vec2 axis=apertureAxis();
     vec3 sum=center;
     float mass=1.;
     for(int i=0;i<12;i++){
       vec2 delta=axis*sqrt((float(i)+1.)/12.)*radius;
-      vec2 tap=uv+delta*vec2(pixel.x/pixel.y,1.);
-      float weight=smoothstep(.51,.88,depthAt(tap)/z);
+      // Distribute the samples along the shutter path as well as across
+      // the aperture. A second blur of the raw frame would erase motion.
+      float t=fract(float(i)*5./12.)+1./12.;
+      vec2 tap=uv+delta*vec2(pixel.x/pixel.y,1.)+travel*t;
+      float tapZ=depthAt(tap);
+      float weight=smoothstep(.51,.88,tapZ/z);
+      if(z>focus+3.2&&tapZ<focus+3.2)weight=0.;
       sum+=texture2D(frame,tap).rgb*weight;
       mass+=weight;
       axis=mat2(-.7374,.6755,-.6755,-.7374)*axis;
@@ -174,15 +193,26 @@ export const lens=`
   // Reproject static geometry between frames. Only blur the background.
   // A foreground depth check keeps the hull silhouette and instruments crisp.
   vec3 cameraBlur(vec2 uv,vec3 center){
-    if(speed<.01)return center;
+    bool moving=speed>=.01&&motionBlur>0.;
+    bool soft=aperture>=.001||blur>0.;
+    if(!perspectiveView||(!moving&&!soft))return center;
     float z=texture2D(zBuffer,uv).x;
     float a=clipRange.x,b=clipRange.y;
     float plane=a*b/(b-z*(b-a));
-    if(plane<focus+3.2)return center;
-    vec4 last=previousClip*vec4(uv*2.-1.,z*2.-1.,1.);
-    if(last.w<=0.)return center;
-    vec2 stepUV=(last.xy/last.w*.5+.5-uv);
-    stepUV*=min(1.,.026/max(.00001,length(stepUV)))*speed;
+    float weight=smoothstep(3.2,9.,plane-focus);
+    vec2 stepUV=vec2(0.);
+    if(moving&&weight>0.){
+      vec4 last=previousClip*vec4(uv*2.-1.,z*2.-1.,1.);
+      if(last.w>0.){
+        stepUV=last.xy/last.w*.5+.5-uv;
+        stepUV*=min(1.,.026/max(.00001,length(stepUV)))*speed*(2.*motionBlur);
+      }
+    }
+    if(soft){
+      float radius=focusRadius(uv,plane);
+      if(radius>=pixel.y*.47)return defocus(uv,center,plane,radius,stepUV*weight);
+    }
+    if(dot(stepUV,stepUV)<1.e-12)return center;
     vec3 sum=center;
     float mass=1.;
     for(int i=1;i<6;i++){
@@ -191,7 +221,7 @@ export const lens=`
       sum+=texture2D(frame,tap).rgb;
       mass+=1.;
     }
-    return mix(center,sum/mass,smoothstep(3.2,9.,plane-focus));
+    return mix(center,sum/mass,weight);
   }
   // Preserve chroma through the shoulder and let only the hottest sources
   // tend towards white. Inputs from the custom surface shaders are display RGB.

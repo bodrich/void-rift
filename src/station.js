@@ -1,15 +1,12 @@
 import {serviceCraft} from './service-craft.js'
-import {Fabricator} from './fabricator.js'
+import {Dock,powerBoom,observatory,transferLoop,conduitRack,bulkhead,district,landingBay,
+  graphite,rail,steel,alloy,ivory,copper,ochre,carbon,
+  ice,bay,amber,cream,foil,beacon,path,glass} from './dock-works.js'
 import * as T from 'three'
 import {surfaceMap} from './finish.js'
 import {lighting,lightShader} from './lighting.js'
 
 const TAU=2*Math.PI
-const graphite=0x162233,rail=0x33475a,steel=0x506579,alloy=0x94a4ae,ivory=0xcbd1c8
-const copper=0xbb6330,ochre=0xe09333,carbon=0x080e1a
-// Fourth channel selects ordinary paint, steady lights, solar cells and beacons.
-const ice=[0x90ddfa,1],bay=[0x379eef,1],amber=[0xffb55d,1],cream=[0xffebc0,1]
-const foil=[0x253c68,2], beacon=[0xff531c,3], path=[0x5acfff,4]
 const extent=17,res=512
 
 // Rasterise the top envelope of each assembly into its own texture channel.
@@ -88,63 +85,94 @@ const fragmentShader=lightShader+`
   }
   void main(){
     vec3 p=(inverseDock*vec4(world,1.)).xyz;
-    vec3 n=normalize(cross(dFdx(world),dFdy(world)));
-    vec3 N=normalize(cross(dFdx(local),dFdy(local)));
+    vec3 dx=dFdx(world),dy=dFdy(world);
+    vec3 lx=dFdx(local),ly=dFdy(local);
+    vec3 n=normalize(cross(dx,dy));
+    vec3 N=normalize(cross(lx,ly));
     vec3 sun=fromStar(world);
     vec3 view=normalize(cameraPosition-world);
     float angle=atan(local.x,local.z+.0001);
     vec3 axes=abs(N);
     vec2 uv=axes.y>max(axes.x,axes.z)?local.xz:(axes.x>axes.z?local.zy:local.xy);
-    vec3 material=texture2D(metal,uv*.21).rgb;
-    vec2 cell=local.xz*vec2(3.45,6.);
-    vec2 width=fwidth(cell);
-    if(abs(coat.a-1.)<.25||coat.a>2.5){
+    vec4 material=texture2D(metal,uv*.154);
+    float footprint=max(length(dx),length(dy));
+    vec2 relief=vec2(dFdx(material.g),dFdy(material.g));
+    if(abs(coat.a-1.)<.25||(coat.a>2.5&&coat.a<4.5)){
       float power=1.;
       if(coat.a>3.5)power=.29+.92*pow(.5+.5*cos(8.*angle-4.1*seconds),8.);
       else if(coat.a>2.5)power=.24+1.39*pow(.5+.5*cos(4.5*seconds+angle*2.),14.);
       gl_FragColor=vec4(coat.rgb*power*1.56,1.);
       return;
     }
+    if(coat.a<.5){
+      // The rolling highlight on raised panel lips drops out before an
+      // entire service tile shrinks to a single pixel in the flight view.
+      vec3 slope=normalize(dx)*relief.x+normalize(dy)*relief.y;
+      n=normalize(n-slope*.96*(1.-smoothstep(.031,.104,footprint)));
+    }
     float NoL=max(0.,dot(n,sun));
-    vec3 reflected=normalize(vec3(.68,1.,-.54));
-    float light=transmission(p,mat3(inverseDock)*reflected);
-    float bounce=max(0.,dot(reflected,n))*light;
+    vec3 reflected=normalize(vec3(.72,1.,-.49));
+    float facing=max(0.,dot(n,reflected));
+    float light=facing>0.?transmission(p,mat3(inverseDock)*reflected):.18;
+    float bounce=facing*light;
     vec3 r=reflect(-view,n);
     float spec=clamp(dot(r,sun),0.,1.);
     float grazing=pow(clamp(1.-dot(view,n),0.,1.),3.);
     float rim=max(0.,dot(n,normalize(vec3(.81,.28,.6))));
-    vec3 paint=coat.rgb*(.34+.99*material.r)+material.b*.085;
-    if(coat.a>1.5){
+    vec3 paint=coat.rgb*max(.17,.91+1.39*(material.r-.655)+.23*(material.a-.5))+material.b*.167;
+    if(abs(coat.a-2.)<.25){
+      // Resolve azimuth in the local frame of each of the four solar
+      // booms. Cell edges follow the hinge even as the station tilts.
+      vec2 radial=sign(local.xz)*.70710678;
+      mat2 axes=mat2(radial.y,-radial.x,radial);
+      vec2 pitch=vec2(4.435,6.24);
+      vec2 cell=(abs(local.xz*axes)-vec2(.631,13.904))*pitch;
+      vec2 width=(abs(lx.xz*axes)+abs(ly.xz*axes))*pitch;
       vec2 gap=abs(fract(cell)-.5);
       vec2 grid=smoothstep(vec2(.41)-width*.5,vec2(.49)+width*.5,gap);
       float m=max(grid.x,grid.y)*(1.-smoothstep(.2,.8,max(width.x,width.y)));
-      paint=mix(coat.rgb,vec3(.494,.514,.565),m*.47);
-      paint+=vec3(.037,.067,.16)*pow(max(0.,dot(view,normalize(vec3(-.2,1.,.35)))),18.);
+      float shimmer=.5+.5*sin(dot(view,n)*17.+1.43*local.y);
+      paint=mix(coat.rgb*vec3(.58,.72,.94),vec3(.196,.234,.462),shimmer);
+      paint=mix(paint,vec3(.56,.602,.71),m*.57);
+      paint+=vec3(.032,.093,.154)*pow(max(0.,dot(r,normalize(vec3(-.2,1.,-.35)))),19.);
     }
-    vec3 sky=voidLight()*(1.02+.62*abs(n.y))+vec3(.045,.067,.089);
-    vec3 c=paint*(sky+directSun()*NoL+planetBounce()*(.83*bounce+.095*rim));
+    vec3 sky=voidLight()*(.83+.61*abs(n.y))+vec3(.117,.148,.209);
+    vec3 fill=mix(vec3(1.,.96,.924),planetBounce(),.31);
+    vec3 c=paint*(sky+directSun()*NoL+fill*bounce+planetBounce()*.168*rim);
     c+=pow(spec,18.+material.r*41.)*(.21+material.r*.74)*directSun();
-    c+=pow(max(0.,dot(r,reflected)),22.)*planetBounce()*.26*light;
-    c+=grazing*(planetBounce()*.14+directSun()*NoL*.48);
+    float coating=coat.a==2.?.19:.56;
+    c+=pow(max(0.,dot(r,reflected)),23.)*fill*coating*light;
+    c+=grazing*(planetBounce()*.197+directSun()*NoL*.48);
+    if(coat.a>4.5){
+      float horizon=exp(-abs(r.y+.173)*12.);
+      c=paint*(.33+.42*bounce)+planetBounce()*(.36*grazing+.63*horizon);
+      c+=pow(spec,95.)*directSun()*1.27;
+    }
     float elevated=smoothstep(-5.,2.,p.y);
-    c*=.78+.26*elevated;
+    c*=.69+.42*elevated;
     float pool=exp(-abs(length(p.xz)-10.09)*2.5)*smoothstep(-.56,1.2,p.y);
     c+=vec3(.014,.054,.106)*pool;
+    // Blue spill falls along the illuminated sill, with a warm return
+    // inside the hangar. The angular coordinate follows the moving ring.
+    float port=length(local.xz)-12.56;
+    float lane=abs(fract(angle*.63662)-.5)*19.73;
+    float bayLight=exp(-abs(port)*1.23-abs(p.y-.14)*1.43-lane*.837);
+    c+=mix(vec3(.369,.109,.035),vec3(.049,.39,.73),smoothstep(-.67,.6,port))*bayLight;
     c+=vec3(.039,.112,.177)*exp(-.84*length(p-vec3(0.,3.64,0.)));
     gl_FragColor=vec4(c+vec3(.01,.018,.046),1.);
   }`
 
 // Fixed spindle, stacked observation decks, ribs and radio crown.
 function spindle(lod){
-  const g=new Fabricator()
+  const g=new Dock()
   // The power booms are cantilevered above both moving rings. Their
   // diagonal headings keep the stationary west approach clear.
   for(let i=0;i<4;i++){
     g.frame((i+.5)*TAU/4)
+    if(lod===2){powerBoom(g,10.58,2.457);continue}
     g.box(6.8,2.41,.41,.24,11.27,graphite)
     g.box(6.82,2.57,.19,.128,11.23,alloy)
-    if(lod===2)solar(g,10.58,2.43)
-    else for(const s of [-1,1])g.box(13.87,2.43,2.59,.17,3.82,foil,1.61*s)
+    for(const s of [-1,1])g.box(13.87,2.43,2.59,.17,3.82,foil,1.61*s)
     if(lod)for(let j=0;j<7;j++){
       g.box(2.18+j*1.51,2.48,.66,.52,.34,j%2?rail:ochre)
       g.box(2.18+j*1.51,2.79,.14,.09,.14,ice)
@@ -215,6 +243,7 @@ function spindle(lod){
     g.box(.65,4.44,.095,.73,.111,graphite)
     g.box(.65,4.89,.05,.37,.06,steel)
   }
+  observatory(g)
   return g.geometry()
 }
 
@@ -232,38 +261,23 @@ function spine(g,main,r,y,index){
   for(let i=0;i<8;i++){
     const z=2+length*(.5+i),offset=width*(i%2?1:-1)
     g.brace(z,y+.07,offset,-offset,length,.053,steel)
+    g.rod([offset,y-.273,z-length*.49],[offset,y+.138,z+length*.49],.079,alloy)
+    g.rod([-offset,y+.138,z-length*.49],[-offset,y-.273,z+length*.49],.072,steel)
+    if(main&&(i===2||i===5))conduitRack(g,z,y+.12,length*.928,offset*1.167,i+index)
     g.box(z+length*.5,y,width*2.34,.433,.113,rail)
     if(i===1||i===6||i===4&&index%2===0){
       g.box(z,y+.21,width*2.74,.395,length*.84,steel,0,.076)
       g.box(z,y+.39,width*1.79,.139,length*.67,i===1?ochre:alloy)
       g.box(z,y+.464,width*.95,.052,length*.33,graphite)
       g.box(z,y+.495,width*.47,.026,length*.13,i===6?path:cream)
+      for(const s of [-1,1]){
+        g.box(z,y+.306,width*.38,.237,length*.743,s<0?rail:alloy,s*width)
+        g.stripe(s*width,y+.431,z,width*.19,length*.496,i===6?copper:graphite)
+      }
     }else {
       g.box(z,y+.214,.074,.059,length*.91,index%2?rail:ivory,width+.041)
     }
   }
-}
-
-function solar(g,r,y){
-  // Paired photovoltaic wings with separate panels and double hinges.
-  g.box(r+2.97,y,.234,.334,5.07,graphite)
-  g.box(r+3.15,y+.197,.178,.079,4.72,copper)
-  for(let j=0;j<6;j++){
-    const z=r+1.73+j*.62
-    for(const s of [-1,1]){
-      g.box(z,y,.29,.225,.167,alloy,s*.21)
-      g.box(z,y,2.56,.109,.569,foil,s*1.64)
-      g.box(z+.29,y,2.66,.124,.043,steel,s*1.64)
-      g.box(z,y+.064,.019,.014,.568,alloy,s*1.64)
-    }
-  }
-  for(const s of [-1,1]){
-    for(const x of [.347,2.936])g.box(r+3.277,y,.052,.141,3.712,rail,x*s)
-    g.box(r+5.11,y,.198,.169,.188,alloy,s*2.91)
-    g.box(r+5.11,y+.119,.101,.076,.1,amber,s*2.91)
-  }
-  g.box(r+5.45,y,.39,.392,.397,steel,0,.091)
-  g.box(r+5.536,y+.206,.21,.038,.147,ice)
 }
 
 function terminal(g,r,y,wing){
@@ -283,28 +297,27 @@ function terminal(g,r,y,wing){
     g.box(r+.948,y+.492,.273,.18,1.22,wing?steel:ochre,s*.745)
   }
   if(wing){
+    for(const s of [-1,1]){
+      g.box(r+.579,y+1.189,.271,.296,1.173,rail,s*.514,.062)
+      for(let j=0;j<5;j++)g.stripe(s*.514,y+1.344,r+.207+j*.182,.169,.096,j===1?amber:steel)
+      g.rod([s*.627,y+.621,r+1.48],[s*.467,y+1.269,r+.913],.126,copper)
+    }
+    g.box(r+1.564,y+.173,1.12,.707,.986,rail,0,.081)
+    g.box(r+1.676,y+.654,1.044,.373,.796,glass,0,.061)
+    g.box(r+1.694,y+.851,1.128,.184,.871,ivory,0,.072)
+    for(let j=0;j<6;j++)g.pane((j-2.5)*.143,y+.635,r+2.078,.078,.113,j%3?cream:bay)
+    g.stripe(0,y+.947,r+1.69,.718,.301,graphite)
+    g.stripe(0,y+.951,r+1.694,.296,.102,ochre)
     g.box(r+.14,y+1.47,.187,.56,.207,graphite)
     g.box(r+.14,y+1.867,.052,.694,.049,alloy)
     g.box(r+.14,y+2.21,.101,.085,.106,beacon)
-  }else {
-    g.box(r+1.31,y+.18,1.28,.796,1.49,carbon)
-    g.box(r+1.92,y-.282,1.49,.165,1.43,steel,0,.11)
-    g.box(r+1.916,y+.63,1.451,.165,.78,ivory,0,.056)
-    g.box(r+2.301,y+.516,1.21,.067,.066,bay)
-    g.box(r+1.893,y+.717,.284,.075,.548,ochre)
-    for(const s of [-1,1]){
-      g.box(r+1.836,y+.156,.21,.84,.928,alloy,.677*s,.037)
-      g.box(r+2.31,y+.142,.083,.461,.035,ice,.671*s)
-      for(let j=0;j<4;j++)g.box(r+2.153+j*.111,y-.181,.158,.061,.067,path,s*.419)
-    }
-  }
+  }else landingBay(g,r,y)
 }
 
 function habitat(main,lod){
-  const g=new Fabricator(),r=main?10.58:7.32,y=main?0:-3.12
+  const g=new Dock(),r=main?10.58:7.32,y=main?0:-3.12
   const segment=TAU/64
-  let seed=main?3147:437
-  const random=()=> (seed=seed*16807%2147483647)/2147483647
+  if(lod===2)transferLoop(g,r,y,main)
   // Alternating long and short districts. Each spoke enters a solid
   // section. All underplating, trim and windows stop at the open ends.
   for(let j=0;j<8;j++){
@@ -319,6 +332,10 @@ function habitat(main,lod){
       [.817,-.334,.085,.096,copper],[.84,.27,.092,.084,steel],
       [-.47,.62,.14,.19,steel],[.62,.556,.105,.066,wide?ice:amber]
     ])g.rim(r+dr,y+dy,w,h,m,start,span,n)
+    if(lod===2)for(const side of [-1,1]){
+      g.frame(side<0?start:start+span)
+      bulkhead(g,r,y,side)
+    }
     if(lod===1)for(const sign of [-1,1]){
       const phase=j*8*segment+(sign<0?-half+.14:.74)*segment
       g.rim(r+.84,y,.12,.17,wide?cream:amber,phase,span*.31,3)
@@ -340,7 +357,7 @@ function habitat(main,lod){
     g.frame(a)
     const nearSpoke=Math.round(i/8)
     if(Math.abs(i-8*nearSpoke)>((nearSpoke%2===0)===main?3:2))continue
-    const wide=main&&Math.floor(i/8)%2===0
+    const wide=main&&nearSpoke%2===0
     if(b===0){
       spine(g,main,r,y,i/8)
       if(main)terminal(g,r,y,wide)
@@ -357,20 +374,7 @@ function habitat(main,lod){
     g.box(r+.874,y-.095,W*.914,.097,.066,carbon)
     g.box(r-.825,y+.074,.093,.93,.193,rail,-W*.435)
     g.box(r+.804,y+.24,.083,.439,.269,steel,-W*.44)
-    for(let j=0;j<5&&b!==2&&b!==6;j++){
-      const x=(j-2)*W*.158
-      const lamp=random()<.44?amber:random()<.8?cream:graphite
-      g.box(r+.918,y-.097,W*.084,.062,.035,lamp,x)
-      g.box(r+.328,y+height+.016,W*.095,.042,.088,lamp,x)
-    }
-    const t=height+y
-    const tall=main&&b%3===2
-    for(let j=0;j<3;j++){
-      const z=r-.294+j*.17
-      const h=(tall?.27:.084)+random()**2*(tall?.65:.19)
-      g.box(z,t+h*.5,W*(.32+random()*.396),h,.139,j===0?rail:j===1?steel:alloy)
-      if(tall)g.box(z,t+h+.015,W*.137,.046,.081,j===0?amber:carbon)
-    }
+    district(g,r,y,W,y+height,i,main)
     if(b%2===0)g.box(r+.886,y+.065,.191,.904,.319,alloy,-W*.43,.056)
     if(b%2===1)g.rim(r-.83,y+.383,.058,.074,wide?path:bay,-segment*.375,segment*.75,3)
   }
@@ -403,8 +407,8 @@ export function dock(glow){
     parent.add(m)
     return m
   }
-  flare(hub,0,4.55,0,5.2,5.2,0x27adff,.57)
-  flare(hub,0,4.55,0,8.6,.155,0x89e2ff,.73)
+  flare(hub,0,4.958,0,5.2,5.2,0x27adff,.57)
+  flare(hub,0,4.958,0,8.6,.155,0x89e2ff,.73)
   for(let i=0;i<8;i++){
     const a=i*TAU/8,r=i%2?12.83:11.08
     const x=Math.sin(a)*r,z=Math.cos(a)*r,h=i%2?.802:1.356

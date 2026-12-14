@@ -6,6 +6,7 @@ import {BOSS_LOOT,SLOTS,cargo,fits,itemFor,LEVELS,MODULE_MAX,tracks,mergePlan,ca
 import {itemPower,shipPower,previewPower} from './power.js'
 import {HULLS} from './fleet.js'
 import {available,quote,energyStatus,MAX_ENERGY,CHAPTER_COST,ENERGY_INTERVAL} from './profile.js'
+import {effects,presets,matchingPreset} from './graphics.js'
 export {home,missionInfo,panelContent,stat,frame,primary,detail,button,pad,runLabel,cr,unlockedCount}
 
 const labels={bay:'Ангар',hold:'Трюм',fleet:'Флот',journal:'Журнал',map:'Главы',radio:'Эфир',profile:'Профили',controls:'Управление',settings:'Настройки',cash:'Кредиты',full:'Полный экран',sound:'Звук',campaign:'Кампания',arena:'Тренировка'}
@@ -340,17 +341,51 @@ export function lootList(loot){
 }
 
 function settings(options){
-  const fields=[['enabled','Звук'],['music','Музыка'],['sfx','Звуковые эффекты'],['ambient','Фоновые звуки'],['shake','Тряска камеры'],['tracing','Трассировка лучей']]
-  const rows=fields.map(([key,name])=>{
+  const rows=fields=>Object.entries(fields).map(([key,name])=>{
     const value=options[key]
     const toggle=typeof value==='boolean'
-    const input=toggle?`type="checkbox" ${value?'checked':''}`:`type="range" min="0" max="100" value="${value}"`
+    const input=toggle?`type="checkbox" ${value?'checked':''}`:
+      `type="range" min="0" max="100" value="${value}" style="--level:${value}%" aria-valuetext="${value}%"`
     return `<label class="stat"><span>${name}</span><input ${input} data-option="${key}">
-      ${toggle?'':'<span class="volume" aria-hidden="true">'+value+'%</span>'}</label>`
+      ${toggle?'':'<span class="setting-value" aria-hidden="true">'+value+'%</span>'}</label>`
   }).join('')
+  const current=matchingPreset(options)
+  const styles=Object.entries(presets).map(([id,p])=>
+    button('preset:'+id,p.name,'',`aria-pressed="${current===id}"`)).join('')
+  const tabs=`<div class="settings-tabs" role="group" aria-label="Раздел настроек">
+    ${button('section:graphics',icon('display')+'Графика','','aria-pressed="true" aria-controls="graphics"')}
+    ${button('section:audio',icon('sound')+'Звук','','aria-pressed="false" aria-controls="audio"')}
+  </div>`
+  const graphics=`<section id="graphics" aria-label="Графика">
+    <div class="presets" role="group" aria-label="Наборы эффектов">${styles}</div>
+    ${rows(effects)}
+    <div class="camera-options">${rows({shake:'Тряска камеры',tracing:'Трассировка лучей'})}</div>
+    <p class="motion-note">В системе включено уменьшение движения. Зерно неподвижно, тряска камеры и размытие в движении отключены.</p>
+  </section>`
+  const sound=`<section id="audio" aria-label="Звук" hidden>
+    ${rows({enabled:'Звук',music:'Музыка',sfx:'Звуковые эффекты',ambient:'Фоновые звуки'})}
+  </section>`
   const stamp=button('revealLoot','VOID RIFT','','data-taps="0" aria-controls="secret-loot" aria-expanded="false"')
   const claim=button('claimLoot',icon('hold')+'Получить оборудование','plain','id="secret-loot" hidden')
-  return frame('Настройки',rows+claim+'<div role="status"></div>',stamp)
+  return frame('Настройки',tabs+graphics+sound+claim+'<div role="status"></div>',stamp)
+}
+
+export function updateSlider(input){
+  const value=input.value+'%'
+  input.style.setProperty('--level',value)
+  input.setAttribute('aria-valuetext',value)
+  input.nextElementSibling.textContent=value
+}
+
+export function updateEffects(dialog,options){
+  const current=matchingPreset(options)
+  for(const button of dialog.querySelectorAll('.presets button')){
+    button.setAttribute('aria-pressed',button.dataset.action==='preset:'+current)
+  }
+  for(const input of dialog.querySelectorAll('#graphics input[type=range]')){
+    input.value=options[input.dataset.option]
+    updateSlider(input)
+  }
 }
 
 function controlGuide(){

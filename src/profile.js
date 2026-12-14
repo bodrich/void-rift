@@ -1,8 +1,9 @@
 import {CHAPTERS,ROOMS,newRun} from './chapters.js'
 import {createFit,itemFor,tune,tracks,MODULE_MAX} from './equipment.js'
+import {presets} from './graphics.js'
 
 export const SAVE_KEY='void-rift-runs-v1'
-export const defaults={enabled:true,shake:true,tracing:true,music:32,sfx:65,ambient:50}
+export const defaults={enabled:true,shake:true,tracing:true,music:32,sfx:65,ambient:50,...presets.standard.values}
 const integer=(n,max=1e9)=>Number.isSafeInteger(n)&&n>=0&&n<=max
 const number=(n,max,otherwise=0)=>integer(n,max)?n:otherwise
 export const available=(p,i)=>i>=0&&i<CHAPTERS.length&&(i<=p.cleared||p.best[i-1]===ROOMS)

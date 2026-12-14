@@ -99,7 +99,7 @@ function bumper(b,p,u,v,w,d,sign){
 
 function fittings(b,p,paint,fine){
   b.weld(()=>commandDeck(b,p,paint,fine))
-  for(const point of p.mounts)b.weld(()=>pedestal(b,...point,paint,fine))
+  for(const point of p.mounts)b.weld(()=>pedestal(b,point,p.drives,paint,fine))
   const vent=(i,a,c,n,heat=false)=>{
     const rows=p.strips[i]
     const offset=p.yard==='solveig'?.28:0

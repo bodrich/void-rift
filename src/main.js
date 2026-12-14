@@ -9,13 +9,13 @@ import {Sound} from './sound.js'
 import {Controls} from './bindings.js'
 import {pickedPerks} from './perk-cards.js'
 import {perkPreviews} from './perk-preview.js'
-import {rayState} from './rays.js'
+import {effects,presets} from './graphics.js'
 import {CHAPTERS,ROOMS,MAX_LEVEL,runLevel,choose,offer,settle,equipment} from './chapters.js'
 import {SAVE_KEY,stateFrom,serializeState,startChapter,upgrade} from './profile.js'
 import {SLOTS,install,remove,merge,mergePlan,chapterLoot,trainingFit,tune} from './equipment.js'
 import {shipPower} from './power.js'
 import {mountCarousel} from './carousel.js'
-import {home,missionInfo,panelContent,stat,frame,primary,button,runLabel,runSummary,cr,unlockedCount,lootList,mergeScreen,chapterAction,updateEnergy,trainingHint} from './ui.js'
+import {home,missionInfo,panelContent,stat,frame,primary,button,runLabel,runSummary,cr,unlockedCount,lootList,mergeScreen,chapterAction,updateEnergy,trainingHint,updateSlider,updateEffects} from './ui.js'
 
 const $=s=>document.querySelector(s)
 const dialog=$('#panel'),banner=$('#warning')
@@ -42,6 +42,7 @@ const audio=new Sound(opts),controls=new Controls()
 const cursor={x:innerWidth/2,y:innerHeight/2}
 const pose={zoom:1,rotation:0}
 let mode='campaign',slot=SLOTS[0].key,drag=null,loadout,combat,carousel,previews,intel,training
+let previewScene=false
 
 function renderHome(previousPower){
   carousel?.destroy()
@@ -135,6 +136,10 @@ function show(key,content,bossIndex){
   if(!dialog.open)dialog.showModal()
   dialog.scrollTop=0
   if(key==='intel')intel=inspectFleet(dialog,combat.view,profile().chapter,bossIndex)
+  else if(key==='settings'){
+    previewScene=!combat.game
+    dialog.querySelector('.settings-tabs button').focus({preventScroll:true})
+  }
   else dialog.querySelector('.primary,.perk,.selected')?.focus({preventScroll:true})
 }
 function back(){
@@ -174,6 +179,11 @@ function updateEnemies(field){
   $('#training-hint').textContent=valid?trainingHint(count):field.validity.rangeOverflow?
     'Слишком большое число врагов':'Введи целое число от нуля и выше'
   return valid
+}
+function applyEffects(){
+  updateEffects(dialog,opts)
+  combat.view.setGraphics(opts)
+  save()
 }
 function changeAction(action,source){
   const [key,arg,socket]=action.split(':'),p=profile(),i=Number(arg)
@@ -224,6 +234,16 @@ function changeAction(action,source){
     case 'merge':merge(p.fit,arg,socket);break
     case 'upgrade':upgrade(p,slot,arg);break
     case 'resetView':pose.zoom=1;pose.rotation=0;return
+    case 'section':
+      for(const tab of dialog.querySelectorAll('.settings-tabs button')){
+        tab.setAttribute('aria-pressed',tab===source)
+        document.getElementById(tab.getAttribute('aria-controls')).hidden=tab!==source
+      }
+      dialog.scrollTop=0
+      return
+    case 'preset':
+      Object.assign(opts,presets[arg].values)
+      return applyEffects()
     case 'revealLoot':
       if(++source.dataset.taps===5){
         source.setAttribute('aria-expanded','true')
@@ -284,9 +304,12 @@ function setupInput(){
     const el=e.target,key=el.dataset.option
     if(!Object.hasOwn(opts,key))return
     opts[key]=el.type==='checkbox'?el.checked:el.valueAsNumber
-    if(el.type==='range')el.nextElementSibling.textContent=el.value+'%'
-    audio.volume()
-    rayState.tracing.value=opts.tracing
+    if(Object.hasOwn(effects,key))return applyEffects()
+    if(el.type==='range')updateSlider(el)
+    if(key==='tracing'){
+      combat.view.setGraphics(opts)
+      previewScene=true
+    }else if(key!=='shake')audio.volume()
     save()
     if(!combat.game&&key==='enabled')renderHome()
   })
@@ -378,6 +401,21 @@ function resize(){
   menuFrame.classList.toggle('compact',!!compactScale)
   menuFrame.style.setProperty('--scale',compactScale||Math.min(innerWidth/1920,innerHeight/1080))
   combat.resize()
+  if(dialog.dataset.page==='settings')previewScene=true
+  else if(dialog.dataset.page==='pause')combat.redraw()
+}
+function drawSettings(t){
+  const {view,game}=combat
+  if(previewScene){
+    if(game)combat.redraw()
+    else{
+      const box=dialog.getBoundingClientRect(),side=box.left>innerWidth*.25
+      const w=side?box.left:innerWidth,h=side?innerHeight:box.top
+      const layout={x:w/2,y:h/2,frame:Math.min(w*1.45,h*2.25)}
+      view.menu(view.reducedMotion?2.2:t/1000,cursor,loadout,null,carousel?.position??0,layout)
+    }
+  }else view.optics.present(false)
+  previewScene=false
 }
 let last=performance.now(),nextEnergyUpdate=0
 function tick(t){
@@ -393,16 +431,16 @@ function tick(t){
       view.adapt(elapsed)
       if(game)combat.step(Math.max(0,Math.min(.085,elapsed)))
       else view.menu(view.reducedMotion?2.2:t/1000,cursor,loadout,mode==='campaign'?null:pose,carousel?.position??0,
-        compactScale?{scale:compactScale,y:335*compactScale-menuFrame.scrollTop}:null)
+        compactScale?{x:innerWidth/2,y:335*compactScale-menuFrame.scrollTop,frame:compactScale*(mode==='campaign'?960:1250)}:null)
     }else if(previews)previews(t/1000,view.reducedMotion)
     else if(intel)intel.draw()
+    else if(dialog.dataset.page==='settings')drawSettings(t)
     audio.tick(!!game&&!dialog.open,game?.player,game,view.cameraBearing??view.bearing)
   }
   requestAnimationFrame(tick)
 }
 
 try{
-  rayState.tracing.value=opts.tracing
   combat=flight({controls,audio,cursor,opts,
     onEnd(game){if(game.run){settle(profile(),game);save()}},
     onJump(){combat.launch(profile(),false,true)},
