@@ -16,23 +16,25 @@ function afterWave(){
   b.step(dt)
   settle(profile,b)
   assert.ok(choose(profile.run,offer(profile.run)[0]))
-  return restoreProfile(JSON.parse(JSON.stringify(profile)))
+  assert.equal(restoreProfile(JSON.parse(JSON.stringify(profile))).run,null)
+  return profile
 }
 
-test('a saved gate waits for the pilot, even with a held trigger, then crosses once',()=>{
+test('a gate within the current run waits for the pilot, even with a held trigger, then crosses once',()=>{
   const profile=afterWave(),events=[]
   const b=new ChapterBattle(profile,name=>events.push(name))
-  const g=b.gate,p=b.player,checkpoint=structuredClone(profile.run)
+  const g=b.gate,p=b.player,before=structuredClone(profile.run)
   assert.equal(b.room,1)
   assert.equal(b.enemies.length,0)
   for(let i=0;i<1200;i++)b.step(dt,{primary:true,fire:true})
   assert.equal(g.phase,'approach')
   assert.equal(b.shots.length,0)
-  assert.deepEqual(profile.run,checkpoint)
+  assert.deepEqual(profile.run,before)
   for(let i=0;i<360&&g.phase==='approach';i++)b.step(dt,{throttle:1})
   assert.equal(g.phase,'entry')
   assert.ok(distance(p,g)<=APERTURE)
-  assert.deepEqual(restoreProfile(profile).run,checkpoint)
+  assert.deepEqual(profile.run,before)
+  assert.equal(restoreProfile(profile).run,null)
   b.step(ENTRY_TIME*.5)
   assert.ok(Math.abs(turn(p.angle,g.angle))<1e-6)
   assert.ok(g.offset>0)
@@ -42,7 +44,7 @@ test('a saved gate waits for the pilot, even with a held trigger, then crosses o
   assert.equal(profile.run.gate,undefined)
   assert.equal(settle(profile,b),0)
   assert.equal(events.filter(n=>n==='warp').length,1)
-  assert.equal(new ChapterBattle(restoreProfile(profile)).room,2)
+  assert.equal(new ChapterBattle(profile).room,2)
 })
 
 test('opening and approaching a gate keep the flight camera until entry begins',()=>{

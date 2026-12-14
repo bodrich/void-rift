@@ -55,11 +55,10 @@ test('21 named cards, correct rarity per draw, 3 distinct cards and repeat limit
   assert.match(pickedPerks({picks:['hull','hull']}),/ХП \+5% ×2/)
 })
 
-test('old saves retain campaign state, new saves reject repeated single-use perks',()=>{
+test('old and new profiles discard temporary perks when reloaded',()=>{
   const base={...newRun(0,27),health:.56,room:5,pending:true,earned:237}
   const old=restoreProfile({run:{...base,picks:['repair','rhythm','boost','critical']}})
-  assert.deepEqual(old.run,{...base,picks:['hull','charge','speed','charge']})
-  assert.deepEqual(offer(old.run),offer(restoreProfile(JSON.parse(JSON.stringify(old))).run))
+  assert.equal(old.run,null)
   assert.equal(restoreProfile({run:{...base,picks:['fan','fan','speed','speed']}}).run,null)
 })
 

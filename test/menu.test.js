@@ -3,11 +3,11 @@ import assert from 'node:assert/strict'
 import {home,panelContent} from '../src/ui.js'
 import {perkCard} from '../src/perk-cards.js'
 import {stateFrom} from '../src/profile.js'
-import {CHAPTERS,PERKS,ROOMS,newRun,offer} from '../src/chapters.js'
+import {CHAPTERS,MAX_LEVEL,PERKS,ROOMS,newRun,offer} from '../src/chapters.js'
 
-test('the preview, shortcut and action describe the same upgrade in saved offer order',()=>{
+test('the preview, shortcut and action describe the same upgrade in the current offer order',()=>{
   const state=stateFrom()
-  const run=state.profiles[0].run={...newRun(0,4566),pending:true,kills:2}
+  const run=state.profiles[0].run={...newRun(0,4566),pending:true,kills:2,xp:6}
   const before=structuredClone(run)
   const html=panelContent('offer',state)
   const captures=regex=>[...html.matchAll(regex)].map(m=>m[1])
@@ -15,32 +15,33 @@ test('the preview, shortcut and action describe the same upgrade in saved offer 
   assert.deepEqual(captures(/data-preview="([^"]+)"/g),offer(run))
   assert.deepEqual(captures(/aria-keyshortcuts="(\d)"/g),['1','2','3'])
   assert.match(html,/id="panel-title">Выбери навык</)
-  assert.match(home(state,'campaign','port'),/Выбери навык/)
+  assert.doesNotMatch(home(state,'campaign','port'),/Выбери навык|Продолжить|Заново/)
   assert.match(html,/data-action="home"/)
   assert.deepEqual(run,before)
 })
 
-test('level and guard offers explain the reward and show the next sector',()=>{
+test('level and boss offers explain the reward and show the next wave',()=>{
   const state=stateFrom(),p=state.profiles[0]
-  p.run={...newRun(0,96),pending:true,kills:2}
-  assert.match(panelContent('offer',state),/Уровень 1 \/ 8/)
-  Object.assign(p.run,{room:5,kills:13,picks:['hull','speed','charge']})
+  p.run={...newRun(0,96),pending:true,kills:2,xp:6}
+  assert.ok(panelContent('offer',state).includes(`Уровень 1 / ${MAX_LEVEL}<`))
+  Object.assign(p.run,{room:10,xp:125,loot:[{name:'Пулемётная турель II',wave:10}],picks:['hull','speed','charge']})
   const guard=panelContent('offer',state)
-  assert.match(guard,/Бонус за стража/)
-  assert.match(guard,/Сектор 06/)
-  assert.match(home(state,'campaign','port'),/Уровень 3\/8/)
+  assert.match(guard,/Бонус за босса «Отбойник»/)
+  assert.match(guard,/Волна 11/)
+  assert.match(guard,/В трюм · Пулемётная турель II/)
+  assert.match(home(state,'campaign','port'),/50 волн · 5 боссов · Без сохранений/)
   assert.doesNotMatch(home(state,'arena','port'),/Уровень/)
 })
 
-test('the skill offer names the upcoming guard or chapter flagship only before its sector',()=>{
+test('the skill offer names an upcoming boss or superboss before its wave',()=>{
   const state=stateFrom(),p=state.profiles[0]
   for(const [i,chapter] of CHAPTERS.entries()){
-    p.run={...newRun(i,96),pending:true,room:4}
-    assert.match(panelContent('offer',state),/Страж сектора/)
-    p.run.room=5
+    p.run={...newRun(i,96),pending:true,room:9}
+    assert.ok(panelContent('offer',state).includes('Босс «'+chapter.bosses[0].name+'»'))
+    p.run.room=10
     assert.ok(panelContent('offer',state).includes(chapter.name))
     p.run.room=ROOMS-1
-    assert.ok(panelContent('offer',state).includes(`Флагман «${chapter.boss}»`))
+    assert.ok(panelContent('offer',state).includes(`Супербосс «${chapter.boss}»`))
   }
 })
 
@@ -76,7 +77,8 @@ test('a locked planet can be previewed without changing or starting a run',()=>{
     assert.equal(html.match(/data-action="preview:/g).length,CHAPTERS.length)
     assert.ok(html.includes(chapter.boss))
     assert.equal(html.includes('class="cta" disabled'),i!==0)
-    assert.equal(html.includes('Продолжить'),i===0)
+    assert.equal(html.includes('Начать'),i===0)
+    assert.doesNotMatch(html,/Продолжить|Заново/)
   }
   assert.deepEqual(p.run,newRun(0,13))
 })

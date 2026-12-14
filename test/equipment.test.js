@@ -6,7 +6,7 @@ import {PRIMARY} from '../src/arsenal.js'
 import {Battle} from '../src/battle.js'
 import {encounterRandom} from '../src/sector.js'
 import {restoreProfile,upgrade,quote} from '../src/profile.js'
-import {ChapterBattle,newRun,settle,offer} from '../src/chapters.js'
+import {ChapterBattle,ROOMS,newRun,settle,offer} from '../src/chapters.js'
 import {fullFit} from './loadout.js'
 import {itemPower} from '../src/power.js'
 
@@ -93,11 +93,11 @@ test('loot always contains 3–7 pieces, allows repeats and gives level II about
   assert.deepEqual(reload(fit),fit)
 })
 
-test('only completed campaign runs pay loot, once per win, including repeat clears',()=>{
+test('only completed campaign runs pay final loot, once per win, including repeat clears',()=>{
   const p=restoreProfile()
   for(const end of ['cleared','lost','won','won']){
     const run=p.run=newRun(0,931)
-    if(end==='won')run.room=15
+    if(end==='won')run.room=ROOMS
     const b=new ChapterBattle(p)
     b.end=end
     const before=carried(p.fit)
@@ -220,13 +220,14 @@ test('new offers exclude course weapon perks without a gun and survive refitting
   for(let seed=0;seed<80;seed++){
     const r=p.run=newRun(0,seed)
     p.fit.installed.gun=null
-    settle(p,{run:r,room:1,end:'cleared',kills:2,player:{x:0,z:0,angle:0,hp:1,max:1}})
+    settle(p,{run:r,room:1,end:'cleared',kills:2,xp:6,player:{x:0,z:0,angle:0,hp:1,max:1}})
     const hand=offer(r)
     assert.equal(hand.length,3)
     assert.ok(hand.every(id=>!['twin','multi','heavy','cryo','focus','fan','wings'].includes(id)))
     p.fit.inventory.gatling=1
     assert.ok(install(p.fit,'gun','gatling'))
-    assert.deepEqual(offer(restoreProfile(p).run),hand)
+    assert.deepEqual(offer(r),hand)
+    assert.equal(restoreProfile(p).run,null)
   }
 })
 

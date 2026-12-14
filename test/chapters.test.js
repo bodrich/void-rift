@@ -4,7 +4,7 @@ import {fullFit} from './loadout.js'
 import {Controls} from '../src/bindings.js'
 import {Battle} from '../src/battle.js'
 import {CHAPTERS,ROOMS,MAX_LEVEL,ChapterBattle,choose,equipment,levelProgress,newRun,offer,reward,runLevel,settle} from '../src/chapters.js'
-import {available,restoreProfile,stateFrom,upgrade} from '../src/profile.js'
+import {available,restoreProfile,stateFrom,serializeState,upgrade} from '../src/profile.js'
 
 const dt=1/120
 const fresh=()=>{
@@ -75,128 +75,164 @@ test('stopping and aiming never cause an uncommanded shot',()=>{
   assert.equal(Math.hypot(b.player.vx,b.player.vz),0)
 })
 
-test('each chapter grants eight levels by wave 13–14, plus choices at 5 and 10, crediting each battle once',()=>{
-  let p=restoreProfile()
-  assert.equal(MAX_LEVEL,8)
-  for(const [chapter,map] of CHAPTERS.entries()){
-    assert.equal(p.chapter,chapter)
-    assert.equal(available(p,chapter),true)
-    assert.equal(map.rooms.length,ROOMS)
-    if(chapter<2)assert.equal(available(p,chapter+1),false)
-    p.run=newRun(chapter,252)
-    assert.equal(runLevel(p.run),0)
-    const levels=[],bonuses=[]
-    for(let i=1;i<=ROOMS;i++){
-      const b=new ChapterBattle(p)
-      assert.equal(b.player.ship,'frigate')
-      assert.equal(b.wave,i)
-      assert.equal(b.system,map.system)
-      assert.equal(!!b.flagship,i%5===0)
-      assert.ok(b.enemies.length>0)
-      for(let j=0;j<20;j++)b.step(dt,{fire:false,primary:false})
-      finish(b)
-      assert.equal(b.end,i===ROOMS?'won':'cleared')
-      const before=p.credits,previous=runLevel(p.run)
-      assert.equal(settle(p,b),reward(chapter,i))
-      assert.equal(settle(p,b),0)
-      assert.equal(p.credits,before+reward(chapter,i))
-      assert.equal(p.best[chapter],i)
-      if(i===ROOMS){
-        assert.equal(p.run,null)
-        assert.equal(b.run.picks.length,10)
-        assert.equal(b.run.pending,false)
-        assert.equal(runLevel(b.run),8)
-        break
-      }
-      const level=runLevel(p.run)
-      if(level>previous){
-        assert.equal(level,previous+1)
-        assert.ok(p.run.pending)
-        levels.push(i)
-      }else if(p.run.pending)bonuses.push(i)
-      const saved=p.run
-      p=restoreProfile(JSON.parse(JSON.stringify(p)))
-      assert.deepEqual(p.run,saved)
-      if(p.run.pending){
-        assert.equal(p.run.room,i)
-        assert.throws(()=>new ChapterBattle(p),/усиление/)
-        const options=offer(p.run)
-        assert.equal(new Set(options).size,3)
-        assert.deepEqual(options,offer(saved))
-        assert.equal(choose(p.run,'unknown'),false)
-        assert.ok(choose(p.run,options[0]))
-      }
-      assert.equal(choose(p.run,offer(p.run)[0]),false)
-      assert.equal(p.run.room,i+1)
-      assert.equal(p.run.picks.length,level+Math.floor(i/5))
-      assert.deepEqual(restoreProfile(p).run,p.run)
-      crossGate(p)
-    }
-    assert.equal(levels.length,8)
-    assert.equal(levels[0],1)
-    assert.ok([13,14].includes(levels.at(-1)))
-    assert.deepEqual(bonuses,[5,10])
-  }
-  assert.deepEqual(p.best,[15,15,15])
-  assert.equal(p.chapter,2)
-})
-
-test('live XP is provisional, carries over on clear and stops at level eight',()=>{
-  const p=fresh(),b=new ChapterBattle(p)
-  assert.deepEqual(levelProgress(p.run),{level:0,current:0,needed:2})
-  shot(b,b.enemies[0])
-  assert.deepEqual(levelProgress(p.run,b.kills),{level:0,current:1,needed:2})
-  assert.deepEqual(levelProgress(restoreProfile(p).run),{level:0,current:0,needed:2})
-  finish(b)
-  settle(p,b)
-  assert.deepEqual(levelProgress(p.run),{level:1,current:0,needed:3})
-  const run={...p.run,kills:11}
-  assert.deepEqual(levelProgress(run),{level:3,current:1,needed:5})
-  assert.deepEqual(levelProgress({...run,kills:100}),{level:8,current:0,needed:0})
-})
-
-test('legacy extra cards survive automatic transitions, missing earned cards are rejected',()=>{
-  const p=fresh()
-  Object.assign(p.run,{room:8,kills:20,picks:Array(7).fill('charge'),health:.5})
-  for(const room of [8,9,10,11]){
-    const b=new ChapterBattle(p)
-    assert.equal(b.room,room)
-    finish(b)
-    settle(p,b)
-    if(p.run.pending)choose(p.run,offer(p.run)[0])
-    crossGate(p)
-    assert.deepEqual(restoreProfile(p).run,p.run)
-  }
-  assert.equal(p.run.room,12)
-  assert.equal(p.run.picks.length,10)
-  assert.ok(p.run.health>.67)
-  assert.equal(restoreProfile({run:{...p.run,picks:[]}}).run,null)
-})
-
-test('boss thresholds trigger escorts or a shield recharge exactly once per phase',()=>{
-  for(const chapter of [0,1,2]){
-    const p=fresh()
-    Object.assign(p.run,{chapter,room:ROOMS})
-    const b=new ChapterBattle(p),boss=b.flagship
-    const before=b.enemies.length
-    assert.equal(b.leaderName,CHAPTERS[chapter].boss)
-    assert.ok(boss.z<b.player.z&&!b.blocked(b.player,boss))
-    boss.hp=1
+function checkBossPhases(b,spec){
+  const boss=b.flagship
+  assert.equal(b.leaderName,spec.name)
+  assert.ok(boss.z<b.player.z&&!b.blocked(b.player,boss))
+  for(const phase of spec.phases){
+    const count=b.enemies.length,pattern=boss.pattern
+    boss.hp=Math.floor(boss.max*phase.at)+1
     boss.shield=0
     b.step(dt)
-    if(chapter===1)assert.equal(boss.shield,boss.shieldMax)
-    else assert.equal(b.enemies.length,before+2)
-    boss.shield=0
+    assert.equal(boss.pattern,pattern)
+    assert.equal(b.enemies.length,count)
+    assert.equal(boss.shield,0)
+    boss.hp--
     b.step(dt)
-    assert.equal(b.flagship,boss)
-    assert.equal(b.phases.length,0)
-    assert.equal(boss.shield,chapter===1?boss.shieldMax:0)
-    assert.equal(b.enemies.length,before+[2,0,4][chapter])
+    assert.equal(boss.pattern,phase.pattern)
+    assert.equal(boss.shield,boss.shieldMax*(phase.shield??0))
+    const expected=count+(phase.support?.length??0)
+    assert.equal(b.enemies.length,expected)
     boss.shield=0
     b.step(dt)
     assert.equal(boss.shield,0)
-    assert.equal(b.enemies.length,before+[2,0,4][chapter])
+    assert.equal(b.enemies.length,expected)
+    assert.equal(b.flagship,boss)
   }
+  assert.equal(b.phases.length,0)
+}
+
+const levelWaves=[1,3,6,9,12,15,19,22,26,29,32,36,39,43,46,49]
+const bossDrops=[[10,'turret'],[30,'shield']]
+
+for(const escorts of [true,false]){
+  test('50 waves, four bonus choices and one payment per battle '+(escorts?'with all boss phases':'with instant boss kills'),()=>{
+    const p=restoreProfile()
+    assert.equal(MAX_LEVEL,levelWaves.length)
+    assert.equal(ROOMS,50)
+    for(const [chapter,map] of CHAPTERS.entries()){
+      assert.equal(p.chapter,chapter)
+      assert.ok(available(p,chapter))
+      assert.equal(map.rooms.length,ROOMS)
+      assert.equal(available(p,chapter+1),false)
+      const r=p.run=newRun(chapter,252)
+      assert.equal(runLevel(r),0)
+      const levels=[],bonuses=[]
+      for(let i=1;i<=ROOMS;i++){
+        const b=new ChapterBattle(p)
+        assert.equal(b.player.ship,'frigate')
+        assert.equal(b.wave,i)
+        assert.equal(b.waveCount,ROOMS)
+        assert.equal(b.system,map.system)
+        assert.equal(!!b.flagship,i%10===0)
+        assert.ok(b.enemies.length>0)
+        if(b.flagship){
+          const spec=map.bosses[i/10-1]
+          assert.equal(b.flagship.superboss,i===ROOMS)
+          assert.equal(b.flagship.projectId,spec.projectId)
+          if(escorts)checkBossPhases(b,spec)
+        }
+        const xp=b.enemies.reduce((n,e)=>n+e.xp,0),startXP=r.xp
+        finish(b)
+        assert.equal(b.xp,xp)
+        assert.equal(b.end,i===ROOMS?'won':'cleared')
+        const before=p.credits,previous=runLevel(r)
+        assert.equal(settle(p,b),reward(chapter,i))
+        assert.equal(settle(p,b),0)
+        assert.equal(p.credits,before+reward(chapter,i))
+        assert.equal(p.best[chapter],i)
+        assert.equal(r.xp,startXP+xp)
+        if(i===ROOMS){
+          assert.equal(p.run,null)
+          assert.equal(r.picks.length,MAX_LEVEL+4)
+          assert.equal(r.pending,false)
+          assert.equal(runLevel(r),MAX_LEVEL)
+          assert.equal(p.cleared,chapter+1)
+          assert.deepEqual(r.loot.slice(0,bossDrops.length).map(m=>[m.wave,m.type]),bossDrops)
+          assert.deepEqual(r.loot.slice(bossDrops.length),b.loot)
+          break
+        }
+        assert.equal(p.cleared,chapter)
+        const level=runLevel(r)
+        if(level>previous){
+          assert.equal(level,previous+1)
+          assert.ok(r.pending)
+          levels.push(i)
+        }else if(r.pending)bonuses.push(i)
+        if(r.pending){
+          assert.equal(r.room,i)
+          assert.throws(()=>new ChapterBattle(p),/усиление/)
+          const options=offer(r)
+          assert.equal(new Set(options).size,3)
+          assert.deepEqual(options,offer(r))
+          assert.equal(choose(r,'unknown'),false)
+          assert.ok(choose(r,options[0]))
+        }
+        assert.equal(choose(r,offer(r)[0]),false)
+        assert.equal(r.room,i+1)
+        assert.equal(r.picks.length,level+Math.floor(i/10))
+        assert.equal(restoreProfile(p).run,null)
+        crossGate(p)
+      }
+      assert.deepEqual(levels,levelWaves)
+      assert.deepEqual(bonuses,[10,20,30,40])
+      assert.equal(r.earned,[2536,3087,3634][chapter])
+    }
+    assert.deepEqual(p.best,[50,50,50])
+    assert.equal(p.chapter,2)
+  })
+}
+
+test('live XP counts each ship once, carries over on clear and stops at the level cap',()=>{
+  const p=fresh(),b=new ChapterBattle(p)
+  assert.deepEqual(levelProgress(p.run),{level:0,current:0,needed:6})
+  shot(b,b.enemies[0])
+  shot(b,b.enemies[0])
+  assert.equal(b.xp,3)
+  assert.deepEqual(levelProgress(p.run,b.xp),{level:0,current:3,needed:6})
+  assert.equal(p.run.xp,0)
+  finish(b)
+  settle(p,b)
+  const [first,second,third,fourth]=CHAPTERS[0].levels
+  assert.deepEqual(levelProgress(p.run),{level:1,current:0,needed:second-first})
+  const run={...p.run,xp:third+1}
+  assert.deepEqual(levelProgress(run),{level:3,current:1,needed:fourth-third})
+  assert.deepEqual(levelProgress({...run,xp:5000}),{level:MAX_LEVEL,current:0,needed:0})
+})
+
+test('old and new saves discard the live run in every slot, even on a card or at a gate',()=>{
+  const state=stateFrom()
+  for(const [i,p] of state.profiles.entries()){
+    p.run=newRun(0,i)
+    if(i>0){
+      const b=new ChapterBattle(p)
+      finish(b)
+      settle(p,b)
+      if(i===2)assert.ok(choose(p.run,offer(p.run)[0]))
+    }
+  }
+  const before=structuredClone(state)
+  const raw=JSON.parse(serializeState(state))
+  assert.deepEqual(state,before)
+  for(const profile of raw.profiles)assert.equal('run' in profile,false)
+  for(const saved of [state,raw]){
+    const restored=stateFrom(saved)
+    for(const [i,p] of restored.profiles.entries()){
+      assert.deepEqual(p,{...before.profiles[i],run:null})
+    }
+  }
+})
+
+test('a record of 15 in the new campaign grants no unlock, earned legacy access survives reloading',()=>{
+  const p=restoreProfile({best:[15,0,0],cleared:0})
+  assert.equal(available(p,1),false)
+  const old=restoreProfile({best:[15,15,3]})
+  assert.equal(old.cleared,2)
+  assert.ok(available(old,2))
+  old.best[0]=27
+  assert.deepEqual(restoreProfile(old),old)
+  assert.equal(restoreProfile({best:[14,15,15]}).cleared,0)
+  assert.equal(restoreProfile({best:[50,49,50]}).cleared,1)
 })
 
 test('loss drops temporary perks only, training cannot settle a campaign run',()=>{
@@ -250,9 +286,10 @@ test('isolated profile slots reject invalid chapter, ship and run data',()=>{
   assert.equal(state.profiles[1].fit.installed.engine,'quad')
 })
 
-test('legacy ship choices migrate to Vector without losing loadout, credits or the current run',()=>{
+test('legacy ship choices migrate to Vector and keep loadout, credits and unlocked chapters only',()=>{
   for(const ship of [1,2]){
     const previous=fresh()
+    delete previous.cleared
     previous.best=[15,15,3]
     previous.chapter=2
     previous.ship=ship
@@ -261,9 +298,9 @@ test('legacy ship choices migrate to Vector without losing loadout, credits or t
     const restored=restoreProfile(JSON.parse(JSON.stringify(previous)))
     assert.equal(restored.ship,0)
     assert.equal(equipment(restored).ship,'frigate')
-    assert.equal(new ChapterBattle(restored).player.ship,'frigate')
+    assert.ok(available(restored,2))
     assert.equal(restored.credits,previous.credits)
-    assert.deepEqual(restored.run,previous.run)
+    assert.equal(restored.run,null)
     assert.deepEqual(restored.fit,previous.fit)
     assert.deepEqual(restored.best,previous.best)
   }
