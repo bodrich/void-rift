@@ -169,7 +169,7 @@ function spindle(lod){
   // diagonal headings keep the stationary west approach clear.
   for(let i=0;i<4;i++){
     g.frame((i+.5)*TAU/4)
-    if(lod===2){powerBoom(g,10.58,2.457);continue}
+    if(lod===2){powerBoom(g,10.58,2.587);continue}
     g.box(6.8,2.41,.41,.24,11.27,graphite)
     g.box(6.82,2.57,.19,.128,11.23,alloy)
     for(const s of [-1,1])g.box(13.87,2.43,2.59,.17,3.82,foil,1.61*s)

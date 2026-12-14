@@ -133,7 +133,10 @@ export function observatory(g){
 // it. Upper rails and wiring leave the central web open to the sky.
 export function powerBoom(g,r,y){
   const length=(r+.87-1.42)/9
+  g.box(1.359,y,.797,.522,.829,graphite,0,.081)
+  g.box(1.636,y+.185,.866,.251,.277,steel,0,.039)
   for(const s of sides){
+    g.rod([s*.302,y-.846,1.185],[s*.224,y-.107,2.334],.121,alloy)
     g.box(6.43,y+.107,.079,.117,10.31,s<0?alloy:steel,s*.224)
     g.box(6.429,y-.093,.091,.112,10.25,rail,s*.224)
     g.box(6.519,y+.088,.045,.064,10.2,copper,s*.304)
