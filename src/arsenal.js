@@ -120,16 +120,34 @@ function launch(game,p,origin,angle,spec,aim,flash=true){
   if(flash)game.emit('muzzle',shot)
 }
 
-const missileRadius=7,missileTurn=3,missileAcceleration=21
+const missileRadius=7,missileTurn=3,missileAcceleration=21,missileLead=.5
+
+// A weak lock can only resolve an area around the ship. Keep the same
+// uncertainty for the whole flight, including brief trips back into view.
+function trackingMargin(shot,target,visibility){
+  if(!shot.friend||!visibility)return 0
+  const loss=1-visibility(target)
+  if(!loss)return 0
+  const lock=shot.guidance??shot
+  lock.slack??=(4*(target.r+shot.r)+missileLead*Math.hypot(target.vx,target.vz))*Math.sqrt(Math.random())
+  return lock.slack*loss
+}
 
 // Turn the flight path including the ship's launch momentum. Hold speed
 // through a wide bend and resume accelerating on the way out.
-function steerMissile(shot,target,goal,dt){
+function steerMissile(shot,target,goal,dt,margin){
   const speed=Math.hypot(shot.vx,shot.vz)
   const course=speed?Math.atan2(shot.vx,shot.vz):shot.angle
-  const lead=Math.min(.5,distance(shot,goal)/Math.max(20,speed))
-  const desired=heading(shot,{x:goal.x+target.vx*lead,z:goal.z+target.vz*lead})
-  const delta=turn(course,desired)
+  const lead=Math.min(missileLead,distance(shot,goal)/Math.max(20,speed))
+  const aim={x:goal.x+target.vx*lead,z:goal.z+target.vz*lead}
+  let delta=turn(course,heading(shot,aim))
+  if(margin){
+    // Turn just enough to reach the edge of that area. An accurate
+    // launch already crossing it keeps its course.
+    const range=distance(shot,aim)
+    const tolerance=range>margin?Math.asin(margin/range):Math.PI
+    delta-=clamp(delta,-tolerance,tolerance)
+  }
   const limit=Math.min(missileTurn,speed/missileRadius)*dt
   const angle=course+clamp(delta,-limit,limit)
   const turning=Math.abs(delta)>.4&&speed>=missileTurn*missileRadius
@@ -142,13 +160,13 @@ function steerMissile(shot,target,goal,dt){
 
 // Turret missiles leave the tube straight. Micro-rockets keep their own
 // thrust steering and lock rules. Both coast once the motor burns out.
-export function guide(shot,dt){
+export function guide(shot,dt,targetVisibility){
   const fast=shot.kind==='swarm',{target,local}=shot.guidance??shot
   const burn=Math.min(dt,(fast?1.65:2.2)-shot.age)
   if(burn<=0)return
   if(target?.hp>0&&(fast||shot.age>=.1)){
     const goal=local?fromLocal(target,local):target
-    if(!fast)return steerMissile(shot,target,goal,burn)
+    if(!fast)return steerMissile(shot,target,goal,burn,trackingMargin(shot,target,targetVisibility))
     const t=clamp(distance(shot,goal)/36,.1,.75)
     const desired=heading(shot,{x:goal.x+(target.vx-shot.vx)*t*.86,z:goal.z+(target.vz-shot.vz)*t*.86})
     const limit=burn*6.4

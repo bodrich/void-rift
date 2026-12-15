@@ -176,6 +176,7 @@ export class View {
     fire.blasts.ignite(sample,1,.5)
     fire.wreckage.destroy({kind:'scout',scale:.46,pitch:0,angle:0,bank:0,x:0,z:0,vx:0,vz:0})
     fire.impacts.flakes.emit(0,new T.Vector3(),new T.Vector3(1,0,0),.6,.21,.5,1,17)
+    fire.cinders.emit(0,new T.Vector3(),new T.Vector3(1,0,0),.6,0,0,.12,.5)
     fire.impacts.stone({...sample,time:0,rock:{x:0,z:-1,r:1}},null)
     const rocket={...sample,kind:'missile',x:1}
     const beam={...sample,kind:'beam',endX:-2,endZ:1,endHeight:.4,power:.72,color:0xff285c}
@@ -300,7 +301,7 @@ export class View {
       }
     })
   }
-  cameraUpdate(p,dt,shake={x:0,z:0},gate){
+  cameraUpdate(p,dt,shake={x:0,z:0},gate,lossTime=0){
     const c=this.camera
     advanceReturn(this,dt)
     if(this.shiftX||this.shiftY)c.setViewOffset(this.w,this.h,this.shiftX*this.w,this.shiftY*this.h,this.w,this.h)
@@ -312,12 +313,20 @@ export class View {
     const offset=new T.Vector3(p.vx*lead,0,p.vz*lead).clampLength(0,this.hullScale*1.95)
     this.lead.lerp(offset,1-Math.exp(-3.7*dt))
     this.center.set(p.x+shake.x,this.towHeight||0,p.z+shake.z).add(this.lead)
+    // Once flight has ended the simulation stops, but the wreck coasts.
+    // Follow its momentum and ease off the lead without changing pilot zoom.
+    const close=T.MathUtils.smoothstep(lossTime,0,.84)
+    if(lossTime>0){
+      this.center.x+=p.vx*lossTime
+      this.center.z+=p.vz*lossTime
+      this.center.addScaledVector(this.lead,-close)
+    }
     const warp=gate&&!this.reducedMotion?this.warp.frame(gate,p,this.center):null
     this.optics.warp.value=warp?.flash??0
     this.optics.aperture.value=warp?(1-warp.scale)*.55:0
-    const radius=this.range*this.hullScale*Math.max(1,1/c.aspect)*(warp?.scale??1)
-    const a=(this.inclination+(warp?.tilt??0))*rad,arm=radius*Math.cos(a)
-    const bearing=this.cameraBearing=this.bearing+(warp?.bearing??0)
+    const radius=this.range*this.hullScale*Math.max(1,1/c.aspect)*(warp?.scale??1)*(1-.32*close)
+    const a=(this.inclination+(warp?.tilt??0)-6*close)*rad,arm=radius*Math.cos(a)
+    const bearing=this.cameraBearing=this.bearing+(warp?.bearing??0)+.095*close
     c.position.set(arm*Math.sin(bearing),radius*Math.sin(a),arm*Math.cos(bearing)).add(this.center)
     c.lookAt(this.center)
     c.updateMatrixWorld()
@@ -513,7 +522,7 @@ export class View {
     this.optics.arrival.value=1
     this.dust.visible=false
     this.worldGroup.visible=true
-    this.cameraUpdate(p,dt,shake,game.gate)
+    this.cameraUpdate(p,dt,shake,game.gate,game.end==='lost'&&!this.reducedMotion?game.resultTime:0)
     this.orbit.haze.value=T.MathUtils.damp(this.orbit.haze.value,game.fog?1:0,4,dt)
     this.orbit.animate(t,this.camera,this.reducedMotion?null:p)
     this.hero.visible=p.hp>0

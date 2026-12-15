@@ -2,6 +2,7 @@ import {PARTICLE_LAYER} from './soft-depth.js'
 import {REFRACTION_LAYER} from './shield.js'
 import * as T from 'three'
 import {driveLamp} from './rays.js'
+import {shockLife,shockRadius} from './detonation.js'
 import {Diffusion} from './diffusion.js'
 import {photometry,lens,apertureMeter} from './photometry.js'
 import {lighting,projectSun} from './lighting.js'
@@ -33,7 +34,7 @@ const composite=`
   varying vec2 coord;
   uniform sampler2D frame,diffused,iris,refraction;
   uniform bool refractShield;
-  uniform bool perspectiveView;
+  uniform bool perspectiveView,particleLayer;
   uniform vec3 flightPlane;
   uniform vec4 pulse,wake,contact;
   uniform vec2 impact;
@@ -105,6 +106,10 @@ const composite=`
     float edge=2.*dot(radial,radial);
     shift+=radial*(.032*aberration*edge);
     vec4 image=texture2D(frame,uv);
+    // The colour target carries foreground coverage in alpha during combat.
+    // The opaque depth behind the fireball may belong to a distant planet.
+    float foreground=particleLayer?min(1.,image.a):0.;
+    if(particleLayer)image.a=1.;
     if(dot(shift,shift)>1.e-9){
       image.r=texture2D(frame,uv+shift*.34).r;
       image.b=texture2D(frame,uv-shift*.27).b;
@@ -130,7 +135,7 @@ const composite=`
     vec3 light=texture2D(incident,uv).rgb;
     vec3 glow=bloom>0.?texture2D(diffused,uv).rgb*(2.*bloom):vec3(0.);
     vec2 screen=(coord-.5)*size;
-    vec3 c=cameraBlur(uv,image.rgb);
+    vec3 c=mix(cameraBlur(uv,image.rgb),image.rgb,foreground);
     c*=1.-light.r*vec3(.57,.53,.42)*(1.-smoothstep(.32,.91,max(max(c.r,c.g),c.b)));
     if(perspectiveView){
       float nearSurface=1.-smoothstep(58.,116.,depthAt(uv));
@@ -151,7 +156,7 @@ const composite=`
       float disc=length((coord-star.xy)*size)/max(.0001,solarDisc.x);
       backdrop*=1.-(1.-smoothstep(1.,4.,disc))*light.g*smoothstep(820.,920.,z);
       vec3 distant=mix(c,vec3(dot(c,vec3(.23,.66,.11))),.17);
-      c=mix(c,distant*vec3(.68,.70,.78)+vec3(.009,.008,.022),backdrop);
+      c=mix(c,distant*vec3(.68,.70,.78)+vec3(.009,.008,.022),backdrop*(1.-foreground));
     }
     // Subtle dither keeps low-contrast gradients from banding at 8 bits.
     float dither=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
@@ -260,6 +265,23 @@ export class Optics {
     this.contact.w=0
     this.refractShield.value=false
     if(!view.reducedMotion){
+      // Refract at the expanding front of the strongest visible reactor.
+      // A moving ship may be several lengths away from the initial impact.
+      for(const burst of view.fire.blasts.children){
+        const b=burst.userData
+        if(!b.main||!burst.visible)continue
+        const t=b.age*b.life/shockLife
+        // Ramp the displacement up with the visible front. A full-strength
+        // pulse at radius zero would magnify the deck like a glass bead.
+        const power=(1-t)*T.MathUtils.smoothstep(t,.1,.39)*Math.min(.71,b.scale*.102)
+        if(power<=this.pulse.w)continue
+        const p=burst.position,spot=view.project(p.x,p.z,p.y)
+        const r=spot.px*shockRadius*b.scale*(.09+t*(2-t))*.89
+        if(spot.behind||spot.x< -r||spot.x>view.w+r||spot.y< -r||spot.y>view.h+r)continue
+        this.pulseDepth.value=spot.depth
+        this.angle.value=Math.max(.13,Math.abs((view.camera.position.y-p.y)/spot.depth))
+        this.pulse.set(spot.x/view.w,1-spot.y/view.h,r/view.h,power)
+      }
       this.refractShield.value=view.bubble.visible
       for(const enemy of view.enemies.values()){
         if(enemy.userData.bubble.visible)this.refractShield.value=true
@@ -316,7 +338,7 @@ export class Optics {
       solarDisc:{value:this.solarDisc},transmission:{value:this.pupil.texture},
       warmth:lighting.warmth,region:lighting.region,
       zBuffer:{value:this.frame.depthTexture},clipRange:{value:this.clipRange},
-      perspectiveView:this.perspective,scale:this.scale,star:{value:this.star},
+      perspectiveView:this.perspective,particleLayer:{value:false},scale:this.scale,star:{value:this.star},
       incident:{value:this.incident.texture},previousClip:{value:this.previousClip},
       speed:this.speed,focus:this.focus,ev:this.ev,aperture:this.aperture,arrival:this.arrival,warp:this.warp,flightPlane:{value:this.flightPlane},
       contact:{value:this.contact},impact:{value:this.impact},
@@ -325,7 +347,7 @@ export class Optics {
     this.blit=pass(`
       uniform sampler2D frame;
       void main(){
-        gl_FragColor=texelFetch(frame,ivec2(gl_FragCoord.xy),0);
+        gl_FragColor=vec4(texelFetch(frame,ivec2(gl_FragCoord.xy),0).rgb,0.);
       }`)
     this.meter=pass(apertureMeter)
     this.exposure=pass(photometry)
@@ -356,9 +378,10 @@ export class Optics {
   drawParticles(cam){
     const fx=this.particles,r=this.renderer
     const source=this.mix.uniforms.frame
+    this.mix.uniforms.particleLayer.value=false
     source.value=this.frame.texture
     if(!fx?.visible||!cam.isPerspectiveCamera)return
-    if(!fx.flares.visible&&!fx.impacts.rocks.dust.visible&&!fx.blasts.children.some(m=>m.visible))return
+    if(!fx.flares.visible&&!fx.cinders.visible&&!fx.impacts.rocks.dust.visible&&!fx.blasts.children.some(m=>m.visible))return
     this.clipRange.set(cam.near,cam.far)
     // Resolve the scene, then sample colour and depth from a separate target.
     // A texture copy here stalls the first hit on ANGLE/Metal.
@@ -372,6 +395,7 @@ export class Optics {
     r.autoClear=clear
     cam.layers.mask=mask
     source.value=this.combined.texture
+    this.mix.uniforms.particleLayer.value=true
   }
   render(scene,cam,combat=false){
     const r=this.renderer

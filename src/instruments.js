@@ -1,3 +1,4 @@
+import {t,seconds} from './i18n.js'
 import {turn,clamp} from './flight.js'
 import {damageText,losses,lossSign} from './damage-numbers.js'
 import {box,overlaps,placePin,pinLeader,nearbySlot} from './hud-layout.js'
@@ -67,7 +68,7 @@ export class Instruments{
       }
       ctx.setLineDash(urgent?[]:[5,4]);ctx.stroke()
       if(!index){
-        const text=label+' · '+time.toFixed(1).replace('.',',')+' с'
+        const text=t.hud.hazard[label]+' · '+seconds(time)
         const width=Math.ceil(ctx.measureText(text).width)+16
         const tag=placePin(layout,w,h,clamp(x,width/2+3,w-width/2-3),clamp(y-20,17,h-layout.footer-15),width,24)
         const tone=ctx.fillStyle

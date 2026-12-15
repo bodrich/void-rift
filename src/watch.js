@@ -1,11 +1,8 @@
+import {t,labels} from './i18n.js'
 import {encounterRandom} from './sector.js'
 
 export const bounty={scout:100,frigate:100,corvette:250,cruiser:600}
-export const command={
-  brace:{name:'Скоба',order:'Сомкнуться',hint:'Передача до 20 ед. щита'},
-  relay:{name:'Семафор',order:'Смена места',hint:'Обмен местами у транспорта'},
-  pole:{name:'Полюс',order:'Общий сбор',hint:'Сбор у флагмана'}
-}
+export const command=labels(()=>t.commands)
 const eligible=(id,row)=>id==='R7'&&row.role==='escort'&&['frigate','corvette'].includes(row.classId)?'relay':
   ['R4','R10'].includes(id)&&row.classId==='corvette'?'brace':
   ['R8','R10'].includes(id)&&row.classId==='cruiser'?'pole':null

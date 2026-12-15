@@ -5,13 +5,13 @@ import {distance,heading,turn} from '../../src/flight.js'
 // Chapter index, wave, turret layout, gear rank, upgrade level, strafe direction,
 // preferred range, available skills, encounter seed, initial warp exit.
 const setups=[
-  [0, 8,'LLM',1, 2, 1, 8,'chain twin split hull thermal glide speed', 3957,true],
+  [0, 8,'LLM',1, 2, 1, 8,'chain twin split hull thermal reflect speed', 3957,true],
   [0, 6,'BBM',1, 2,-1,11,'twin thermal hull speed ricochet', 6201],
-  [0,14,'MML',2, 5, 1, 9,'fan split rush belt speed chain hull reflect glide thermal charge field twin',1275],
-  [0,15,'LBL',2, 2,-1,10,'wings charge chain twin hull fan ricochet thermal cryo speed field belt reflect glide',8091],
-  [1,13,'LLL',1, 2,-1, 8,'belt fan speed twin chain hull cryo focus glide reflect thermal split',2753],
+  [0,14,'MML',2, 5, 1, 9,'fan split rush belt speed chain hull reflect hull thermal charge field twin',1275],
+  [0,15,'LBL',2, 2,-1,10,'wings charge chain twin hull fan ricochet thermal cryo speed field belt reflect hull',8091],
+  [1,13,'LLL',1, 2,-1, 8,'belt fan speed twin chain hull cryo focus hull reflect thermal split',2753],
   [1, 6,'BMB',1, 1, 1, 9,'wings heavy chain hull thermal',4518,true],
-  [1,12,'MLM',2, 4,-1,10,'twin heavy ricochet fan hull belt speed chain reflect glide split',3458],
+  [1,12,'MLM',2, 4,-1,10,'twin heavy ricochet fan hull belt speed chain reflect hull split',3458],
   [1,15,'LLB',3, 5, 1,11,'wings chain hull thermal field belt fan twin charge ricochet split speed multi cryo',2671],
   [2,10,'MMM',2, 2, 1, 8,'chain twin fan thermal belt speed split wings hull',2345],
   [2, 9,'BLL',2, 3,-1,10,'cryo twin belt chain split speed ricochet hull',8573],

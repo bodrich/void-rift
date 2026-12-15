@@ -104,18 +104,7 @@ export function resolve(a,b,slide){
   if(slide&&vn<=1.6&&vn>=-.3&&Math.abs(tangent)>1.3)
     slide({...point,vx:-nz*tangent,vz:nx*tangent})
   const wa=1/a.mass,wb=stat?0:1/b.mass,ia=1/a.inertia,ib=stat?0:1/b.inertia
-  // On boost, divert the incoming component along the rock without
-  // kicking the nose around. Ordinary collisions retain their restitution.
-  const glide=stat&&a.overdrive&&a.loadout?.perks?.has('glide')&&vn>0&&!(a.glideCooldown>0)
-  if(glide){
-    a.glideCooldown=5
-    a.glideTime=2
-    a.omega=0
-    const incoming=Math.max(0,a.vx*nx+a.vz*nz)
-    a.vx-=incoming*nx
-    a.vz-=incoming*nz
-  }
-  const impulse=glide?0:1.22*Math.max(0,vn)/(wa+wb+ra*ra*ia+rb*rb*ib)
+  const impulse=1.22*Math.max(0,vn)/(wa+wb+ra*ra*ia+rb*rb*ib)
   const push=(body,weight,dw)=>{
     body.x+=nx*weight*penetration/(wa+wb);body.z+=nz*weight*penetration/(wa+wb)
     body.vx+=nx*impulse*weight;body.vz+=nz*impulse*weight
@@ -123,7 +112,7 @@ export function resolve(a,b,slide){
   }
   push(a,-wa,-ra*ia)
   if(!stat)push(b,wb,rb*ib)
-  if(vn>1.6&&!glide)return point
+  if(vn>1.6)return point
 }
 
 // Mix turn, strafe and reverse in local space for ships and their escorts.
@@ -163,8 +152,6 @@ export function pilotDrive(p,dt,input){
   else if(!input.boost)p.boost=Math.min(p.boostMax,p.boost+dt*(p.loadout.engine.recovery??.53))
   if(p.boost<1e-9)p.boost=0
   p.overdrive=active&&p.boost>0
-  if(p.glideCooldown>0)p.glideCooldown=Math.max(0,p.glideCooldown-dt)
-  if(p.glideTime>0)p.glideTime=Math.max(0,p.glideTime-dt)
   if(p.loadout.perks?.has('rush')){
     p.boostHeld=p.overdrive?(p.boostHeld??0)+dt:0
     p.rushCooldown=Math.max(0,(p.rushCooldown??0)-dt)
@@ -225,7 +212,7 @@ export function integrate(p,dt,throttle,steer,strafe,brake,boost) {
   const f=p.vx*sin+p.vz*cos,s=-p.vx*cos+p.vz*sin
   const axial=(brake?f>0:throttle<0)?jetPower(p,0,0,true):working
   const motion=p.motionFactor??1
-  const lateral=handling*(p.strafeRate??1)*jetPower(p,0,brake||!strafe?-s:strafe)*(p.glideTime>0?1.2:1)*motion
+  const lateral=handling*(p.strafeRate??1)*jetPower(p,0,brake||!strafe?-s:strafe)*motion
   const engine=(boost?11.5:5.28*spec)*(p.acceleration??1)*axial*(drive?.thrust??1)*motion
   const cap=(boost?12.2:pilot?7.55:fast?6.3:4.25)*(drive?.speed??1)*motion
   const stopping=(drive?.brake??1)*(p.acceleration??1)

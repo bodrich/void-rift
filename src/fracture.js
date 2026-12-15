@@ -40,20 +40,35 @@ function divide(faces,limit,pieces){
 
 export function splitHull(geo,scale){
   const {position,assembly,normal,paint,fixture}=geo.attributes
-  const pieces=[]
+  const pieces=[],limit=maxSpan/scale
+  const box=new Box3(),p=new Vector3()
   for(let i=0;i<position.count;){
-    const faces=[],id=assembly.getW(i)
+    const start=i,id=assembly.getW(i)
+    box.makeEmpty()
     do{
-      const points=[0,1,2].map(j=>new Vector3().fromBufferAttribute(position,i+j))
-      faces.push({points,index:i})
-      i+=3
+      box.expandByPoint(p.fromBufferAttribute(position,i++))
     }while(i<position.count&&assembly.getW(i)===id)
-    divide(faces,maxSpan/scale,pieces)
+    // Most fittings already fit in one section. Copy those runs directly
+    // instead of building a temporary polygon for every face on the kill frame.
+    box.getSize(p)
+    if(Math.max(p.x,p.y,p.z)<=limit){
+      pieces.push({start,end:i,center:box.getCenter(new Vector3())})
+      continue
+    }
+    const faces=[]
+    for(let j=start;j<i;j+=3){
+      const points=[0,1,2].map(k=>new Vector3().fromBufferAttribute(position,j+k))
+      faces.push({points,index:j})
+    }
+    divide(faces,limit,pieces)
   }
   // The hull uses flat normals, paint and fixture IDs per triangle. Only
   // positions and the new rigid pivots need to change at a cut.
   let count=0
-  for(const {faces} of pieces)for(const {points} of faces)count+=(points.length-2)*3
+  for(const {faces,start,end} of pieces){
+    if(!faces)count+=end-start
+    else for(const {points} of faces)count+=(points.length-2)*3
+  }
   const wreck=new BufferGeometry()
   for(const name of ['position','assembly','normal','paint','fixture']){
     const {array,itemSize}=geo.attributes[name]
@@ -61,8 +76,16 @@ export function splitHull(geo,scale){
   }
   const out=wreck.attributes
   let k=0
-  for(const {faces,center} of pieces){
+  for(const {faces,center,start,end} of pieces){
     const seed=(k*.61803398875)%1
+    if(!faces){
+      for(const name of ['position','normal','paint','fixture']){
+        const {array,itemSize:n}=geo.attributes[name]
+        out[name].array.set(array.subarray(start*n,end*n),k*n)
+      }
+      for(let j=start;j<end;j++)out.assembly.setXYZW(k++,center.x,center.y,center.z,seed)
+      continue
+    }
     for(const {points,index} of faces)for(let j=2;j<points.length;j++){
       for(const p of [points[0],points[j-1],points[j]]){
         out.position.setXYZ(k,p.x,p.y,p.z)
@@ -112,10 +135,13 @@ function deck(geo){
 export function fracture(geo,origin,scale){
   const height=deck(geo)
   const wave=new Uint8Array(size*size).fill(255),queue=new Uint16Array(size*size)
-  let start=0,nearest=Infinity
+  let start=0,nearest=Infinity,core=0,center=Infinity
   for(let i=0;i<height.length;i++)if(Number.isFinite(height[i])){
-    const d=(coordinate(i%size)-origin.x)**2+(coordinate(i>>6)-origin.z)**2
+    const x=coordinate(i%size),z=coordinate(i>>6)
+    const d=(x-origin.x)**2+(z-origin.z)**2
     if(d<nearest){nearest=d;start=i}
+    // Anchor the reactor on a real deck, even on a forked or offset hull.
+    if(x*x+z*z<center){center=x*x+z*z;core=i}
   }
   let end=1
   queue[0]=start
@@ -129,13 +155,17 @@ export function fracture(geo,origin,scale){
       queue[end++]=n
     }
   }
-  // Sample successive fronts, preserving large quiet gaps between vents.
+  // The last compartment must open before the results overlay, even on
+  // a cruiser hit at the end of a long outrigger. The GPU uses this clock too.
+  const stepTime=Math.min(unit*scale*.091,.46/Math.max(1,wave[queue[end-1]]))
+  const surface=k=>new Vector3(coordinate(k%size),height[k],coordinate(k>>6))
+  const reactor={local:surface(core),delay:Math.max(.16,Math.min(.31,.075+wave[core]*stepTime))}
   const vents=[]
-  for(const f of [.08,.32,.55,.8,.98]){
+  for(const f of [.08,.32,.73,.98]){
     const k=queue[Math.floor(end*f)]
-    const local=new Vector3(coordinate(k%size),height[k],coordinate(k>>6))
-    if(vents.some(v=>v.local.distanceTo(local)<.48))continue
-    vents.push({local,delay:.054+wave[k]*unit*scale*.091})
+    const local=surface(k)
+    if(local.distanceTo(reactor.local)<.48||vents.some(v=>v.local.distanceTo(local)<.48))continue
+    vents.push({local,delay:.054+wave[k]*stepTime})
   }
-  return {wave,vents,size}
+  return {wave,vents,size,stepTime,reactor}
 }

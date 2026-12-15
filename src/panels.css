@@ -67,7 +67,7 @@
 .training-module.stat{gap:12px;border:0}
 .training-module.stat input[type=range]{flex:1}
 .training-module span:first-child{width:6em}
-.training-gear:has([data-track="regenLevel"]) .training-module span:first-child{width:8em}
+.training-gear:has([data-track="regenLevel"],[data-track="delayLevel"]) .training-module span:first-child{width:8em}
 .training-module .setting-value{width:5.5em;white-space:nowrap;color:var(--cyan)}
 .training-module input:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}
 .training-stats{margin-top:auto;padding-top:10px;border-top:1px solid var(--line)}
@@ -151,6 +151,40 @@
 .stat input[type=checkbox]:checked::after{justify-self:end;background:var(--ink)}
 .setting-value{font:500 .88em var(--mono);color:white;min-width:4ch;text-align:end}
 
+/* The first visit keeps the live ship in view while the pilot chooses. */
+#panel[data-page=language]{
+  margin:auto 8vw auto auto;width:min(26em,43vw);padding:1.9em 2em 2.1em;
+  font-size:clamp(15px,min(1.45vw,2.4vh),20px);border:1px solid #80cffc52;border-top:2px solid var(--cyan);
+  background:linear-gradient(123deg,#102746f5,#08132bf2 54%,#0a0f29f0);box-shadow:0 1em 5em #01051bcc
+}
+#panel[data-page=language]::backdrop{backdrop-filter:none;background:linear-gradient(90deg,transparent 32%,#03081a66 70%,#03061a88)}
+.language-mark{display:flex;align-items:center;gap:.9em;color:var(--cyan)}
+.language-mark::after{content:'';flex:1;height:2px;background:linear-gradient(90deg,#7edbfa70,transparent 88%,var(--hot) 88%)}
+.language-mark .i{width:1.8em;height:1.8em;stroke-width:1.45}
+#panel[data-page=language] h2{margin:.57em 0 .9em;font-size:1.83em;line-height:1.18;font-weight:620;letter-spacing:-.015em}
+#panel[data-page=language] h2 span{display:block}
+.language-choice{
+  display:flex;align-items:center;gap:.85em;width:100%;padding:.72em .94em;
+  background:linear-gradient(105deg,#183458,#102040);border:1px solid #739fd05e;
+  font-size:1.18em;font-weight:550;color:#f2f8ff
+}
+.language-choice+.language-choice{margin-top:.52em}
+.language-choice span{font:500 .72em var(--mono);letter-spacing:.07em;color:var(--cyan);border-right:1px solid #7cd5ff55;padding-right:1.2em}
+.language-choice .i{margin-left:auto;height:.87em;width:.65em;color:var(--cyan)}
+.language-choice:is(:hover,:focus-visible){
+  border-color:var(--cyan);background:linear-gradient(105deg,#19547c,#11315a);color:white;
+  box-shadow:inset 3px 0 var(--cyan);outline:0
+}
+@media(max-aspect-ratio:6/5){
+  #panel[data-page=language]{width:min(26em,90vw);margin:auto auto 7vh;padding:1.5em}
+  #panel[data-page=language]::backdrop{background:linear-gradient(transparent 25%,#02061880)}
+}
+@media(max-height:490px),(max-width:410px){
+  #panel[data-page=language]{padding:1.12em}
+  #panel[data-page=language] h2{font-size:1.5em;margin:.35em 0 .65em}
+  .language-choice{padding:.6em .8em}
+}
+
 /* Leave the scene unobscured beside the controls, including on pause. */
 body:has(#panel[open][data-page=settings]) :is(#frame,#combat){visibility:hidden}
 body.flying:has(#panel[open][data-page=settings]) #universe{translate:max(-23.5vw,-280px) 0}
@@ -162,7 +196,22 @@ body.flying:has(#panel[open][data-page=settings]) #universe{translate:max(-23.5v
 #panel[data-page=settings]::backdrop{
   backdrop-filter:none;background:linear-gradient(90deg,transparent 35%,#02071b55 58%,#02071b max(76%,100% - 282px))
 }
-#panel[data-page=settings] h2{margin:.17em 0 .52em}
+#panel[open][data-page=settings]{display:grid;grid-template-columns:1fr auto;align-content:start}
+#panel[data-page=settings] > *{grid-column:1/-1}
+#panel[data-page=settings] h2{grid-column:1;grid-row:2;margin:.17em 0 .52em}
+#panel[data-page=settings] .language-setting{
+  grid-column:2;grid-row:2;display:flex;align-items:center;gap:.42em;margin:0 0 .65em;
+  color:#d6e5ff;font-size:.89em;min-height:0
+}
+.language-setting .i{width:1.28em;height:1.28em;color:var(--cyan)}
+.language-setting select{
+  font:inherit;font-weight:550;cursor:pointer;padding:.36em .54em;color:white;background:#152749;border:1px solid #74bde48c
+}
+.language-setting select:hover{border-color:var(--cyan)}
+.language-setting select:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+@media(max-width:380px){
+  #panel[data-page=settings] .language-setting{grid-column:1/-1;grid-row:3;justify-self:start}
+}
 .settings-tabs,.presets{display:flex}
 .settings-tabs{border-bottom:1px solid var(--line)}
 .settings-tabs button{display:flex;align-items:center;gap:.52em;justify-content:center;flex:1;

@@ -788,7 +788,6 @@ export function releasePatrol(model){
 // cache budget and lifetime but never changes the intact ship.
 const wrecks=new WeakMap()
 export function wreckGeometry(geo,scale){
-  if(scale<.75)return geo
   let variants=wrecks.get(geo)
   if(!variants){
     variants=new Map()

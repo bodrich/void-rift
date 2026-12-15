@@ -15,7 +15,7 @@ if(!['starter','campaign'].includes(mode)||!Number.isSafeInteger(count)||count<1
   throw Error('node test/campaign-sim.js <starter|campaign> <число профилей> [вылетов на профиль в кампании]')
 
 const priority=['doubleDamage','doubleHull','chain','ricochet','thermal','belt','multi','split','heavy',
-  'wings','field','fan','focus','cryo','rush','charge','hull','reflect','twin','speed','glide']
+  'wings','field','fan','focus','cryo','rush','charge','hull','reflect','twin','speed']
 const pilots={
   normal:t=>Math.sin(t*.62)>0?1:-1,
   easy:t=>Math.sin(t*.62)>0?.45:-.45,

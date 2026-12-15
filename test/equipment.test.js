@@ -58,12 +58,13 @@ test('slot, size and ownership checks prevent incompatible or duplicate installa
   assert.deepEqual(reload(fit),fit)
 })
 
-test('only the autocannon, Aegis and Contour can drop or be equipped in their slots',()=>{
+test('only the autocannon, Aegis, Contour and Nanoswarm can drop or be equipped in their slots',()=>{
   const fit=createFit()
   for(const [key,id,wave,retired] of [
     ['gun','gatling',9,Object.keys(PRIMARY).filter(k=>k!=='gatling')],
     ['shield','aegis',6,['flux','prism']],
-    ['engine','quad',null,['twin','octa']]
+    ['engine','quad',null,['twin','octa']],
+    ['repair','nano',12,['field']]
   ]){
     for(const kind of retired){
       fit.inventory[kind]=3
@@ -95,7 +96,7 @@ test('loot always contains 3–7 pieces, allows repeats and gives level II about
       total++
     }
   }
-  assert.deepEqual(kinds,new Set(['laser','bullet','missile','gatling','aegis','quad','nano','field']))
+  assert.deepEqual(kinds,new Set(['laser','bullet','missile','gatling','aegis','quad','nano']))
   assert.deepEqual([...sizes].sort(),[3,4,5,6,7])
   assert.ok(Math.abs(rare/total-.2)<.015)
   assert.equal(carried(fit),total)
@@ -124,7 +125,7 @@ test('only completed campaign runs pay final loot, once per win, including repea
 })
 
 test('three identical copies advance exactly one level for all models, never past X',()=>{
-  const base=['bullet-0','laser-0','missile-0','gatling','aegis','quad','field','nano']
+  const base=['bullet-0','laser-0','missile-0','gatling','aegis','quad','nano']
   for(const start of base){
     let fit=createFit(),id=start
     const type=itemFor(fit,id).type
@@ -256,6 +257,43 @@ test('Aegis capacity and recharge have independent prices and persist across mer
   assert.equal(upgrade(p,'shield','regenLevel'),false)
 })
 
+test('Nanoswarm repair rate and delay upgrade independently across tiers and saves',()=>{
+  const p=restoreProfile()
+  p.fit.inventory.nano=3
+  assert.ok(install(p.fit,'repair','nano'))
+  const stats=()=>{const r=resolveLoadout(p.fit).repair;return [r.regen,r.delay]}
+  assert.deepEqual(stats(),[1,8])
+  assert.ok(upgrade(p,'repair','delayLevel'))
+  p.fit=reload(p.fit)
+  assert.deepEqual(stats(),[1,7.6])
+  assert.equal(quote(p,'repair','delayLevel').price,300)
+  assert.equal(quote(p,'repair','moduleLevel').price,150)
+  assert.ok(upgrade(p,'repair','moduleLevel'))
+  assert.equal(p.credits,0)
+  assert.deepEqual(stats(),[1.25,7.6])
+  assert.ok(merge(p.fit,'nano','repair'))
+  p.fit=reload(p.fit)
+  assert.deepEqual(stats(),[1.563,7.6])
+  assert.equal(itemFor(p.fit,'nano-9').delayLevel,2)
+  assert.equal(tune(p.fit,'quad','delayLevel',3),false)
+})
+
+test('Shipyard copies convert to Nanoswarm at the same tier without upgrading the new delay',()=>{
+  const fit=createFit({
+    installed:{repair:'field-3'},
+    inventory:{field:2,'field-3':1,'nano-3':2,'field-10':1,'field-0':1},
+    upgrades:{field:{moduleLevel:8},nano:{moduleLevel:5}}
+  })
+  assert.equal(fit.installed.repair,'nano-3')
+  assert.deepEqual(fit.inventory,{...createFit().inventory,nano:2,'nano-3':3})
+  assert.equal(fit.upgrades.field,undefined)
+  const repair=resolveLoadout(fit).repair
+  assert.equal(repair.moduleLevel,8)
+  assert.equal(repair.delayLevel,1)
+  assert.equal(repair.delay,8)
+  assert.deepEqual(reload(fit),fit)
+})
+
 test('retired equipment keeps its tiers, quantities, slots and best paid ranks on load',()=>{
   const saved={
     installed:{port:'bullet-0',gun:'rail-9',engine:'twin-3',shield:'prism-1'},
@@ -308,13 +346,15 @@ test('old profiles retain fitted gear and paid spares, taking the best module ra
   assert.deepEqual(restoreProfile({fit:{installed,upgrades:{}}}).fit,createFit())
   const fit=restoreProfile({kills:10,fit:{installed,upgrades:{
     'laser-0':{damageLevel:2,rateLevel:3},'laser-1':{damageLevel:3},'laser-2':{rateLevel:2},quad:{level:2},
-    flux:{level:3},prism:{level:2}
+    flux:{level:3},prism:{level:2},field:{level:3}
   }}}).fit
   assert.deepEqual(fit.installed,{...installed,shield:'aegis'})
   assert.deepEqual(fit.upgrades.laser,{damageLevel:3,rateLevel:3})
   assert.deepEqual(fit.upgrades.aegis,{moduleLevel:3,regenLevel:3})
   assert.equal(itemFor(fit,'quad').moduleLevel,2)
-  assert.deepEqual(cargo(fit).map(m=>m.id),['aegis','laser-2'])
+  assert.equal(itemFor(fit,'nano').moduleLevel,3)
+  assert.equal(itemFor(fit,'nano').delayLevel,1)
+  assert.deepEqual(cargo(fit).map(m=>m.id),['aegis','nano','laser-2'])
   assert.deepEqual(reload(fit),fit)
 })
 

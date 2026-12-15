@@ -2,6 +2,8 @@ import * as T from 'three'
 import {particleDepth,PARTICLE_LAYER} from './soft-depth.js'
 import {noiseVolume} from './noise.js'
 
+export const shockLife=.58,shockRadius=1.74
+
 // March through expanding, advected plasma. Front-to-back integration leaves
 // cooler material around the hot interior; fragments use the same depth buffer.
 const vs=`
@@ -15,6 +17,7 @@ const fs=`
 ${particleDepth}
 varying vec3 entry,center;
 uniform float age,seed,radius;
+uniform bool shipFire;
 uniform vec3 axis;
 uniform highp sampler3D field;
 float noiseAt(vec3 p){return texture(field,p/32.).r;}
@@ -81,6 +84,50 @@ vec4 breach(vec3 local,vec3 ray,float span,float dither){
   return sum;
 }
 
+// Follow the expanding gas in its own frame. A coarse displacement carries
+// the smaller folds outwards. The hot inner faces show through gaps in the
+// cooling shell before the centre thins out and the last filaments fade.
+vec4 fireball(vec3 local,vec3 ray,float span,float dither){
+  float stepSize=span/32.;
+  vec3 p=local+ray*stepSize*dither;
+  vec4 sum=vec4(0.);
+  float flash=exp(-age*10.5);
+  float cooling=smoothstep(.08,.59,age);
+  float hollow=smoothstep(.18,.74,age);
+  vec3 wind=vec3(seed,-age*1.57,seed*.37+age*.86);
+  for(int i=0;i<32;i++){
+    float r=length(p);
+    vec3 q=p*(4.62+age*1.32)+wind;
+    float roll=noiseAt(q.yzx*.59+seed)-.5;
+    q+=vec3(1.51,-1.86,.86)*roll-p*(age*1.82);
+    float f=clouds(q);
+    float shape=.57-r+1.89*(f-.49)+.43*roll;
+    shape-=hollow*(.16+.51*(1.-smoothstep(.16,.52,r)));
+    float density=smoothstep(-.044,.36,shape)*(1.-smoothstep(.75,.99,r));
+    if(density>.002){
+      float shade=noiseAt(q-p*1.37);
+      float grain=noiseAt(q.zxy*7.39+f*2.1);
+      float fringe=exp(-abs(shape-.073)*18.);
+      float ash=smoothstep(.41,.69,f+.16*(grain-.5));
+      // Light can only escape through thin, torn folds. Keep the broad
+      // outer mass copper and charcoal even at the peak of ignition.
+      float heat=1.19+.29*flash-1.01*age-.74*r;
+      heat+=.57*roll+1.47*(.5-shade)+.82*(grain-.5)+.28*fringe-.63*ash-.37*cooling;
+      vec3 soot=mix(vec3(.028,.019,.03),vec3(.193,.169,.164),shade*(.38+.53*fringe));
+      vec3 col=soot+vec3(1.09,.133,.013)*smoothstep(.14,.59,heat);
+      col+=vec3(.72,.39,.058)*smoothstep(.46,.88,heat);
+      col+=vec3(.72,.64,.32)*smoothstep(.8,1.19,heat);
+      col+=vec3(.9,.72,.64)*smoothstep(1.14,1.58,heat);
+      col+=vec3(.87,.18,.026)*fringe*cooling*(.53+.89*roll);
+      float a=1.-exp(-density*stepSize*11.4);
+      sum+=vec4(col*a,a)*(1.-sum.a);
+      if(sum.a>.985)break;
+    }
+    p+=ray*stepSize;
+  }
+  return sum*(1.-smoothstep(.37,1.,age));
+}
+
 void main(){
   vec3 ray=normalize(entry-cameraPosition);
   vec3 local=(entry-center)/radius;
@@ -92,6 +139,10 @@ void main(){
   if(span<=.0001)discard;
   float stepLength=span/38.;
   float dither=fract(52.982*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))));
+  if(shipFire){
+    gl_FragColor=fireball(local,ray,span,dither);
+    return;
+  }
   if(dot(axis,axis)>.5){
     gl_FragColor=breach(local,ray,span,dither);
     return;
@@ -154,7 +205,8 @@ export class Detonations extends T.Group{
     if(!m){
       m=new T.Mesh(sphere,new T.ShaderMaterial({
         vertexShader:vs,fragmentShader:fs,transparent:true,depthWrite:false,premultipliedAlpha:true,
-        uniforms:{...this.depth,axis:{value:new T.Vector3()},age:{value:0},field:{value:noiseVolume()},seed:{value:0},radius:{value:0}}
+        uniforms:{...this.depth,axis:{value:new T.Vector3()},age:{value:0},field:{value:noiseVolume()},
+          seed:{value:0},radius:{value:0},shipFire:{value:false}}
       }))
       if(this.depth)m.layers.set(PARTICLE_LAYER)
       m.renderOrder=2
@@ -162,7 +214,10 @@ export class Detonations extends T.Group{
     }
     this.index=(this.index+1)%38
     m.position.set(location.x,location.height??.14,location.z)
-    m.userData={main:location.main,age:-delay/life,scale,life,vy:location.vy||0,vx:(location.vx||0)*.29,vz:(location.vz||0)*.29,active:true}
+    const inherit=location.jet?.29:1
+    m.userData={main:!!location.main,age:-delay/life,scale,life,vy:location.vy||0,
+      vx:(location.vx||0)*inherit,vz:(location.vz||0)*inherit,active:true}
+    m.material.uniforms.shipFire.value=!!(location.main||location.vent)
     const axis=m.material.uniforms.axis.value
     if(location.jet)axis.copy(location.jet)
     else axis.set(0,0,0)
@@ -180,7 +235,8 @@ export class Detonations extends T.Group{
       m.position.x+=d.vx*step;m.position.z+=d.vz*step;m.position.y+=d.vy*step
       m.visible=true
       const plume=m.material.uniforms.axis.value.lengthSq()>.5
-      const size=d.scale*(.096+.94*Math.pow(d.age,plume?.35:.41))
+      const size=d.scale*(d.main?.158+.72*(1-Math.exp(-9.6*d.age))+.17*d.age:
+        .096+.94*Math.pow(d.age,plume?.35:.41))
       m.scale.setScalar(size)
       m.material.uniforms.radius.value=size
       m.material.uniforms.age.value=d.age

@@ -1,3 +1,4 @@
+import {t} from './i18n.js'
 import {Battle,hull,enemyDefense,ROCKS,RADIUS} from './battle.js'
 import {distance,heading,intercept} from './flight.js'
 import {configureRaider} from './patrol-combat.js'
@@ -12,7 +13,7 @@ import {flyEnemy,updateBoss} from './chapter-tactics.js'
 export {CHAPTERS,ROOMS,GUARD_INTERVAL,isGuard,isBoss,bossAt} from './chapter-fleets.js'
 export {PERKS,level,offer} from './perks.js'
 
-export const VECTOR={key:'frigate',name:'VX-07 «Вектор»'}
+export const VECTOR={key:'frigate',get name(){return t.vector}}
 export const MAX_LEVEL=CHAPTERS[0].levels.length
 
 export function equipment(profile,run=null){
@@ -50,9 +51,9 @@ export function chapterShip(spec,room){
   const e=configureRaider(hull(frame.kind,0,0,0),spec)
   const boss=!!spec.phases
   const base=boss?spec.hp*2:Math.round(spec.hp*3*(1+.009*(room-1)))
-  return Object.assign(e,enemyDefense(base+spec.shield),{boss,superboss:boss&&room===ROOMS,
-    shieldReserve:spec.shield,
-    name:spec.name,xp:spec.xp,maneuver:spec.maneuver,range:spec.range})
+  return {...e,...enemyDefense(base+spec.shield),boss,superboss:boss&&room===ROOMS,
+    shieldReserve:spec.shield,get name(){return spec.name},
+    xp:spec.xp,maneuver:spec.maneuver,range:spec.range}
 }
 
 export function choose(run,key){
@@ -115,13 +116,14 @@ function rocksFor(chapter,room){
 }
 
 export class ChapterBattle extends Battle{
+  get leaderName(){return this.flagship?.name}
   groupsById={}
   links=[]
   serial=0
   xp=0
   constructor(profile,emit,arriving=false){
     const run=profile.run
-    if(!run||run.pending)throw Error('Сначала выбери усиление')
+    if(!run||run.pending)throw Error(t.errors.perk)
     super(emit,true,equipment(profile,run))
     this.free=false
     this.run=run
@@ -178,12 +180,11 @@ export class ChapterBattle extends Battle{
       const boss=code==='B',spec=boss?bossAt(this.map,this.room):this.map.fleet[code]
       const e=chapterShip(spec,this.room)
       const id=++this.serial
-      Object.assign(e,{id:'R'+this.room+'-'+id,group:'Волна '+this.room,spin:id%2?1:-1,
+      Object.assign(e,{id:'R'+this.room+'-'+id,group:'wave-'+this.room,spin:id%2?1:-1,
         phase:this.random()*Math.PI*2,gun:1.65+i*.72})
       this.place(e,Math.PI+(i-(formation.length-1)/2)*spread/formation.length)
       if(boss){
         this.flagship=e
-        this.leaderName=spec.name
         this.phases=spec.phases.slice()
         e.pattern=spec.pattern
         e.nextVolley=2.5

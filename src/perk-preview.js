@@ -158,17 +158,6 @@ function preview(canvas){
     },1.13)
   }
 
-  function glide(){
-    const p=phase(2.15,.52)
-    // The rock moves past the near wing as the ship slides along the tangent.
-    const x=415-798*p
-    local(207,130-14*Math.exp(-((x/90)**2)),-26,()=>{
-      rock(x,94,1.16)
-      ship(1.55)
-      if(Math.abs(x+24)<65)burst(x,38,.59*(1-Math.abs(x+24)/65))
-    })
-  }
-
   function turrets(rush){
     const p=phase(1.64)
     local(rush?184:123,rush?183:155,rush?-26:-6,()=>{
@@ -307,7 +296,7 @@ function preview(canvas){
   }
 
   const draw={
-    reflect,charge:()=>damage(false),hull:()=>armour(false),speed,glide,
+    reflect,charge:()=>damage(false),hull:()=>armour(false),speed,
     twin,ricochet:()=>jump(false),heavy,split,thermal:()=>status(false),chain:()=>jump(true),
     cryo:()=>status(true),focus,rush:()=>turrets(true),fan,belt:()=>turrets(false),wings,field,
     multi,doubleDamage:()=>damage(true),doubleHull:()=>armour(true)

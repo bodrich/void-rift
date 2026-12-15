@@ -5,6 +5,7 @@ import {rayState} from './rays.js'
 import {Detonations} from './detonation.js'
 import {illumination} from './hulls.js'
 import {Wreckage} from './wreckage.js'
+import {Cinders} from './cinders.js'
 import {attitude,toWorld} from './shield.js'
 import {Breakaway,partVector} from './breakaway.js'
 import {Streams} from './streams.js'
@@ -14,7 +15,6 @@ import {beamPower,intensity,rocket as hasMotor,solid as isSolid,sampleTrail} fro
 
 const beam=new T.PlaneGeometry(1,1)
 const ribbon=new T.PlaneGeometry(1,1,16,1)
-const block=new T.BoxGeometry(1,1,1)
 const add={transparent:true,blending:T.AdditiveBlending,depthWrite:false}
 const energyVs=`
   varying vec3 n,viewN,toEye;
@@ -190,7 +190,11 @@ const sparkVs=`
     }
     float t=phase;
     vec4 p=modelViewMatrix*vec4(launch.xyz,1.);
-    if(typeId>6.5){
+    if(typeId>7.5){
+      // A sheet of luminous gas spreads in the flight plane of the wreck.
+      float radius=travel.x*(.09+t*(2.-t));
+      p+=modelViewMatrix*vec4(coord.x*radius+travel.y*dt,0.,coord.y*radius+travel.z*dt,0.);
+    }else if(typeId>6.5){
       vec3 v=mat3(modelViewMatrix)*travel.xyz;
       p.xyz+=v*dt;
       vec2 dir=normalize(v.xy+vec2(.0001));
@@ -253,7 +257,18 @@ const sparkFs=`
     if(gap<=0.)discard;
     float t=phase;
     vec3 color;
-    if(typeId>6.5){
+    if(typeId>7.5){
+      float a=atan(coord.y,coord.x);
+      float r=length(coord);
+      float folds=sin(7.*a+2.*t)+.42*sin(21.*a-3.*t)+.16*cos(58.*a);
+      float band=r-.89-.012*folds;
+      float width=.006+.014*t+.52*fwidth(r);
+      float edge=exp(-abs(band)/width)*min(1.,.018/width);
+      float mist=exp(-abs(band+.047+.02*folds)*18.);
+      float lobe=smoothstep(-1.2,1.1,folds+.33*sin(3.*a+1.3));
+      color=shade*(.42*mist+.63*edge)+vec3(.27,.32,.4)*edge;
+      color*=.53*lobe*smoothstep(.09,.37,t)*(1.-smoothstep(.19,.95,t))*(1.-smoothstep(.93,1.,r));
+    }else if(typeId>6.5){
       float u=coord.x*.5+.5;
       float thread=exp(-coord.y*coord.y*9./(.16+u));
       vec3 ember=mix(shade,vec3(1.28,.116,.009),smoothstep(.09,.88,t));
@@ -319,7 +334,7 @@ const sparkFs=`
     // fade. Wider dust and halo lobes disappear gently at the surface.
     float soft=typeId>6.5?0.:typeId>4.5?.29:typeId>3.5?.48:typeId>.5&&typeId<1.5?.27:0.;
     if(soft>0.)color*=mix(1.,smoothstep(0.,soft,gap),smoothstep(.036,.34,length(coord)));
-    gl_FragColor=vec4(color,1.);
+    gl_FragColor=vec4(color,min(1.,max(color.r,max(color.g,color.b))));
   }`
 
 const ice=[.055,.66,1.42],orange=[1.72,.42,.053],ruby=[1.44,.056,.084],gold=[1.52,.86,.32]
@@ -338,7 +353,7 @@ class Flares extends T.Mesh{
     }
     geo.instanceCount=0
     super(geo,new T.ShaderMaterial({
-      ...add,vertexShader:sparkVs,fragmentShader:sparkFs,uniforms:{time:{value:0}},
+      ...add,premultipliedAlpha:true,vertexShader:sparkVs,fragmentShader:sparkFs,uniforms:{time:{value:0}},
       side:T.DoubleSide,forceSinglePass:true
     }))
     this.frustumCulled=false
@@ -350,7 +365,7 @@ class Flares extends T.Mesh{
     let i=this.first
     // Both classes take a secondary slot first. A delayed particle already
     // writes its attributes now, so it cannot borrow a still-visible flash.
-    const priority=kind===1||kind===4||kind===7
+    const priority=kind===1||kind===4||kind===7||kind===8
     const now=Math.min(time,this.material.uniforms.time.value)
     while(this.reserved[i]>now){
       i=(i+1)%capacity
@@ -404,6 +419,7 @@ class Flares extends T.Mesh{
 export class Ordnance extends T.Group {
   blasts=new Detonations()
   wreckage=new Wreckage()
+  cinders=new Cinders()
   flares=new Flares()
   streams=new Streams()
   breakaway=new Breakaway()
@@ -411,22 +427,19 @@ export class Ordnance extends T.Group {
   ports=[]
   tails=[]
   tracers=[]
-  shards=[]
   elapsed=0
   blastKill=new WeakSet()
   constructor(tex){
     super()
     this.tex=tex
-    this.cloud=new T.InstancedMesh(block,new T.MeshStandardMaterial({color:0xffffff,roughness:.64}),320)
-    this.cloud.frustumCulled=false
-    this.cloud.count=0
-    this.add(this.cloud,this.blasts,this.wreckage,this.flares,this.impacts.flakes,this.impacts.flashes,
+    this.add(this.cinders,this.blasts,this.wreckage,this.flares,this.impacts.flakes,this.impacts.flashes,
       this.impacts.rocks,this.streams,this.breakaway)
   }
   useDepth(optics){
     optics.particles=this
     const depth={sceneDepth:{value:optics.frame.depthTexture},invFrame:{value:optics.pixel},nearFar:{value:optics.clipRange}}
     this.blasts.depth=depth
+    Object.assign(this.cinders.material.uniforms,depth)
     Object.assign(this.flares.material.uniforms,depth)
     Object.assign(this.impacts.rocks.dust.material.uniforms,depth)
     this.flares.layers.set(PARTICLE_LAYER)
@@ -437,6 +450,7 @@ export class Ordnance extends T.Group {
     this.traces=null
     this.ports.length=0
     this.blasts.clearBursts()
+    this.cinders.reset()
     this.wreckage.reset()
     this.streams.update()
     this.breakaway.update(5)
@@ -445,7 +459,6 @@ export class Ordnance extends T.Group {
     for(const light of rayState.localLights.value)light.w=0
     this.tails.length=0
     for(const m of this.tracers)m.visible=false
-    this.shards.length=0
     illumination.heat.value=0
     this.visible=false
     this.elapsed=0
@@ -480,7 +493,7 @@ export class Ordnance extends T.Group {
               normal.clone().applyQuaternion(attitude(target))
             const scale=Math.sqrt(Math.min(1,(p.shot.blast??4)/4))
             this.blasts.ignite({x:point.x,height:point.y,z:point.z,jet,vx:target.vx,vz:target.vz},
-              1.29*scale,.47*scale)
+              1.29*scale,.47*scale,Math.max(0,t-this.elapsed))
           }
         }
         break
@@ -549,20 +562,14 @@ export class Ordnance extends T.Group {
     illumination.heat.value=power
     illumination.flashPoint.value.set(v.x,.47,v.z)
   }
-  explode(v){
+  explode(v,time=this.elapsed){
     const blast=this.blastKill.delete(v)
     const q=new T.Vector3(v.x,0,v.z)
     const px=this.camera?(this.viewportHeight??720)*this.camera.projectionMatrix.elements[5]*
       (v.extent??2)/Math.max(.1,q.distanceTo(this.camera.position)):32
     const detail=T.MathUtils.smoothstep(px,12,32)*(rayState.tracing.value&&!this.reducedMotion?1:.25)
-    const contact=rupture(v,this,blast,detail)
+    const contact=rupture(v,this,blast,detail,time)
     if(!blast)this.flash(contact,1.31)
-    for(let i=0;i<21*detail;i++){
-      const a=Math.random()*Math.PI*2,s=.34+Math.random()*3.5
-      if(this.shards.length>=320)this.shards.shift()
-      this.shards.push({x:v.x,y:0,z:v.z,vx:Math.sin(a)*s+v.vx*.66,vz:Math.cos(a)*s+v.vz*.66,
-        vy:Math.random()*4-2,size:Math.random()**2*.16+.03,ttl:2.6+Math.random()*3,age:0,spin:a})
-    }
     return blast
   }
   update(game){
@@ -585,24 +592,8 @@ export class Ordnance extends T.Group {
     }
     this.breakaway.update(dt)
     this.flares.advance(this.elapsed)
+    this.cinders.advance(this.elapsed)
     illumination.heat.value*=Math.exp(-dt*5.9)
-    const debris=this.cloud
-    this.shards=this.shards.filter(s=>s.age<s.ttl)
-    debris.count=this.shards.length
-    const dummy=new T.Object3D(),color=new T.Color()
-    for(const [i,s] of this.shards.entries()){
-      s.age+=dt
-      dummy.position.set(s.x+s.vx*s.age,s.y+s.vy*s.age,s.z+s.vz*s.age)
-      const k=s.size*Math.min(1,s.ttl-s.age)
-      dummy.scale.set(k,k*.37,k*.64)
-      dummy.rotation.set(s.spin+s.age*2,s.age*s.spin,s.spin*2)
-      dummy.updateMatrix()
-      debris.setMatrixAt(i,dummy.matrix)
-      color.setRGB(.093+Math.max(0,1-s.age*.88)*1.5,.081+Math.max(0,.36-s.age*.4),.086)
-      debris.setColorAt(i,color)
-    }
-    debris.instanceMatrix.needsUpdate=true
-    if(debris.instanceColor)debris.instanceColor.needsUpdate=true
     const lamps=rayState.localLights.value
     const shades=rayState.lightTint.value
     for(const color of shades)color.setHex(0)
@@ -641,8 +632,16 @@ export class Ordnance extends T.Group {
     // two slots for live projectiles even during simultaneous detonations.
     for(const burst of this.blasts.children){
       const b=burst.userData
+      if(burst.visible&&b.main&&b.age<.38){
+        const power=(this.reducedMotion?.58:1)*b.scale*.52*Math.exp(-b.age*10.)
+        if(power>illumination.heat.value){
+          illumination.heat.value=power
+          illumination.flashPoint.value.copy(burst.position)
+        }
+      }
       if(!burst.visible||(!b.main&&b.scale<2.4)||b.age>.57||count>=lamps.length-2)continue
       const p=burst.position
+      if(b.main)shades[count].setRGB(1,.24+.48*Math.exp(-b.age*12),.044+.35*Math.exp(-b.age*24))
       lamps[count++].set(p.x,p.y+.59,p.z,1.+b.scale*(1.-b.age/.57)*1.77)
     }
     for(const b of beams){

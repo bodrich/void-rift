@@ -1,3 +1,4 @@
+import {t} from './i18n.js'
 import {shipSpec} from './fleet.js'
 import {defaultLoadout} from './equipment.js'
 import {systems,restore,partAt} from './systems.js'
@@ -23,7 +24,7 @@ export const WAVE_SIZE=Math.max(...WAVES.map(w=>w.length))
 
 export function waveCount(count){
   if(count===null)return WAVES.length
-  if(!Number.isSafeInteger(count)||count<0)throw new RangeError('Некорректное число врагов')
+  if(!Number.isSafeInteger(count)||count<0)throw new RangeError(t.errors.count)
   return Math.ceil(count/WAVE_SIZE)
 }
 
@@ -280,7 +281,7 @@ export class Battle {
     const remaining=b.life,interval=Math.min(dt,remaining)
     b.lifetime??=(b.age??0)+remaining
     if(rocket(b.kind))sampleTrail(b)
-    if(b.kind==='missile'||b.kind==='swarm')guide(b,dt)
+    if(b.kind==='missile'||b.kind==='swarm')guide(b,dt,this.targetVisibility)
     const speed=Math.hypot(b.vx,b.vz)
     const dx=speed?b.vx/speed:0,dz=speed?b.vz/speed:1
     const range=speed*interval

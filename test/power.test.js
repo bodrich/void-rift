@@ -39,6 +39,7 @@ test('every upgrade increases power at every equipment tier, including the faste
         assert.ok(tune(fit,id,key,rank))
         const next=itemFor(fit,id)
         if(key==='rateLevel')assert.ok(next.interval>0&&next.interval<gear.interval)
+        if(key==='delayLevel')assert.ok(next.delay>0&&next.delay<gear.delay)
         assert.ok(itemPower(next)>itemPower(gear),id+' '+key+' '+rank)
         gear=next
       }

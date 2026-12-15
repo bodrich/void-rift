@@ -7,21 +7,22 @@ import {inspectFleet} from './chapter-intel.js'
 import {flight} from './combat.js'
 import {Sound} from './sound.js'
 import {Controls} from './bindings.js'
-import {pickedPerks} from './perk-cards.js'
+import {t,setLanguage,localizeDocument} from './i18n.js'
 import {perkPreviews} from './perk-preview.js'
 import {effects,presets} from './graphics.js'
-import {CHAPTERS,ROOMS,GUARD_INTERVAL,MAX_LEVEL,runLevel,choose,offer,settle,equipment} from './chapters.js'
+import {choose,offer,settle,equipment} from './chapters.js'
 import {SAVE_KEY,stateFrom,serializeState,startChapter,upgrade} from './profile.js'
 import {SLOTS,install,remove,merge,mergePlan,chapterLoot,trainingFit,tune} from './equipment.js'
 import {shipPower} from './power.js'
 import {mountCarousel} from './carousel.js'
-import {home,missionInfo,panelContent,stat,frame,primary,button,runLabel,runSummary,cr,unlockedCount,lootList,mergeScreen,chapterAction,updateEnergy,trainingHint,updateSlider,updateEffects} from './ui.js'
+import {home,missionInfo,panelContent,pauseScreen,results,unlockedCount,lootList,mergeScreen,updateEnergy,trainingHint,updateSlider,updateEffects} from './ui.js'
 
 const $=s=>document.querySelector(s)
 const dialog=$('#panel'),banner=$('#warning')
-function warn(message){
+function warn(key){
   banner.hidden=false
-  banner.textContent=message
+  banner.dataset.warning=key
+  banner.textContent=t.errors[key]
 }
 function load(){
   try{
@@ -30,19 +31,66 @@ function load(){
     if(Array.isArray(raw?.profiles)&&raw.profiles.some(p=>p?.run))save(loaded)
     return loaded
   }
-  catch{warn('Сохранение недоступно. Используется временный профиль.');return stateFrom()}
+  catch{warn('load');return stateFrom()}
 }
 const state=load(),opts=state.options
 const profile=()=>state.profiles[state.index]
 function save(data=state){
   try{localStorage.setItem(SAVE_KEY,serializeState(data))}
-  catch{warn('Браузер не разрешает сохранить прогресс. Не закрывай игру.')}
+  catch{warn('save')}
 }
 const audio=new Sound(opts),controls=new Controls()
 const cursor={x:innerWidth/2,y:innerHeight/2}
 const pose={zoom:1,rotation:0}
 let mode='campaign',slot=SLOTS[0].key,drag=null,loadout,combat,carousel,previews,intel,training
-let previewScene=false
+let previewScene=false,claimedLoot
+
+function applyLanguage(code){
+  setLanguage(code)
+  localizeDocument()
+  if(!banner.hidden)warn(banner.dataset.warning)
+}
+
+function selectSection(section){
+  for(const tab of dialog.querySelectorAll('.settings-tabs button')){
+    const id=tab.getAttribute('aria-controls'),active=id===section
+    tab.setAttribute('aria-pressed',active)
+    document.getElementById(id).hidden=!active
+  }
+  dialog.scrollTop=0
+}
+
+function changeLanguage(code){
+  if(opts.language===code)return
+  applyLanguage(code)
+  opts.language=code
+  save()
+  if(!combat){close();return warn('start')}
+  if(dialog.dataset.page==='language')return menu()
+
+  // Keep the current tab, training loadout and paused flight intact.
+  if(combat.game)combat.localize()
+  else{
+    const field=$('#enemies')
+    renderHome()
+    if(field&&!field.validity.valid){
+      $('#enemies').value=field.value
+      updateEnemies($('#enemies'))
+    }
+  }
+  const section=dialog.querySelector('.settings-tabs [aria-pressed=true]').getAttribute('aria-controls')
+  const taps=dialog.querySelector('[data-taps]').dataset.taps
+  dialog.innerHTML=panelContent('settings',state,training)
+  selectSection(section)
+  const stamp=dialog.querySelector('[data-taps]')
+  stamp.dataset.taps=taps
+  if(taps>=5){
+    stamp.setAttribute('aria-expanded','true')
+    $('#secret-loot').hidden=false
+    if(claimedLoot)dialog.querySelector('[role="status"]').innerHTML=lootList(claimedLoot)
+  }
+  dialog.querySelector('[data-option="language"]').focus({preventScroll:true})
+}
 
 function renderHome(previousPower){
   carousel?.destroy()
@@ -85,7 +133,7 @@ function close(){
   intel?.release()
   intel=null
   if(dialog.open)dialog.close()
-  if(['offer','intel'].includes(dialog.dataset.page))dialog.replaceChildren()
+  if(['offer','intel','language'].includes(dialog.dataset.page))dialog.replaceChildren()
   dialog.dataset.page=''
 }
 function menu(next='campaign'){
@@ -98,30 +146,6 @@ function menu(next='campaign'){
   $('#frame').scrollTop=0
   renderHome()
 }
-function pauseScreen(game){
-  const progress=game.run?runSummary(game.run):''
-  return frame('Пауза',progress+pickedPerks(game.run)+primary('resume','Продолжить')+
-    '<div class="result-actions">'+button('controls','Управление','plain')+button('settings','Настройки','plain')+'</div>'+
-    button('home',game.run?'Завершить вылет':'Выйти в меню','plain')+
-    (game.run?'<p>Кредиты, добыча и рекорд сохранятся. Новый вылет начнётся с первой волны, без навыков.</p>':''),
-    game.run?runLabel(game.run):'Тренировка','resume')
-}
-function results(game){
-  const won=game.end==='won',run=game.run
-  const title=run?(won?'Глава пройдена':'Корабль потерян'):(won?'Победа':'Поражение')
-  const next=run&&won&&run.chapter<CHAPTERS.length-1
-  const reward=next?`<p>Открыта глава «${CHAPTERS[run.chapter+1].name}».</p>`:
-    won&&run?'<p>Ты прошёл все главы. Теперь можно повторить любую из них.</p>':
-    run?.loot.length?'<p>Добыча уже в трюме. Установить её можно в ангаре.</p>':
-    run?`<p>За победу на ${GUARD_INTERVAL}-й волне ты получишь турель.</p>`:''
-  return frame(title,stat('Сбито кораблей',run?run.kills:game.kills)+
-    (run?stat('Уровень',`${runLevel(run)} / ${MAX_LEVEL}`)+
-      stat('Пройдено волн',`${game.room-Number(!won)} / ${ROOMS}`)+stat('Получено',cr(run.earned)):'')+
-    reward+(run?.loot.length?lootList(run.loot):'')+
-    (run?chapterAction(profile(),next?'next':'retry',next?'Следующая глава':'Ещё раз'):primary('retry','Ещё раз'))+
-    '<footer class="result-actions">'+(run?button('bay','В ангар','plain'):'')+button('home','Главное меню','plain')+'</footer>',
-    run?game.map.name:'Тренировка','home')
-}
 function show(key,content,bossIndex){
   controls.clear()
   drag=null
@@ -131,12 +155,17 @@ function show(key,content,bossIndex){
     save()
   }
   dialog.dataset.page=key
-  dialog.innerHTML=content??(key==='pause'?pauseScreen(combat.game):key==='result'?results(combat.game):panelContent(key,state,training))
+  dialog.innerHTML=content??(key==='pause'?pauseScreen(combat.game):key==='result'?results(combat.game,profile()):panelContent(key,state,training))
   previews=key==='offer'?perkPreviews(dialog,combat.view.skies[profile().run.chapter]):null
   if(!dialog.open)dialog.showModal()
   dialog.scrollTop=0
   if(key==='intel')intel=inspectFleet(dialog,combat.view,profile().chapter,bossIndex)
+  else if(key==='language'){
+    const preferred=navigator.language.startsWith('ru')?'ru':'en'
+    dialog.querySelector('[lang="'+preferred+'"].language-choice').focus({preventScroll:true})
+  }
   else if(key==='settings'){
+    claimedLoot=null
     previewScene=!combat.game
     dialog.querySelector('.settings-tabs button').focus({preventScroll:true})
   }
@@ -144,6 +173,7 @@ function show(key,content,bossIndex){
 }
 function back(){
   const key=dialog.dataset.page
+  if(key==='language')return
   if(key==='offer'||key==='result')return menu(combat.game?.run||key==='offer'?'campaign':'arena')
   if(combat.game&&key!=='pause')return show('pause')
   close()
@@ -177,7 +207,7 @@ function updateEnemies(field){
   $('.classic').setAttribute('aria-pressed',valid&&count===null)
   $('.training-launch .cta').disabled=!valid
   $('#training-hint').textContent=valid?trainingHint(count):field.validity.rangeOverflow?
-    'Слишком большое число врагов':'Введи целое число от нуля и выше'
+    t.training.tooMany:t.training.invalid
   return valid
 }
 function applyEffects(){
@@ -190,6 +220,7 @@ function changeAction(action,source){
   const fit=training?.fit??p.fit
   const before=['fit','remove','merge','upgrade','copyFit','tune'].includes(key)?shipPower(fit).total:undefined
   switch(key){
+    case 'language':return changeLanguage(arg)
     case 'bay':{
       const loot=combat.game?.run?.loot
       if(loot?.length){
@@ -234,13 +265,7 @@ function changeAction(action,source){
     case 'merge':merge(p.fit,arg,socket);break
     case 'upgrade':upgrade(p,slot,arg);break
     case 'resetView':pose.zoom=1;pose.rotation=0;return
-    case 'section':
-      for(const tab of dialog.querySelectorAll('.settings-tabs button')){
-        tab.setAttribute('aria-pressed',tab===source)
-        document.getElementById(tab.getAttribute('aria-controls')).hidden=tab!==source
-      }
-      dialog.scrollTop=0
-      return
+    case 'section':return selectSection(arg)
     case 'preset':
       Object.assign(opts,presets[arg].values)
       return applyEffects()
@@ -253,11 +278,11 @@ function changeAction(action,source){
       }
       return
     case 'claimLoot':{
-      const loot=chapterLoot(p.fit)
+      claimedLoot=chapterLoot(p.fit)
       save()
       if(!combat.game)renderHome()
       const status=dialog.querySelector('[role="status"]')
-      status.innerHTML=lootList(loot)
+      status.innerHTML=lootList(claimedLoot)
       status.scrollIntoView({block:'nearest'})
       audio.play('reward')
       return
@@ -265,7 +290,7 @@ function changeAction(action,source){
     case 'sound':opts.enabled=!opts.enabled;audio.volume();break
     case 'full':{
       const toggle=document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()
-      toggle.catch(()=>warn('Браузер не разрешает полноэкранный режим.'))
+      toggle.catch(()=>warn('full'))
       return
     }
     case 'launch':case 'retry':case 'next':return start()
@@ -308,9 +333,12 @@ function setupInput(){
     const card=e.target.closest('.perk')
     if(card&&card!==document.activeElement)card.focus({preventScroll:true})
   })
+  dialog.addEventListener('change',e=>{
+    if(e.target.dataset.option==='language')changeLanguage(e.target.value)
+  })
   dialog.addEventListener('input',e=>{
     const el=e.target,key=el.dataset.option
-    if(!Object.hasOwn(opts,key))return
+    if(key==='language'||!Object.hasOwn(opts,key))return
     opts[key]=el.type==='checkbox'?el.checked:el.valueAsNumber
     if(Object.hasOwn(effects,key))return applyEffects()
     if(el.type==='range')updateSlider(el)
@@ -332,8 +360,8 @@ function setupInput(){
       }else if(intel&&offerStep[code]){
         e.preventDefault()
         intel.move(offerStep[code])
-      }else if(dialog.dataset.page==='offer'&&offerStep[code]){
-        const cards=[...dialog.querySelectorAll('.perk')]
+      }else if(['offer','language'].includes(dialog.dataset.page)&&offerStep[code]){
+        const cards=[...dialog.querySelectorAll('.perk,.language-choice')]
         const i=cards.indexOf(document.activeElement)
         if(i>=0){
           e.preventDefault()
@@ -342,6 +370,7 @@ function setupInput(){
       }else if(!e.repeat&&code==='KeyP'&&dialog.dataset.page==='pause')close()
       return
     }
+    if(!combat)return
     if(combat.game){
       if(code==='KeyP'||code==='Escape'){
         e.preventDefault()
@@ -366,7 +395,7 @@ function setupInput(){
   // Mouse events report each button independently, including a left release
   // while another button is still held.
   window.addEventListener('mousedown',e=>{
-    if(combat.game&&!dialog.open&&e.button===0&&!e.target.closest('button'))controls.start('Mouse0')
+    if(combat?.game&&!dialog.open&&e.button===0&&!e.target.closest('button'))controls.start('Mouse0')
   })
   window.addEventListener('mouseup',e=>{
     if(e.button===0)controls.release('Mouse0')
@@ -391,7 +420,7 @@ function setupInput(){
   function pause(){
     controls.clear()
     drag=null
-    if(!dialog.open&&combat.game)changeAction('pause')
+    if(!dialog.open&&combat?.game)changeAction('pause')
   }
   window.addEventListener('blur',pause)
   // History navigation can restore an entire live document from bfcache.
@@ -435,7 +464,7 @@ function tick(t){
       updateEnergy(profile())
       nextEnergyUpdate=t+1000
     }
-    if(!dialog.open){
+    if(!dialog.open||dialog.dataset.page==='language'){
       view.adapt(elapsed)
       if(game)combat.step(Math.max(0,Math.min(.085,elapsed)))
       else view.menu(view.reducedMotion?2.2:t/1000,cursor,loadout,mode==='campaign'?null:pose,carousel?.position??0,
@@ -448,6 +477,12 @@ function tick(t){
   requestAnimationFrame(tick)
 }
 
+setupInput()
+if(opts.language)applyLanguage(opts.language)
+else{
+  loadout=equipment(profile())
+  show('language')
+}
 try{
   combat=flight({controls,audio,cursor,opts,
     onEnd(game){if(game.run){settle(profile(),game);save()}},
@@ -459,10 +494,9 @@ try{
   })
   resize()
   window.addEventListener('resize',resize)
-  setupInput()
-  menu()
+  if(opts.language)menu()
   requestAnimationFrame(tick)
 }catch(error){
-  warn('Не удалось запустить игру. Нужен WebGL 2 с аппаратным ускорением.')
+  warn('start')
   console.error(error)
 }

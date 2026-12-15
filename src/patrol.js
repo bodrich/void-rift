@@ -3,30 +3,27 @@
 import {BOUNDS,BY_ID,START,STATIONS,encounterRandom} from './sector.js'
 import {distance} from './flight.js'
 import {patrolProfiles,projectsByClass} from './patrol-profiles.js'
+import {t,labels} from './i18n.js'
 import {command} from './watch.js'
 
 const S='scout',F='frigate',C='corvette',L='cruiser'
 const frigateScale=.8061
 const cruiserScale=1.5*patrolProfiles.frigate.length*frigateScale/patrolProfiles.cruiser.length
 export const frames={
-  scout:{name:'Скаут',cost:1,kind:S,scale:.5121,hp:135,shield:12,speed:7,turn:2.2,
+  scout:{get name(){return t.classes.scout},cost:1,kind:S,scale:.5121,hp:135,shield:12,speed:7,turn:2.2,
     fronts:['gatling','pulse','cutter'],slots:0},
-  frigate:{name:'Фрегат',cost:2,kind:S,scale:frigateScale,hp:270,shield:26,speed:5.3,turn:1.18,
+  frigate:{get name(){return t.classes.frigate},cost:2,kind:S,scale:frigateScale,hp:270,shield:26,speed:5.3,turn:1.18,
     fronts:['gatling','pulse','flak'],slots:3},
-  corvette:{name:'Корвет',cost:3,kind:'heavy',scale:1.7853,hp:480,shield:58,speed:4.4,turn:.78,
+  corvette:{get name(){return t.classes.corvette},cost:3,kind:'heavy',scale:1.7853,hp:480,shield:58,speed:4.4,turn:.78,
     fronts:['flak','pulse','gatling'],slots:3},
-  cruiser:{name:'Крейсер',cost:5,kind:'heavy',scale:cruiserScale,hp:900,shield:98,speed:3,turn:.5,
+  cruiser:{get name(){return t.classes.cruiser},cost:5,kind:'heavy',scale:cruiserScale,hp:900,shield:98,speed:3,turn:.5,
     fronts:['beam','plasma'],slots:5}
 }
-export const roleNames={recon:'Разведчик',courier:'Курьер',guard:'Сторож',escort:'Эскорт',
-  hauler:'Транспорт',collector:'Сборщик',observer:'Наблюдатель',interceptor:'Перехватчик',
-  flank:'Дозорный',flagship:'Флагман'}
-const hardware={gatling:'автопушка',pulse:'импульс',cutter:'резак',flak:'флэк',beam:'луч',
-  plasma:'плазма',laser:'лазер',bullet:'пулемёт',missile:'ракеты'}
+export const roleNames=labels(()=>t.roles)
 export function equipmentText(e){
   const count={}
   for(const key of [...e.guns,...e.turrets.filter(t=>t.hp>0).map(t=>t.model)])count[key]=(count[key]||0)+1
-  return Object.entries(count).map(([key,n])=>hardware[key]+(n>1?' ×'+n:'')).join(' · ')
+  return Object.entries(count).map(([key,n])=>t.hardware[key]+(n>1?' ×'+n:'')).join(' · ')
 }
 
 // Direction in the chart is measured clockwise from south (+Z).

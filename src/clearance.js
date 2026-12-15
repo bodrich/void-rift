@@ -1,5 +1,6 @@
 import {hullGeometry,fittingsPositions,planPositions} from './hulls.js'
 import {defaultLoadout} from './equipment.js'
+import {fittingBanks} from './hardware.js'
 export {turretProfile} from './hardware.js'
 
 // Rasterise the upward envelope once from the very triangles used for the
@@ -86,7 +87,7 @@ export function deckProfile(kind,fit=standard){
   const pilot=kind==='player'
   const key=pilot?(fit.ship??'frigate')+'/'+fit.engine.kind:fit.classId?'patrol/'+fit.classId:kind
   const signature=pilot?key+'/'+[fit.shield,fit.repair,fit.gun,fit.gun2,fit.drill,fit.engine].filter(Boolean)
-    .map(item=>item.kind+item.level+'-'+Math.max(item.moduleLevel??1,item.regenLevel??1)).join('/'):null
+    .map(item=>item.kind+item.level+'-'+fittingBanks(item)).join('/'):null
   const cached=pilot&&fitted.get(fit)
   if(cached&&cached.signature===signature)return cached.deck
   if(!hulls.has(key)){

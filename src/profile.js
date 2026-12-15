@@ -1,6 +1,7 @@
 import {CHAPTERS,ROOMS,newRun} from './chapters.js'
 import {createFit,itemFor,tune,tracks,MODULE_MAX} from './equipment.js'
 import {defaultEffects} from './graphics.js'
+import {isLanguage} from './i18n.js'
 
 export const SAVE_KEY='void-rift-runs-v2'
 export const defaults={enabled:true,shake:true,tracing:true,music:32,sfx:65,ambient:50,...defaultEffects}
@@ -40,6 +41,8 @@ export function restoreProfile(raw={}){
 
 export function stateFrom(raw){
   const options={...defaults}
+  // A missing choice (including an older save) opens the language picker.
+  if(isLanguage(raw?.options?.language))options.language=raw.options.language
   for(const [key,initial] of Object.entries(defaults)){
     const v=raw?.options?.[key]
     if(typeof initial==='boolean'?typeof v==='boolean':integer(v,100))options[key]=v

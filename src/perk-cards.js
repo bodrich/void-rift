@@ -1,7 +1,8 @@
+import {t} from './i18n.js'
 import {PERKS,TIERS,level} from './perks.js'
 
 function highlight(text){
-  return text.replace(/[±+−]?\d+(?:,\d+)?(?:%|°| (?:м|с)(?![а-яё]))?/gi,n=>`<strong>${n}</strong>`)
+  return text.replace(/[±+−]?\d+(?:[.,]\d+)?(?:%|°| [мсms](?!\p{L}))?/giu,n=>`<strong>${n}</strong>`)
 }
 
 const insignia={
@@ -14,7 +15,7 @@ const insignia={
 export function perkCard(run,key,index){
   const {name,tier,description,repeat}=PERKS[key]
   const count=level(run,key)
-  const hint=repeat?`<span class="repeat">${count?'Взято ×'+count+' · можно ещё':'Можно повторять'}</span>`:''
+  const hint=repeat?`<span class="repeat">${count?t.offer.taken(count):t.offer.repeat}</span>`:''
   return `<button type="button" class="perk" data-tier="${tier}" data-action="take:${key}" aria-keyshortcuts="${index+1}">
     <kbd>${index+1}</kbd>
     <span class="perk-copy">
@@ -31,5 +32,5 @@ export function pickedPerks(run){
     const {name,description,tier}=PERKS[key],count=level(run,key)
     return `<div data-tier="${tier}"><b>${name}${count>1?' ×'+count:''}</b> ${description}</div>`
   })
-  return `<details class="picked"><summary>Выбранные навыки (${run.picks.length})</summary>${rows.join('')}</details>`
+  return `<details class="picked"><summary>${t.offer.picked} (${run.picks.length})</summary>${rows.join('')}</details>`
 }

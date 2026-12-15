@@ -27,7 +27,7 @@ export function forecast(game,control,seconds=3){
         if(gap>a.r+rock.r)continue
         const offset=(spot.x-clone.x)*Math.sin(clone.angle)+(spot.z-clone.z)*Math.cos(clone.angle)
         const time=t+dt*Math.max(0,u-Math.sqrt(Math.max(0,(a.r+rock.r)**2-gap**2))/(distance(a,b)||1))
-        const label=rock.id?.startsWith('G1-')?'Обод':offset<-.45?'Корма':offset>.45?'Нос':'Борт'
+        const label=rock.id?.startsWith('G1-')?'rim':offset<-.45?'stern':offset>.45?'bow':'side'
         if(!hits.has(rock)||hits.get(rock).time>time)hits.set(rock,{rock,label,time,spot})
       }
     }

@@ -5,6 +5,7 @@ import {fullFit,testPrimary} from './loadout.js'
 import {PRIMARY} from '../src/arsenal.js'
 import {install,resolveLoadout,tune} from '../src/equipment.js'
 import {intercept,fromLocal,surface} from '../src/flight.js'
+import {targetVisibility} from '../src/flight-camera.js'
 import {chapterShip,CHAPTERS} from '../src/chapters.js'
 import {batteries} from '../src/patrol-combat.js'
 import {partAt} from '../src/systems.js'
@@ -209,6 +210,66 @@ function missileRange(positions,rocks=[]){
   return trial
 }
 
+test('missile tracking fades at all four screen edges and behind the camera',()=>{
+  const view={w:1600,h:900,project:(x,z)=>({x,y:z})}
+  const visible=(x,z)=>targetVisibility(view,{x,z})
+  assert.equal(visible(800,450),1)
+  assert.equal(visible(128,72),1)
+  assert.ok(Math.abs(visible(96,450)-.5)<1e-8)
+  for(const [x,y] of [[62,450],[1540,450],[800,35],[800,865],[1650,450]]){
+    assert.equal(visible(x,y),0)
+  }
+  view.project=()=>({x:800,y:450,behind:true})
+  assert.equal(visible(0,0),0)
+})
+
+test('blind launches still turn toward a ship abeam but only occasionally hit it',t=>{
+  let roll=.5
+  t.mock.method(Math,'random',()=>roll)
+  const {game,targets:[e]}=missileRange([[32,0]])
+  game.targetVisibility=()=>0
+  run(game,dt,{fire:true})
+  const [launch]=game.shots
+  assert.equal(launch.guidance.target,e)
+  let hits=0
+  // Sample the whole distribution with identical launch geometry.
+  for(let i=0;i<20;i++){
+    roll=(i+.5)/20
+    const shot={...launch,guidance:{...launch.guidance}}
+    const hp=e.hp
+    for(let j=0;j<120;j++)game.projectile(shot,dt)
+    assert.ok(shot.vx>20&&shot.vz<0)
+    while(shot.life>0)game.projectile(shot,dt)
+    if(e.hp<hp)hits++
+  }
+  assert.ok(hits>0&&hits<=5,`${hits}/20 hits`)
+})
+
+test('a turret aimed straight at an offscreen ship keeps its shot on course',t=>{
+  t.mock.method(Math,'random',()=>.99)
+  const {game,targets:[e]}=missileRange([[0,24]])
+  game.targetVisibility=()=>0
+  run(game,dt,{fire:true,az:24})
+  const [s]=game.shots,angle=s.angle
+  run(game,1.5)
+  assert.ok(Math.abs(turn(angle,s.angle))<1e-8)
+  assert.ok(e.hp<1000)
+})
+
+test('missiles lose final correction when the target leaves view and recover it on return',t=>{
+  t.mock.method(Math,'random',()=>.8)
+  for(const returns of [false,true]){
+    const {game,targets:[e]}=missileRange([[30,0]])
+    game.targetVisibility=target=>{
+      assert.equal(target,e)
+      return game.time<.5||returns&&game.time>1.1?1:0
+    }
+    run(game,dt,{fire:true,target:e})
+    run(game,2)
+    assert.equal(e.hp<1000,returns)
+  }
+})
+
 test('an aft missile leaves along the bore and makes a wide turn to follow the picked ship',()=>{
   const {game,p,targets:[e,near],eventsOf}=missileRange([[0,-14],[9,0]])
   run(game,.1,{fire:true,az:-14})
@@ -254,6 +315,7 @@ test('an asteroid off the sight line stops a missile mid-turn',()=>{
 
 test('only the guided turret on a raider fires at a pilot behind its stops',()=>{
   const game=new Battle(undefined,true)
+  game.targetVisibility=()=>assert.fail('hostile guidance must ignore the pilot camera')
   game.obstacles=()=>[]
   game.blocked=()=>false
   const e=chapterShip(CHAPTERS[0].fleet.e,7),p=game.player
@@ -340,6 +402,25 @@ test('disabled drives and steering jets impair motion, delayed repair restores t
   assert.equal(p.engines[0].hp,0)
   run(game,2)
   assert.ok(p.hp>hp&&p.engines[0].hp>0&&p.rcs[1].hp>0)
+})
+
+test('Nanoswarm starts earlier on the hull and parts, counting from the latest hit',()=>{
+  const fit=fullFit()
+  assert.ok(tune(fit,'nano','delayLevel',100))
+  const {game,p}=range('gatling',[],fit)
+  const part=p.engines[0]
+  p.shield=0
+  const hit=()=>game.damage(p,{...fromLocal(p,part),damage:5,target:p,local:part})
+  hit()
+  run(game,2)
+  hit()
+  const hp=p.hp,engine=part.hp
+  run(game,2.3)
+  assert.equal(p.hp,hp)
+  assert.equal(part.hp,engine)
+  run(game,.1)
+  assert.ok(p.hp>hp&&part.hp>engine)
+  assert.equal(p.shield,0)
 })
 
 test('Contour and Aegis upgrades affect flight and recharge only after the same delay',()=>{

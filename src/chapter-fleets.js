@@ -1,3 +1,4 @@
+import {t} from './i18n.js'
 import {patrolProjects} from './patrol-profiles.js'
 
 export const ROOMS=15
@@ -11,20 +12,18 @@ export const bossAt=(map,wave)=>isBoss(wave)?map.bosses[wave/GUARD_INTERVAL-1]:u
 // hp sets the wave-scaled budget, shield the fixed reserve. chapterShip
 // splits their combined value between the live hull and shield.
 function ship(projectId,hp,shield,xp,maneuver,range,guns,turrets=[]){
-  const {name,classId}=patrolProjects[projectId]
+  const {classId}=patrolProjects[projectId]
   // Keep a fleet corvette longer than a frigate but shorter than a boss.
   const scale=classId==='corvette'?.98:undefined
-  return {projectId,name,classId,scale,hp,shield,xp,maneuver,range,guns,turrets}
+  return {projectId,get name(){return patrolProjects[projectId].name},classId,scale,hp,shield,xp,maneuver,range,guns,turrets}
 }
-const boss=(hull,scale,pattern,phases)=>({...hull,scale,pattern,phases})
+const boss=(hull,scale,pattern,phases)=>Object.assign(hull,{scale,pattern,phases})
 const phase=(at,pattern,changes={})=>({at,pattern,...changes})
 
 export const CHAPTERS=[
   {
-    name:'Разлом Атласа',system:'atlas',tint:'#68edff',recommendedPower:2700,finalReward:736,
+    system:'atlas',tint:'#68edff',recommendedPower:2700,finalReward:736,
     incomingDamage:[.72,.98,1.24,1.48,1.72],
-    message:'Из дока B2 пришёл сигнал бедствия. Освободи коридор от патрулей и пробейся через блокаду Привратника.',
-    warning:'Привратник вызывает прикрытие и перекрывает проход параллельными залпами.',
     fleet:{
       a:ship('SA1',68,6,3,'weave',8,['pulse']),
       b:ship('SA2',86,8,4,'pass',6,['gatling']),
@@ -55,10 +54,8 @@ export const CHAPTERS=[
     ]
   },
   {
-    name:'Кольца Сольвейга',system:'solveig',tint:'#85fff0',recommendedPower:4400,finalReward:847,
+    system:'solveig',tint:'#85fff0',recommendedPower:4400,finalReward:847,
     incomingDamage:[1.4,1.56,1.72,1.88,2],
-    message:'В ледяных кольцах исчезла эскадра связи. Пройди сквозь строй перехватчиков и отключи ретранслятор Белой тени.',
-    warning:'Белая тень дважды восстанавливает барьер. Уходи в просветы между лучами.',
     fleet:{
       a:ship('SS1',83,16,3,'rush',2.2,['cutter']),
       b:ship('SS2',92,23,4,'weave',11,['pulse','pulse']),
@@ -89,10 +86,8 @@ export const CHAPTERS=[
     ]
   },
   {
-    name:'Сердце Киновари',system:'cinnabar',tint:'#ffa065',recommendedPower:5800,finalReward:954,
+    system:'cinnabar',tint:'#ffa065',recommendedPower:5800,finalReward:954,
     incomingDamage:[1.38,1.46,1.52,1.58,1.66],
-    message:'Крейсеры Киновари перекрыли последний переход. Выведи из строя Красного карлика и открой обратный путь.',
-    warning:'Красный карлик выпускает две группы прикрытия. На последней фазе укрывайся за астероидами.',
     fleet:{
       a:ship('SK1',116,12,3,'pass',4,['flak','flak']),
       b:ship('SK2',135,14,4,'press',8,['gatling','gatling']),
@@ -122,10 +117,15 @@ export const CHAPTERS=[
       'eec','fdbb','B'
     ]
   }
-]
+].map(map=>({
+  ...map,
+  get name(){return t.chapters[this.system].name},
+  get message(){return t.chapters[this.system].message},
+  get warning(){return t.chapters[this.system].warning},
+  get boss(){return this.bosses.at(-1).name}
+}))
 
 for(const map of CHAPTERS){
-  map.boss=map.bosses.at(-1).name
   // Each regular wave earns one level. Count guaranteed kills only, so
   // skipping a boss phase never costs a level or its separate bonus pick.
   map.levels=[]

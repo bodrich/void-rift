@@ -1,50 +1,46 @@
+import {t} from './i18n.js'
 import {compatible} from './modifications.js'
 
 // IDs identify stacks of identical equipment. Inventory totals include fitted
 // copies, so changing a slot never creates or destroys an item.
 export const SLOTS=[
-  {key:'port',name:'Левая турель',type:'turret',size:'L',initial:'bullet-0'},
-  {key:'starboard',name:'Правая турель',type:'turret',size:'L'},
-  {key:'aft',name:'Кормовая турель',type:'turret',size:'L'},
-  {key:'gun',name:'Курсовое орудие',type:'gun',size:'L'},
-  {key:'shield',name:'Генератор щита',type:'shield',size:'L'},
-  {key:'engine',name:'Двигатель',type:'engine',size:'M',initial:'quad'},
-  {key:'repair',name:'Авторемонт',type:'repair',size:'L'}
-]
+  {key:'port',type:'turret',size:'L',initial:'bullet-0'},
+  {key:'starboard',type:'turret',size:'L'},
+  {key:'aft',type:'turret',size:'L'},
+  {key:'gun',type:'gun',size:'L'},
+  {key:'shield',type:'shield',size:'L'},
+  {key:'engine',type:'engine',size:'M',initial:'quad'},
+  {key:'repair',type:'repair',size:'L'}
+].map(slot=>({...slot,get name(){return t.slots[this.key]}}))
 export const LEVELS=['I','II','III','IV','V','VI','VII','VIII','IX','X']
 export const MODULE_MAX=100
 const colors=[0x49ddff,0xb18aff,0xffb552,0x68ffbe,0x70adff,0xef86ff,0xff7752,0xafff6f,0xff599a,0xffeb93]
-const turrets=[
-  ['laser','Лазерная',7,.23,41,'Быстрые импульсы снимают щиты и точно бьют по открытым узлам.'],
-  ['bullet','Пулемётная',4,.12,30,'Бьёт по броне частыми очередями и сама берёт упреждение.'],
-  ['missile','Ракетная',36,1.45,10,'Ракета по широкой дуге летит к врагу под прицелом. Если прицел пуст, выбирает ближайшего врага.']
-]
 export const AEGIS_CAPACITY=150
 const models=[
-  ...turrets.map(([kind,label,damage,interval,speed,description])=>({
-    type:'turret',kind,name:label+' турель',size:'L',damage,interval,speed,description
-  })),
-  {type:'gun',kind:'gatling',name:'Автопушка',size:'S',heavy:false,color:0x7be7ff,
-    description:'Длинная очередь перегревает стволы. Стреляй с упреждением и делай паузы.'},
-  {type:'shield',kind:'aegis',name:'Эгида',size:'L',capacity:AEGIS_CAPACITY,regen:9,delay:6,color:0xffb768},
-  {type:'engine',kind:'quad',name:'Контур',size:'M',nozzles:4,thrust:1,speed:1,handling:1,color:0x68dfff},
-  ...[
-    ['nano','Нанорой',1,8,0x8dfbd9],
-    ['field','Верфь',2.5,13,0x6fc3ff]
-  ].map(([kind,name,regen,delay,color])=>({
-    type:'repair',kind,name,size:'L',regen,delay,color
-  }))
+  {type:'turret',kind:'laser',size:'L',damage:7,interval:.23,speed:41},
+  {type:'turret',kind:'bullet',size:'L',damage:4,interval:.12,speed:30},
+  {type:'turret',kind:'missile',size:'L',damage:36,interval:1.45,speed:10},
+  {type:'gun',kind:'gatling',size:'S',heavy:false,color:0x7be7ff},
+  {type:'shield',kind:'aegis',size:'L',capacity:AEGIS_CAPACITY,regen:9,delay:6,color:0xffb768},
+  {type:'engine',kind:'quad',size:'M',nozzles:4,thrust:1,speed:1,handling:1,color:0x68dfff},
+  {type:'repair',kind:'nano',size:'L',regen:1,delay:8,color:0x8dfbd9}
 ]
 const modelByKind=new Map(models.map(model=>[model.kind,model]))
 // Keep the original IDs for legacy turrets and level I equipment.
 const stackId=(model,rank)=>model.type==='turret'||rank?model.kind+'-'+rank:model.kind
+// Loot and primaries can outlive a language change on the pause screen.
+export function itemName(item){
+  if(!modelByKind.has(item.kind))return item.name
+  return t.equipment[item.kind]+' '+LEVELS[item.level-1]
+}
+
 function modelFor(id){
   if(typeof id!=='string')return
   const [kind,suffix]=id.split('-')
   const model=modelByKind.get(kind)
   const rank=Number(suffix??0)
   if(!model||!LEVELS[rank]||id!==stackId(model,rank))return
-  return {...model,id,name:model.name+' '+LEVELS[rank],level:rank+1,color:model.color??colors[rank]}
+  return {...model,id,level:rank+1,color:model.color??colors[rank],get name(){return itemName(this)}}
 }
 const validModule=n=>Number.isInteger(n)&&n>0&&n<=MODULE_MAX
 
@@ -59,6 +55,7 @@ export function fits(slot,item){
 export function tracks(item){
   if(item.type==='turret')return ['damageLevel','rateLevel']
   if(item.type==='shield')return ['moduleLevel','regenLevel']
+  if(item.type==='repair')return ['moduleLevel','delayLevel']
   return item.type==='gun'?['damageLevel']:['moduleLevel']
 }
 
@@ -69,7 +66,7 @@ function starter(){
 
 export function trainingCatalog(slot){
   return models.filter(m=>fits(slot,m)).map(m=>({
-    kind:m.kind,name:m.name,ids:LEVELS.map((_,i)=>stackId(m,i))
+    kind:m.kind,name:t.equipment[m.kind],ids:LEVELS.map((_,i)=>stackId(m,i))
   }))
 }
 
@@ -88,7 +85,7 @@ export function trainingFit(fit){
 const replacements={
   flak:'gatling',rail:'gatling',grenade:'gatling',pulse:'gatling',beam:'gatling',
   plasma:'gatling',emp:'gatling',salvo:'gatling',swarm:'gatling',cutter:'gatling',
-  flux:'aegis',prism:'aegis',twin:'quad',octa:'quad'
+  flux:'aegis',prism:'aegis',twin:'quad',octa:'quad',field:'nano'
 }
 const savedKind=kind=>Object.hasOwn(replacements,kind)?replacements[kind]:kind
 const savedId=id=>typeof id==='string'?id.replace(/^[^-]+/,savedKind):null
@@ -113,6 +110,7 @@ function legacyFit(saved,played){
     const item=modelFor(savedId(id))
     if(!item||item.type==='gun')continue
     for(const key of tracks(item)){
+      if(key==='delayLevel')continue // Legacy repair upgrades only increased the rate.
       const rank=record?.[item.type==='turret'?key:'level']
       if(!validModule(rank))continue
       owned.add(id)
@@ -198,8 +196,8 @@ function drop(fit,pool,random){
 
 // A pilot can bring a second turret home before the first chapter clear.
 export const BOSS_LOOT={
-  3:{type:'turret',label:'Турель'},6:{type:'shield',label:'Щит «Эгида»'},
-  9:{type:'gun',label:'Автопушка'},12:{type:'repair',label:'Авторемонт'}
+  3:{type:'turret',get label(){return t.loot.turret}},6:{type:'shield',get label(){return t.loot.shield}},
+  9:{type:'gun',get label(){return t.loot.gun}},12:{type:'repair',get label(){return t.loot.repair}}
 }
 export function bossLoot(fit,wave,random){
   const type=BOSS_LOOT[wave]?.type
@@ -247,6 +245,7 @@ const moduleSteps=level=>level<=3?level-1:2+(level-3)/8
 export function itemFor(fit,id){
   const item=modelFor(id)
   if(!item)return null
+  if(item.type==='turret'||item.type==='gun')item.description=t.descriptions[item.kind]
   const rank=item.level-1
   for(const key of tracks(item))item[key]=fit.upgrades[item.kind]?.[key]??1
   const mod=moduleSteps(item.moduleLevel??item.damageLevel)
@@ -266,13 +265,15 @@ export function itemFor(fit,id){
     case 'shield':
       item.capacity=Math.round(item.capacity*(1+.12*rank)*(1+.12*mod))
       item.regen=round(item.regen*(1+.1*rank)*(1+.1*moduleSteps(item.regenLevel)))
-      item.description=`Щит начинает восстанавливаться через ${item.delay} с после последнего попадания.`
+      item.description=t.descriptions.aegis(item.delay)
       break
     case 'engine':
       for(const key of ['thrust','speed','handling'])item[key]=round(item[key]*(1+.07*rank)*(1+.07*mod))
       break
     case 'repair':
       item.regen=round(item.regen*(1+.25*rank)*(1+.25*mod))
+      item.delay=round(item.delay-.4*moduleSteps(item.delayLevel))
+      item.description=t.descriptions.nano
       break
   }
   return item
@@ -293,7 +294,7 @@ export function resolveLoadout(fit){
   const result={turrets:[]}
   for(const slot of SLOTS){
     const item=itemFor(fit,fit.installed[slot.key])??{
-      type:slot.type,kind:'empty',empty:true,name:'Не установлено',level:0,
+      type:slot.type,kind:'empty',empty:true,name:t.equipment.empty,level:0,
       capacity:0,regen:0,delay:0
     }
     if(slot.type==='turret')result.turrets.push(item)

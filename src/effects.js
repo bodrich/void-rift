@@ -1,3 +1,4 @@
+import {t} from './i18n.js'
 import {box} from './hud-layout.js'
 import {drawContacts} from './contacts.js'
 import {DamageNumbers} from './damage-numbers.js'
@@ -185,10 +186,6 @@ function drawPerks(c,game,project,view){
     if(e.burnUntil>game.time)dot(c,q.x,q.y,r*1.45,'#ff701c',.78)
   }
   if(p.rushTime>0&&p.hp>0)drawRush(c,p,project,view)
-  if(p.glideTime>0){
-    const q=project(p.x,p.z,.4)
-    ring(c,q.x,q.y,q.px*3.2,'#72ffbc',2,.5,q.px*2.4)
-  }
   c.restore()
 }
 export class Effects {
@@ -362,7 +359,7 @@ export class Effects {
     }
     if(!game.sector&&Math.hypot(p.x,p.z)>RADIUS-6){
       c.fillStyle='#ffbc67';c.font='650 13px "Golos Text Variable", sans-serif';c.textAlign='center'
-      c.fillText('ГРАНИЦА СЕКТОРА',w*.5,h*.13)
+      c.fillText(t.hud.boundary,w*.5,h*.13)
     }
     const aim=this.view.pick||this.view.aim(cursor,p)
     const main=p.primary.empty?p.primaries[1]:p.primary
@@ -385,7 +382,7 @@ export class Effects {
     if(aim.target?.hp>0&&!aim.target.shield){
       const part=partAt(aim.target,aim.local)
       if(part){
-        const label={turret:'ТУРЕЛЬ',engine:'ДВИГАТЕЛЬ',rcs:'МАНЕВРОВЫЙ'}[part.type]
+        const label=t.hud.part[part.type]
         const ratio=part.hp/part.max
         c.font='650 12px "Golos Text Variable", sans-serif';c.textAlign='left'
         const text=label+' '+Math.ceil(ratio*100)+'%'

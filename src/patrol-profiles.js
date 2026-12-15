@@ -1,3 +1,4 @@
+import {t} from './i18n.js'
 import {designs} from './patrol-designs.js'
 import {chapterDesigns} from './chapter-designs.js'
 import {engineLayout} from './systems.js'
@@ -181,6 +182,6 @@ for(const [id,d] of Object.entries({...designs,...chapterDesigns})){
   for(const [x,,z] of mounts)contact.push([-z,.49,x])
   const beam=2*Math.max(...contact.map(([,r,x])=>Math.abs(x)+r))
   if(!d.yard)projectsByClass[classId].push(id)
-  patrolProjects[id]={id,name:d.name,yard:d.yard,classId,sx,sz,zAt,seat,strips,length,nose,stern,beam,plateCount,
+  patrolProjects[id]={id,get name(){return d.yard?t.ships[id].name:d.name},yard:d.yard,classId,sx,sz,zAt,seat,strips,length,nose,stern,beam,plateCount,
     contact,seams,drives,rcs,bridgeSeat,mounts,bows,cargoSeat}
 }

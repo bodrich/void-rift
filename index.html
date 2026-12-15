@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#050916">
   <link rel="icon" href="data:image/svg+xml,%3Csvg viewBox='0 0 40 40' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M3 4h10l7 19L30 4h10L22 36h-7Z' fill='%2336e4ff'/%3E%3C/svg%3E">
-  <title>VOID RIFT — Синяя орбита</title>
+  <title>VOID RIFT</title>
 </head>
 <body class="v2">
 <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute;overflow:hidden">
@@ -44,6 +44,7 @@
 <symbol id="bolt" viewBox="0 0 24 24"><path d="M11 1h8l-6 9h8L6 23l4-10H3Z" stroke="none" fill="currentColor"/></symbol>
 <symbol id="power" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="m12 1 10 6v5l-10-6-10 6V7Zm0 8 8 4.8v4.6l-8-4.8-8 4.8v-4.6Zm0 7 3.5 3.5L12 23l-3.5-3.5Z"/></symbol>
 <symbol id="sound" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3ZM16 8.5a5 5 0 0 1 0 7M19 5a9.5 9.5 0 0 1 0 14"/></symbol>
+<symbol id="language" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4.3" ry="9.5"/><path d="M3 9h18M3 15h18"/></symbol>
 <symbol id="display" viewBox="0 0 24 24"><path d="M2 4h20v13H2zM12 17v4m-5 0h10M5 10V7h3m8 7h3v-3"/></symbol>
 <symbol id="muted" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3Zm13.5.5 5 5m0-5-5 5"/></symbol>
 <symbol id="full" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></symbol>
@@ -66,7 +67,7 @@
 
 
   <main id="universe"><div id="space"></div></main>
-  <div id="frame"><section id="home" aria-label="Главное меню">
+  <div id="frame"><section id="home" data-label="mainMenu">
     <h1 aria-label="Void Rift" class="logo">
         <span class="letters" data-word="VOID" aria-hidden="true"><span>VOID</span></span>
         <span class="letters rift" data-word="RIFT" aria-hidden="true"><i class="ext"></i><span>RIFT</span></span>
@@ -82,7 +83,7 @@
     </div>
     <div id="readouts">
       <div class="navigation">
-        <svg id="scanner" viewBox="-48 -48 96 96" aria-label="Радар">
+        <svg id="scanner" viewBox="-48 -48 96 96" data-label="radar">
           <defs>
             <radialGradient id="phosphor"><stop stop-color="#0e3f58"/><stop offset=".8" stop-color="#061229"/><stop offset="1" stop-color="#10394c"/></radialGradient>
           </defs>
@@ -99,9 +100,9 @@
           <path id="nose" d="M0 -8 5.2 5 0 3 -5.2 5Z" stroke="#001a37" stroke-width="1.25"/>
         </svg>
         <div class="telemetry">
-          <span><svg class="hud-symbol" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19a10 10 0 1 1 16 0H4ZM5 8l2 2m5-6v3m0 9 6-7"/><circle cx="12" cy="15" r="1.5"/></svg><output id="velocity"></output> м/с</span>
-          <span><svg class="hud-symbol" viewBox="0 0 24 24" aria-hidden="true"><path d="m4 21 8-18 8 18-8-4Z"/></svg>Курс <output id="azimuth"></output></span>
-          <span class="boost">Shift · Форсаж<b id="drive"></b></span>
+          <span><svg class="hud-symbol" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19a10 10 0 1 1 16 0H4ZM5 8l2 2m5-6v3m0 9 6-7"/><circle cx="12" cy="15" r="1.5"/></svg><output id="velocity"></output><span data-text="speedUnit"></span></span>
+          <span><svg class="hud-symbol" viewBox="0 0 24 24" aria-hidden="true"><path d="m4 21 8-18 8 18-8-4Z"/></svg><span data-text="heading"></span><output id="azimuth"></output></span>
+          <span class="boost">Shift · <span data-text="boost"></span><b id="drive"></b></span>
         </div>
       </div>
       <div id="mission">
@@ -114,11 +115,11 @@
       <div id="dial">
         <div class="count field">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 5v8l4 6 5 3 5-3 4-6V5Z"/><path fill="currentColor" stroke="none" d="M11 6h5l-3 5h3l-6 7 1-5H8Z"/></svg>
-          <span>Щит</span><i aria-hidden="true"></i><output aria-label="Щит" id="shield-value"></output>
+          <span data-text="shield"></span><i aria-hidden="true"></i><output data-label="shield" id="shield-value"></output>
         </div>
         <div class="count plating">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" stroke="none" d="m2 7 10-5 10 5-10 5Z"/><path d="m2 11 10 5 10-5M2 16l10 5 10-5"/></svg>
-          <span>Корпус</span><i aria-hidden="true"></i><output aria-label="Корпус" id="hull-value"></output>
+          <span data-text="hull"></span><i aria-hidden="true"></i><output data-label="hull" id="hull-value"></output>
         </div>
         <div class="weapon">
           <kbd id="bind"></kbd>
@@ -138,17 +139,17 @@
         <div aria-hidden="true"><i id="xp-fill"></i></div>
       </div>
     </div>
-    <button data-action="pause"><kbd>Esc</kbd> Пауза</button>
+    <button data-action="pause"><kbd>Esc</kbd> <span data-text="pause"></span></button>
     <div id="commander" hidden>
       <div class="boss-title">
         <small></small><span></span>
         <div class="boss-plating">
           <svg class="hud-symbol" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" stroke="none" d="m2 7 10-5 10 5-10 5Z"/><path d="m2 11 10 5 10-5M2 16l10 5 10-5"/></svg>
-          <output id="boss-hull-value" aria-label="Корпус босса"></output>
+          <output id="boss-hull-value" data-label="bossHull"></output>
         </div>
         <div class="boss-field">
           <svg class="hud-symbol" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 5v8l4 6 5 3 5-3 4-6V5Z"/><path fill="currentColor" stroke="none" d="M11 6h5l-3 5h3l-6 7 1-5H8Z"/></svg>
-          <output id="boss-shield-value" aria-label="Щит босса"></output>
+          <output id="boss-shield-value" data-label="bossShield"></output>
         </div>
       </div>
       <div class="boss-meter"><i id="boss-hull"></i><i id="boss-shield"></i><div class="phase-marks"></div></div>

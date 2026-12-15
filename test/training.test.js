@@ -6,7 +6,7 @@ import {SLOTS,LEVELS,trainingCatalog,trainingFit,install,remove,tune,itemFor} fr
 import {stateFrom} from '../src/profile.js'
 import {home,panelContent} from '../src/ui.js'
 
-test('training exposes every level of the eight available models, independently of ownership',()=>{
+test('training exposes every level of the seven available models, independently of ownership',()=>{
   const p=stateFrom().profiles[0],before=structuredClone(p)
   const fit=trainingFit(p.fit),models=new Set()
   for(const slot of SLOTS){
@@ -22,7 +22,7 @@ test('training exposes every level of the eight available models, independently 
       }
     }
   }
-  assert.deepEqual(models,new Set(['laser','bullet','missile','gatling','aegis','quad','nano','field']))
+  assert.deepEqual(models,new Set(['laser','bullet','missile','gatling','aegis','quad','nano']))
   assert.equal(install(fit,'shield','gatling'),false)
   assert.deepEqual(p,before)
 })
@@ -137,4 +137,21 @@ test('the hangar and training show separate Aegis controls with the actual recha
   assert.match(arena,/value="2" data-track="regenLevel"/)
   assert.match(arena,/Восстановление 9,9\/с/)
   assert.equal(home(state,'bay','shield'),bay)
+})
+
+test('Nanoswarm has separate rate and delay controls in the hangar and training',()=>{
+  const state=stateFrom(),fit=state.profiles[0].fit
+  fit.inventory.nano=1
+  assert.ok(install(fit,'repair','nano'))
+  const bay=home(state,'bay','repair')
+  assert.match(bay,/data-action="upgrade:moduleLevel"[^>]*><b>Скорость ремонта<\/b>/)
+  assert.match(bay,/data-action="upgrade:delayLevel"[^>]*><b>Задержка ремонта<\/b>/)
+  assert.match(bay,/Ремонт 1\/с · Задержка 8 с/)
+  const training={fit:trainingFit(fit),count:0}
+  assert.ok(tune(training.fit,'nano','delayLevel',100))
+  const arena=home(state,'arena','repair',undefined,training)
+  assert.match(arena,/value="1" data-track="moduleLevel"/)
+  assert.match(arena,/value="100" data-track="delayLevel"/)
+  assert.match(arena,/Ремонт 1\/с · Задержка 2,35 с/)
+  assert.equal(home(state,'bay','repair'),bay)
 })

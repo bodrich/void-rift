@@ -1,3 +1,4 @@
+import {t,seconds} from './i18n.js'
 import {box,overlaps} from './hud-layout.js'
 export {box,overlaps} from './hud-layout.js'
 import {frames,roleNames,equipmentText} from './patrol.js'
@@ -177,19 +178,20 @@ export function drawContacts(c,view,game,cursor,aim,dial){
       c.strokeStyle='#ffb967';c.lineWidth=2;c.stroke()
     }
     if(focus)brackets(c,b,color)
-    const type=frames[e.classId]?.name.toUpperCase()??(heavy?'ЭСМИНЕЦ':'ФРЕГАТ')
-    const t=e.ticket,g=game.groupsById?.[e.group],watch=g?.watch
-    const leader=g?.detected&&command[t?.commander]
-    const action=watch?.offer&&watch.offer.id===e.id?'ПРОХОД':t?.aid?'ПОДДЕРЖКА':g?.state==='chase'&&t?.retreat?'ОТСТУПАЕТ':watch?.rally?'›‹ СБОР':''
-    const reward=t?t.base+(leader?' + '+t.base/2:'')+' CR':''
-    const order=leader?[leader.order,leader.hint,watch?.order?'Выполняется':watch?.ordered?'Использован':'Готов'].join(' · '):''
+    const type=(frames[e.classId]?.name??(heavy?t.classes.destroyer:t.classes.frigate)).toUpperCase()
+    const ticket=e.ticket,g=game.groupsById?.[e.group],watch=g?.watch
+    const leader=g?.detected&&command[ticket?.commander]
+    const action=watch?.offer&&watch.offer.id===e.id?t.hud.passage:ticket?.aid?t.hud.aid:
+      g?.state==='chase'&&ticket?.retreat?t.hud.retreat:watch?.rally?t.hud.rally:''
+    const reward=ticket?ticket.base+(leader?' + '+ticket.base/2:'')+' CR':''
+    const order=leader?[leader.order,leader.hint,watch?.order?t.hud.active:watch?.ordered?t.hud.used:t.hud.available].join(' · '):''
     let details=''
     if(focus&&e.classId){
-      const info=e.name?[type,game.room===game.waveCount?'':'Опыт +'+e.xp,equipmentText(e)]:[e.group+' / '+roleNames[e.role],reward,order||equipmentText(e)]
+      const info=e.name?[type,game.room===game.waveCount?'':t.xp+' +'+e.xp,equipmentText(e)]:[e.group+' / '+roleNames[e.role],reward,order||equipmentText(e)]
       details=info.filter(Boolean).join(' · ')
     }
     if(e.boss&&!focus&&!locking&&!e.disabled)continue
-    const label=e.disabled>0?'ЭМИ '+e.disabled.toFixed(1)+' С':[leader?'⌃⌃ '+leader.name:focus||heavy?e.name?.toUpperCase()??type:'',action].filter(Boolean).join(' · ')
+    const label=e.disabled>0?t.hud.emp+' '+seconds(e.disabled).toUpperCase():[leader?'⌃⌃ '+leader.name:focus||heavy?e.name?.toUpperCase()??type:'',action].filter(Boolean).join(' · ')
     const labelHeight=label?font+6:0
     const detailSize=Math.max(10,Math.round(font*.78))
     let width=label?Math.ceil(c.measureText(label).width)+16:font*4,height=labelHeight+9

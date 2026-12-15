@@ -1,6 +1,16 @@
-import {turn} from './flight.js'
+import {clamp,turn} from './flight.js'
 
 export const DEFAULT_VIEW={bearing:0,inclination:46,range:43.2}
+
+// Use the same projected centre as the HUD arrows. The outer 4% of each
+// axis counts as offscreen, with a gradual return to full tracking by 8%.
+export function targetVisibility(view,target){
+  const {w,h}=view,{x,y,behind}=view.project(target.x,target.z)
+  if(behind)return 0
+  const edge=Math.min(Math.min(x,w-x)/w,Math.min(y,h-y)/h)
+  return clamp((edge-.04)/.04,0,1)
+}
+
 // Old saves can still contain a custom camera. Validate it without applying it.
 export function validView(v){
   return v===undefined||!!v&&Number.isFinite(v.bearing)&&Number.isFinite(v.inclination)&&

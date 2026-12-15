@@ -14,7 +14,9 @@ export function itemPower(item){
     // Count five seconds of recharge after the Aegis delay. Even the
     // smallest rate increase then adds at least one whole power point.
     case 'shield':return Math.round(2*(item.capacity+recovery(item,11)))
-    case 'repair':return Math.round(10*recovery(item,20))
+    // Six active seconds at the base delay keep Nanoswarm I at 120 points.
+    // Each later 0.05 s delay reduction is worth at least one point.
+    case 'repair':return Math.round(20*recovery(item,14))
   }
 }
 

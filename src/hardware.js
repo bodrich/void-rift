@@ -197,12 +197,12 @@ function addPrimary(b,{kind,color,heavy}){
   }
 }
 
-const banks=item=>bankCount(Math.max(item.level,item.moduleLevel??1,item.regenLevel??1))
+export const fittingBanks=item=>bankCount(Math.max(item.level??1,item.moduleLevel??1,item.regenLevel??1,item.delayLevel??1))
 function generator(b,item,z){
-  const {kind,color}=item,level=banks(item)
-  const repair=z>-2
+  const {color}=item,level=fittingBanks(item)
+  const repair=item.kind==='nano'
   const emit=[color,1]
-  const n=({aegis:6,nano:8,field:4})[kind]
+  const n=repair?8:6
   const r=repair?.336:.42
   b.hub(0,1.007,z,r,.116,titanium,n*2)
   b.hub(0,1.094,z,r*.82,.073,black,n*2)
@@ -234,7 +234,7 @@ export function addFittings(b,loadout){
   if(!loadout.shield.empty)generator(b,loadout.shield,-2.22)
   if(!loadout.repair.empty)generator(b,loadout.repair,-1.09)
   if(loadout.drill)addDrillFrame(b)
-  const {color,nozzles}=loadout.engine,level=banks(loadout.engine)
+  const {color,nozzles}=loadout.engine,level=fittingBanks(loadout.engine)
   if(spec.ringDrive){
     for(const side of [-1,1])for(let i=1;i<level;i++){
       const x=side*(.735+i*.185)

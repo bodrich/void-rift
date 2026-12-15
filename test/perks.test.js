@@ -24,10 +24,10 @@ function range(picks=[],gun='gatling'){
 }
 const shot=(e,attrs={})=>({kind:'pulse',friend:true,damage:10,x:e.x,z:e.z,vx:0,vz:42,...attrs})
 
-test('21 named cards, correct rarity per draw, 3 distinct cards and repeat limits',()=>{
+test('20 named cards, correct rarity per draw, 3 distinct cards and repeat limits',()=>{
   const cards=Object.keys(PERKS),repeat=['charge','hull','speed']
   assert.deepEqual(cards.filter(k=>PERKS[k].repeat),repeat)
-  assert.deepEqual(Object.keys(TIERS).map(tier=>cards.filter(k=>PERKS[k].tier===tier).length),[5,8,5,3])
+  assert.deepEqual(Object.keys(TIERS).map(tier=>cards.filter(k=>PERKS[k].tier===tier).length),[4,8,5,3])
   assert.deepEqual(Object.values(TIERS).map(t=>t.weight),[50,30,15,5])
   const counts={common:0,rare:0,epic:0,legendary:0}
   for(let seed=0;seed<10000;seed++){
@@ -229,8 +229,19 @@ test('240 m field slows only hostile movement in range',()=>{
   }
 })
 
-test('glide cancels the first rock rebound, rush and belt alter actual turret fire',()=>{
-  const b=range(['glide','rush','belt']),p=b.player
+test('boosted ships rebound from rocks even with every perk',()=>{
+  const p=range(Object.keys(PERKS)).player
+  pilotDrive(p,dt,{boost:true})
+  assert.ok(p.overdrive)
+  const rock={kind:'rock',x:p.x,z:p.z+3.5,r:1}
+  p.vx=2;p.vz=8
+  assert.ok(resolve(p,rock))
+  close(p.vx,2)
+  assert.ok(p.vz<0)
+})
+
+test('rush and belt alter actual turret fire',()=>{
+  const b=range(['rush','belt']),p=b.player
   const base=range().player
   close(p.turrets[0].cycle,base.turrets[0].cycle/1.4)
   advance(b,59,{boost:true})
@@ -238,14 +249,6 @@ test('glide cancels the first rock rebound, rush and belt alter actual turret fi
   advance(b,1,{boost:true,fire:true,az:20})
   assert.equal(p.rushTime,3)
   close(b.shots.find(s=>s.mount===0).damage,base.loadout.turrets[0].damage*.85*1.2)
-  const rock={kind:'rock',x:p.x,z:p.z+3.5,r:1}
-  p.vx=2;p.vz=8
-  resolve(p,rock)
-  assert.equal(p.glideTime,2)
-  close(p.vx,2)
-  close(p.vz,0)
   for(let i=0;i<370;i++)pilotDrive(p,dt,{})
   assert.equal(p.rushTime,0)
-  assert.equal(p.glideTime,0)
-  assert.ok(p.glideCooldown>0)
 })

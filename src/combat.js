@@ -1,4 +1,6 @@
+import {t} from './i18n.js'
 import {View} from './scene.js'
+import {targetVisibility} from './flight-camera.js'
 import {Battle} from './battle.js'
 import {ChapterBattle,ROOMS,MAX_LEVEL,bossAt,equipment,levelProgress,reward} from './chapters.js'
 import {Effects} from './effects.js'
@@ -14,12 +16,13 @@ export function flight({controls,audio,cursor,opts,onEnd,onResult,onJump}){
   const view=new View(opts),fx=new Effects(view)
   const scanner=new Scanner(),dial=new Dial()
   const instruments=new Instruments(()=>audio.play('denied'))
-  let game,departure,phase,noticeUntil,settled
+  let game,departure,phase,noticeUntil,activeNotice,settled
 
   function clear(){
     controls.clear()
     if(game)view.clearBattle()
     game=null
+    activeNotice=null
     departure=null
     instruments.reset()
     fx.clear()
@@ -32,43 +35,53 @@ export function flight({controls,audio,cursor,opts,onEnd,onResult,onJump}){
     clear()
     if(!view.worldGroup)view.prepareWorld()
     game=training?new Battle(event,false,equipment(training),training.count):new ChapterBattle(profile,event,arriving)
+    game.targetVisibility=target=>targetVisibility(view,target)
     settled=false
-    $('#sector-name').textContent=training?'Тренировка':`Глава ${game.run.chapter+1} · ${game.map.name}`
     if(game.flagship){
       const boss=$('#commander')
       boss.classList.toggle('super',game.flagship.superboss)
-      boss.querySelector('small').textContent=game.flagship.superboss?'Супербосс':'Босс'
-      boss.querySelector('span').textContent=game.leaderName
       boss.querySelector('.phase-marks').innerHTML=game.phases.map(({at})=>`<b style="left:${at*100}%"></b>`).join('')
     }
     $('#experience').hidden=training
-    if(!training)drawExperience()
     $('#counter').hidden=!!game.free
     $('#combat').hidden=false
     phase=transition?0:1
     departure=view.depart(game,keepCamera)
     if(!transition)arrive()
     noticeUntil=0
-    const turrets=game.player.loadout.turrets.filter(t=>!t.empty)
+    localize()
     const armed=!game.player.primary.empty
     const approach=game.gate?.phase==='approach'
-    $('#utilities').textContent=approach?'W / S · Тяга　 A / D · Поворот':
-      (turrets.length===1?'ЛКМ · Турель':'ЛКМ · Турели')+(armed?'　 Пробел · Курсовое':'')
     $('#dial .field').hidden=!!game.player.loadout.shield.empty
     $('#dial .weapon').hidden=!armed||approach
     if(approach){
-      notice('Влети в варп-врата',nextWave())
+      notice(()=>[t.hud.enter,nextWave()])
       audio.play('gate')
     }else if(arriving)audio.play('emerge')
     else if(training||game.room===1){
-      notice(armed?'ЛКМ — турели, пробел — курсовое орудие':'Наведи прицел и удерживай ЛКМ',
-        'W / S · Тяга　 A / D · Поворот　 Q / E · Боковая тяга')
+      notice(()=>[armed?t.hud.armed:t.hud.aim,t.hud.flight+'　 '+t.hud.strafe])
     }
+  }
+
+  // These labels normally change only at launch. Refresh them separately
+  // when switching languages so the simulation and notice timer stay put.
+  function localize(){
+    $('#sector-name').textContent=game.run?`${t.campaign.chapter} ${game.run.chapter+1} · ${game.map.name}`:t.menu.arena
+    if(game.flagship){
+      $('#commander small').textContent=game.flagship.superboss?t.superboss:t.boss
+      $('#commander span').textContent=game.leaderName
+    }
+    if(game.run)drawExperience()
+    const turrets=game.player.loadout.turrets.filter(m=>!m.empty)
+    $('#utilities').textContent=game.gate?.phase==='approach'?t.hud.flight:
+      (turrets.length===1?t.hud.turret:t.hud.turrets)+(game.player.primary.empty?'':'　 '+t.hud.gun)
+    drawReadouts()
+    drawNotice()
   }
 
   function nextWave(){
     const next=game.room+1,boss=bossAt(game.map,next)
-    const target=boss?`${next===ROOMS?'Супербосс':'Босс'} «${boss.name}»`:`Далее волна ${next}`
+    const target=boss?t.bossName(next===ROOMS?t.superboss:t.boss,boss.name):`${t.hud.next} ${next}`
     return `+${reward(game.run.chapter,game.room)} CR　·　${target}`
   }
 
@@ -79,27 +92,33 @@ export function flight({controls,audio,cursor,opts,onEnd,onResult,onJump}){
     $('#instruments').hidden=$('#effects').hidden=$('#combat').hidden=game.gate?.phase==='exit'
   }
 
-  function notice(title,tip=''){
+  function drawNotice(){
     const n=$('#notice')
+    if(!activeNotice)return n.replaceChildren()
+    const [title,tip='']=activeNotice()
     const small=document.createElement('small')
     small.textContent=tip
     n.replaceChildren(title,small)
+  }
+
+  function notice(content){
+    activeNotice=content
     noticeUntil=game.time+2.7
+    drawNotice()
   }
 
   function event(name,object){
     if(!game)return
-    if(name==='clear')notice('Волна отражена',`Следующая волна ${game.wave+1} / ${game.waveCount}`)
-    if(name==='support')notice('К противнику прибыло подкрепление')
-    if(name==='barrier')notice(`«${game.leaderName}» подзаряжает щит`)
-    if(name==='surge')notice(`«${game.leaderName}» готовит новый залп`)
-    const combined=name==='explosion'&&view.fire.explode(object)
+    if(name==='clear')notice(()=>[t.hud.clear,`${t.hud.nextWave} ${game.wave+1} / ${game.waveCount}`])
+    if(name==='support')notice(()=>[t.hud.support])
+    if(name==='barrier')notice(()=>[t.hud.barrier(game.leaderName)])
+    if(name==='surge')notice(()=>[t.hud.surge(game.leaderName)])
+    const combined=name==='explosion'&&view.fire.explode(object,game.time)
     if(name==='blast'&&object.surface!=='ship'){
       const scale=Math.min(1,(object.blast??4)/4)
       view.fire.flash(object,1.37*scale)
       view.optics.shock(object,.67*scale)
     }
-    if(name==='explosion'&&!combined)view.optics.shock(object,1)
     if(name==='plasma')view.fire.flash(object,.57)
     view.fire.emit(name,object)
     if(!combined)fx.emit(name,object)
@@ -115,19 +134,37 @@ export function flight({controls,audio,cursor,opts,onEnd,onResult,onJump}){
 
   function drawExperience(){
     const {level,current,needed}=levelProgress(game.run,settled?0:game.xp)
-    $('#run-level').textContent=`Уровень ${level} / ${MAX_LEVEL}`
-    $('#xp-count').textContent=!needed?'Максимум':current===needed?'Навык после боя':`Опыт ${current}/${needed}`
+    $('#run-level').textContent=`${t.level} ${level} / ${MAX_LEVEL}`
+    $('#xp-count').textContent=!needed?t.hud.max:current===needed?t.hud.perk:`${t.xp} ${current}/${needed}`
     $('#xp-fill').style.transform=`scaleX(${needed?current/needed:1})`
+  }
+
+  const set=(id,val)=>{const el=$('#'+id);if(el.textContent!==val)el.textContent=val}
+  const bar=(key,f)=>$('#'+key).style.transform='scaleX('+Math.min(1,Math.max(0,f))+')'
+
+  function drawReadouts(){
+    const {player:p,gate}=game
+    set('wave',game.free?t.hud.free:`${t.wave} ${game.wave} / ${game.waveCount}`)
+    const targets=game.enemyCount===null?game.enemies.length:game.enemyCount-game.kills
+    set('counter',gate?`${t.hud.gate} · ${Math.round(distance(p,gate)*20)} ${t.meter}`:`${t.hud.targets} · ${targets}`)
+    const failures=[]
+    fleetHUD(p,set,bar,()=>t.space)
+    for(const [system,parts] of [[t.hud.thrust,p.engines],[t.hud.handling,p.rcs]]){
+      const working=parts.filter(part=>part.hp>0).length
+      if(working<parts.length)failures.push(system+' '+working+'/'+parts.length)
+    }
+    $('#failures').hidden=!failures.length
+    set('failures',failures.join(' · '))
   }
 
   function drawHud(){
     const gate=game.gate
     const crossing=!!gate&&gate.phase!=='approach'
     document.body.classList.toggle('approach',!!gate&&!crossing)
-    $('#instruments').hidden=$('#effects').hidden=$('#combat').hidden=crossing
-    if(crossing)return
+    const hide=crossing||game.end==='lost'
+    $('#instruments').hidden=$('#effects').hidden=$('#combat').hidden=hide
+    if(hide)return
     const p=game.player,e=game.flagship
-    const set=(id,val)=>{const el=$('#'+id);if(el.textContent!==val)el.textContent=val}
     $('#commander').hidden=!(e?.hp>0)
     if(e?.hp>0){
       const total=e.max+e.shieldMax,hull=e.hp/total
@@ -138,20 +175,9 @@ export function flight({controls,audio,cursor,opts,onEnd,onResult,onJump}){
       const marks=$('#commander .phase-marks')
       while(marks.childElementCount>game.phases.length)marks.firstElementChild.remove()
     }
-    set('wave',game.free?'Свободный полёт':'Волна '+game.wave+' / '+game.waveCount)
-    const targets=game.enemyCount===null?game.enemies.length:game.enemyCount-game.kills
-    set('counter',gate?`Варп-врата · ${Math.round(distance(p,gate)*20)} м`:'Цели · '+targets)
+    drawReadouts()
     $('#notice').style.opacity=game.time<noticeUntil&&(!game.end||game.end==='cleared')?1:0
-    const bar=(key,f)=>$('#'+key).style.transform='scaleX('+Math.min(1,Math.max(0,f))+')'
     scanner.draw(game,view.cameraBearing)
-    const failures=[]
-    fleetHUD(p,set,bar,()=> 'Пробел')
-    for(const [system,parts] of [['Тяга',p.engines],['Манёвр',p.rcs]]){
-      const working=parts.filter(part=>part.hp>0).length
-      if(working<parts.length)failures.push(system+' '+working+'/'+parts.length)
-    }
-    $('#failures').hidden=!failures.length
-    set('failures',failures.join(' · '))
     const layout=dial.draw(view,p)
     fx.draw(game,cursor,layout)
     if(!fx.hideUI)instruments.draw(game,view,fx.ctx,layout,90)
@@ -183,7 +209,7 @@ export function flight({controls,audio,cursor,opts,onEnd,onResult,onJump}){
       settled=true
       onEnd(game)
       if(game.end==='cleared'){
-        notice(`Волна ${game.room} пройдена`,nextWave())
+        notice(()=>[t.waveCleared(game.room),nextWave()])
       }
     }
     if(game.run&&game.kills!==kills)drawExperience()
@@ -195,5 +221,5 @@ export function flight({controls,audio,cursor,opts,onEnd,onResult,onJump}){
     if(departure)departure(phase)
     else view.renderBattle(game)
   }
-  return {view,launch,step,clear,redraw,resize(){view.resize();fx.resize()},get game(){return game}}
+  return {view,launch,step,clear,redraw,localize,resize(){view.resize();fx.resize()},get game(){return game}}
 }
